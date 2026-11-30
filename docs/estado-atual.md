@@ -4,7 +4,46 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Estado vigente — 24/11/2026 — filtro de itens com o motor em execução
+## Estado vigente — 30/11/2026 — correção de falso positivo de autenticação YouTube
+
+Base `contextflow_node` em `f0f3bc6` + commit desta sessão. Vídeos públicos
+recebiam a mensagem "O YouTube pediu autenticação (vídeo privado, de membros ou
+com verificação)" quando o YouTube bloqueava o yt-dlp como bot (mensagem
+"Sign in to confirm you're not a bot"). Era um falso positivo.
+
+**Correções entregues** ([SPEC](specs/f3b-cookies-bot-detection.md)):
+
+1. `traduzirErroYtdlp`: detecção de bot-detection (`sign in to confirm you're
+   not a bot`, `confirm you're not a bot`) agora retorna código `limite_youtube`
+   / 503 com mensagem orientativa sobre `CONTEXTFLOW_YTDLP_COOKIES_BROWSER`.
+   O erro de vídeo privado/membros (`video_indisponivel` / 502) permanece para
+   os demais casos com "sign in" genérico.
+2. Suporte a cookies via variável de ambiente:
+   - `CONTEXTFLOW_YTDLP_COOKIES_BROWSER` (ex.: `chrome`, `firefox`, `edge`) →
+     injeta `--cookies-from-browser <valor>` em todos os métodos do yt-dlp.
+   - `CONTEXTFLOW_YTDLP_COOKIES_FILE` → injeta `--cookies <caminho>`.
+3. Retry automático: quando bot-detection ocorre **sem cookies** configurados,
+   `inspecionar` retenta automaticamente com
+   `--extractor-args youtube:player_client=mweb`. Se o retry falhar, propaga
+   o erro original. Com cookies configurados, não retenta (cookie deve resolver).
+
+**Validação** (`npm test` em Windows/Node 24.16.0):
+
+| Comando | Resultado |
+|---|---|
+| `npm run build` | typecheck e build aprovados |
+| `npm test` | 273 testes: 267 aprovados, 6 ignorados (scripts shell Windows), 0 falhas |
+
+11 testes novos em `testes/unidade/ytdlp.test.ts` cobrem todos os cenários da
+SPEC: bot-detection, privado/membros, sign-in genérico, cookies-from-browser,
+cookies-from-file, retry mweb (sucesso e falha), sem retry com cookies, e
+navegador inválido sem crash.
+
+Aceite humano pendente. Sem migração, sem mudança de banco, sem dependências novas.
+Configuração de cookies: definir `CONTEXTFLOW_YTDLP_COOKIES_BROWSER=chrome`
+(ou outro navegador) antes de iniciar o ContextFlow para resolver o bloqueio.
+
+## Histórico — 24/11/2026 — filtro de itens com o motor em execução
 
 Base `contextflow_node` em `f0f3bc6`. O navegador já servia o JavaScript
 novo, mas o motor havia sido iniciado antes do filtro da API. A consulta

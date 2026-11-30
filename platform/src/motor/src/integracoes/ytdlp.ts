@@ -55,6 +55,18 @@ export interface OpcoesYtdlp {
   registrarErro?: (mensagem: string) => void;
   /** Injetável nos testes: substitui a execução real do processo. */
   executar?: typeof executarProcesso;
+  /**
+   * Navegador cujos cookies serão usados via `--cookies-from-browser`.
+   * Sobrepõe `CONTEXTFLOW_YTDLP_COOKIES_BROWSER`. Valores aceitos: chrome,
+   * firefox, edge, brave, opera, safari.
+   */
+  cookiesBrowser?: string;
+  /**
+   * Caminho absoluto para arquivo cookies.txt exportado manualmente.
+   * Sobrepõe `CONTEXTFLOW_YTDLP_COOKIES_FILE`. Só é usado quando
+   * `cookiesBrowser` não estiver definido.
+   */
+  cookiesArquivo?: string;
 }
 
 // --------------------------------------------------------------- execução ----
@@ -179,6 +191,22 @@ export function traduzirErroYtdlp(stderr: string): ErroDominio {
   if (texto.includes('unable to download') || texto.includes('http error')) {
     return new ErroIndisponivel('O YouTube não entregou os dados. Tente de novo em instantes.');
   }
+  // Detecção de bot: "sign in to confirm you're not a bot" — não é restrição do vídeo.
+  // O texto "sign in to confirm" aparece ANTES de checar "sign in" genérico,
+  // porque "sign in to confirm" também contém "sign in".
+  if (
+    texto.includes('sign in to confirm') ||
+    texto.includes("confirm you're not a bot") ||
+    texto.includes('confirm that you are not a bot')
+  ) {
+    return new ErroDominio(
+      'limite_youtube',
+      'O YouTube bloqueou a requisição como bot. Configure a variável ' +
+        'CONTEXTFLOW_YTDLP_COOKIES_BROWSER (ex.: chrome, firefox, edge) ' +
+        'para usar cookies do navegador e contornar o bloqueio.',
+      503,
+    );
+  }
   if (texto.includes('sign in') || texto.includes('cookies')) {
     return new ErroDominio(
       'video_indisponivel',
@@ -211,12 +239,14 @@ export class Ytdlp implements ExecutorYtdlp {
   readonly #binario: string;
   readonly #timeoutMs: number;
   readonly #aoErro: (mensagem: string) => void;
+  readonly #argsCookies: string[];
 
   constructor(opcoes: OpcoesYtdlp = {}) {
     this.#executar = opcoes.executar ?? executarProcesso;
     this.#binario = opcoes.binario ?? process.env.CONTEXTFLOW_YTDLP ?? 'yt-dlp';
     this.#timeoutMs = opcoes.timeoutMs ?? Number(process.env.CONTEXTFLOW_YTDLP_TIMEOUT ?? 60_000);
     this.#aoErro = opcoes.registrarErro ?? (() => {});
+    this.#argsCookies = resolverArgsCookies(opcoes, this.#aoErro);
   }
 
   async disponivel(): Promise<{ disponivel: boolean; versao: string | null; caminho: string }> {
@@ -230,21 +260,37 @@ export class Ytdlp implements ExecutorYtdlp {
   }
 
   async inspecionar(url: string, sinal?: AbortSignal): Promise<MetadadosYtdlp> {
-    const args = [
+    const argsBase = [
       '--dump-single-json',
       '--skip-download',
       '--no-warnings',
       '--no-playlist',
       '--no-progress',
-      url,
+      ...this.#argsCookies,
     ];
 
-    const resultado = await this.#executar(this.#binario, args, this.#timeoutMs, this.#aoErro, sinal);
-    if (resultado.codigo !== 0) throw traduzirErroYtdlp(resultado.stderr);
+    const resultado = await this.#executar(this.#binario, [...argsBase, url], this.#timeoutMs, this.#aoErro, sinal);
+    if (resultado.codigo !== 0) {
+      const erro = traduzirErroYtdlp(resultado.stderr);
+      // Retry automático com cliente mweb quando bloqueio por bot e sem cookies configurados.
+      if (erro.codigo === 'limite_youtube' && this.#argsCookies.length === 0) {
+        this.#aoErro('[ytdlp] bot-detection sem cookies: retentando com player_client=mweb');
+        const argsRetry = [...argsBase, '--extractor-args', 'youtube:player_client=mweb', url];
+        const retry = await this.#executar(this.#binario, argsRetry, this.#timeoutMs, this.#aoErro, sinal).catch(() => null);
+        if (retry && retry.codigo === 0) {
+          return this.#parsearMetadados(retry.stdout);
+        }
+      }
+      throw erro;
+    }
 
+    return this.#parsearMetadados(resultado.stdout);
+  }
+
+  #parsearMetadados(stdout: string): MetadadosYtdlp {
     let dados: JsonYtdlp;
     try {
-      dados = JSON.parse(resultado.stdout) as JsonYtdlp;
+      dados = JSON.parse(stdout) as JsonYtdlp;
     } catch {
       throw new ErroDominio('ingestao_falhou', 'O yt-dlp devolveu dados ilegíveis.', 502);
     }
@@ -327,6 +373,7 @@ export class Ytdlp implements ExecutorYtdlp {
         '--no-warnings',
         '--no-playlist',
         '--no-progress',
+        ...this.#argsCookies,
         '-o',
         join(pasta, '%(id)s.%(ext)s'),
         url,
@@ -369,7 +416,9 @@ export class Ytdlp implements ExecutorYtdlp {
   async descobrirPlaylist(url: string, aoItem: (item: ItemPlaylist) => void, sinal?: AbortSignal): Promise<void> {
     let posicao = 0;
     const resultado = await this.#executar(this.#binario, [
-      '--flat-playlist', '--dump-json', '--skip-download', '--yes-playlist', '--no-warnings', '--no-progress', url,
+      '--flat-playlist', '--dump-json', '--skip-download', '--yes-playlist', '--no-warnings', '--no-progress',
+      ...this.#argsCookies,
+      url,
     ], this.#timeoutMs, this.#aoErro, sinal, (linha) => {
       let item: { id?: unknown; title?: unknown; playlist_index?: unknown; playlist_title?: unknown };
       try { item = JSON.parse(linha); } catch { throw new ErroDominio('playlist_ilegivel', 'A playlist devolveu dados ilegíveis.', 502); }
@@ -382,6 +431,30 @@ export class Ytdlp implements ExecutorYtdlp {
 }
 
 // --------------------------------------------------------------- auxiliares --
+
+const NAVEGADORES_VALIDOS = new Set(['chrome', 'firefox', 'edge', 'brave', 'opera', 'safari', 'chromium']);
+
+/**
+ * Resolve os argumentos de cookies para o yt-dlp com base nas opções e
+ * variáveis de ambiente. Prioridade: opções explícitas > variáveis de ambiente.
+ * Cookies nunca são logados; apenas uma confirmação de qual método foi escolhido.
+ */
+function resolverArgsCookies(opcoes: OpcoesYtdlp, aoErro: (mensagem: string) => void): string[] {
+  const browser = opcoes.cookiesBrowser ?? process.env.CONTEXTFLOW_YTDLP_COOKIES_BROWSER ?? '';
+  if (browser.trim()) {
+    const valor = browser.trim().toLowerCase();
+    if (!NAVEGADORES_VALIDOS.has(valor)) {
+      aoErro(`[ytdlp] CONTEXTFLOW_YTDLP_COOKIES_BROWSER="${browser}" não é um navegador suportado (${[...NAVEGADORES_VALIDOS].join(', ')}). Cookies não serão usados.`);
+      return [];
+    }
+    return ['--cookies-from-browser', valor];
+  }
+  const arquivo = opcoes.cookiesArquivo ?? process.env.CONTEXTFLOW_YTDLP_COOKIES_FILE ?? '';
+  if (arquivo.trim()) {
+    return ['--cookies', arquivo.trim()];
+  }
+  return [];
+}
 
 function escolherIdioma(disponiveis: string[], preferidos: string[]): string | null {
   for (const preferido of preferidos) {

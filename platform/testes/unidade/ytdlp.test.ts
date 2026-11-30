@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizarDataPublicacao, traduzirErroYtdlp } from '../../src/motor/src/integracoes/ytdlp.ts';
+import { normalizarDataPublicacao, traduzirErroYtdlp, Ytdlp } from '../../src/motor/src/integracoes/ytdlp.ts';
 import { ErroDominio, ErroIndisponivel } from '../../src/motor/src/nucleo/erros.ts';
 
 /* -------------------------------------------------------- tradução de erro -- */
@@ -91,4 +91,121 @@ test('HTTP 429 conserva código próprio para retry sem fingir ausência de lege
   assert.equal(erro.codigo, 'limite_youtube');
   assert.equal(erro.statusHttp, 503);
   assert.match(erro.message, /Aguarde/);
+});
+
+
+/* ---- f3b: bot-detection separado de vídeo privado/membros ---- */
+
+test('bot-detection ("sign in to confirm") vira limite_youtube 503, não video_indisponivel', () => {
+  const erro = traduzirErroYtdlp(
+    "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you're not a bot. " +
+    "Use --cookies-from-browser or --cookies for the authentication.",
+  );
+  assert.equal(erro.codigo, 'limite_youtube');
+  assert.equal(erro.statusHttp, 503);
+  assert.match(erro.message, /CONTEXTFLOW_YTDLP_COOKIES_BROWSER/);
+});
+
+test('bot-detection (variante "confirm you\'re not a bot") também vira limite_youtube', () => {
+  const erro = traduzirErroYtdlp("Please confirm you're not a bot before continuing.");
+  assert.equal(erro.codigo, 'limite_youtube');
+  assert.equal(erro.statusHttp, 503);
+});
+
+test('"sign in" genérico sem "confirm" continua sendo video_indisponivel', () => {
+  // Usado quando vídeo requer login mas NÃO é bot-detection
+  const erro = traduzirErroYtdlp('ERROR: [youtube] abc: This video requires you to sign in.');
+  assert.equal(erro.codigo, 'video_indisponivel');
+  assert.equal(erro.statusHttp, 502);
+});
+
+test('vídeo privado com "sign in" não é confundido com bot-detection', () => {
+  // A detecção de "private video" vem antes de "sign in to confirm"
+  const erro = traduzirErroYtdlp('ERROR: Private video. Sign in to confirm access.');
+  assert.equal(erro.codigo, 'video_indisponivel');
+  assert.equal(erro.statusHttp, 502);
+});
+
+/* ---- f3b: cookies e retry com mweb ---- */
+
+const URL_FIXTURE = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const META_OK = JSON.stringify({ id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up' });
+
+test('cookies-from-browser são injetados nos args de inspecionar', async () => {
+  const argsChamados: string[][] = [];
+  const y = new Ytdlp({
+    cookiesBrowser: 'firefox',
+    executar: async (_bin, args) => { argsChamados.push(args); return { codigo: 0, stdout: META_OK, stderr: '' }; },
+  });
+  await y.inspecionar(URL_FIXTURE);
+  assert.ok(argsChamados[0]!.includes('--cookies-from-browser'), 'deve incluir --cookies-from-browser');
+  assert.ok(argsChamados[0]!.includes('firefox'), 'deve incluir o navegador');
+});
+
+test('cookies-from-browser de arquivo são injetados nos args de inspecionar', async () => {
+  const argsChamados: string[][] = [];
+  const y = new Ytdlp({
+    cookiesArquivo: '/home/user/cookies.txt',
+    executar: async (_bin, args) => { argsChamados.push(args); return { codigo: 0, stdout: META_OK, stderr: '' }; },
+  });
+  await y.inspecionar(URL_FIXTURE);
+  assert.ok(argsChamados[0]!.includes('--cookies'), 'deve incluir --cookies');
+  assert.ok(argsChamados[0]!.includes('/home/user/cookies.txt'), 'deve incluir o caminho');
+});
+
+test('bot-detection sem cookies dispara retry automático com mweb', async () => {
+  const argsChamados: string[][] = [];
+  const y = new Ytdlp({
+    executar: async (_bin, args) => {
+      argsChamados.push(args);
+      // Primeira chamada: bot-detection. Segunda (mweb): sucesso.
+      if (argsChamados.length === 1) return { codigo: 1, stdout: '', stderr: "Sign in to confirm you're not a bot" };
+      return { codigo: 0, stdout: META_OK, stderr: '' };
+    },
+  });
+  const meta = await y.inspecionar(URL_FIXTURE);
+  assert.equal(meta.id, 'dQw4w9WgXcQ');
+  assert.equal(argsChamados.length, 2);
+  assert.ok(argsChamados[1]!.includes('--extractor-args'), 'retry deve ter --extractor-args');
+  assert.ok(argsChamados[1]!.some(a => a.includes('mweb')), 'retry deve usar mweb');
+});
+
+test('bot-detection sem cookies: retry mweb também falha → propaga erro original', async () => {
+  let chamadas = 0;
+  const y = new Ytdlp({
+    executar: async () => {
+      chamadas++;
+      return { codigo: 1, stdout: '', stderr: "Sign in to confirm you're not a bot" };
+    },
+  });
+  await assert.rejects(y.inspecionar(URL_FIXTURE), { codigo: 'limite_youtube' });
+  assert.equal(chamadas, 2, 'deve ter tentado exatamente 2 vezes');
+});
+
+test('bot-detection COM cookies não dispara retry mweb', async () => {
+  let chamadas = 0;
+  const y = new Ytdlp({
+    cookiesBrowser: 'chrome',
+    executar: async () => {
+      chamadas++;
+      return { codigo: 1, stdout: '', stderr: "Sign in to confirm you're not a bot" };
+    },
+  });
+  await assert.rejects(y.inspecionar(URL_FIXTURE), { codigo: 'limite_youtube' });
+  assert.equal(chamadas, 1, 'com cookies configurados, não deve retentar');
+});
+
+test('navegador inválido em cookiesBrowser não causa crash, apenas ignora cookies', async () => {
+  const avisos: string[] = [];
+  const y = new Ytdlp({
+    cookiesBrowser: 'naoexiste',
+    registrarErro: (m) => avisos.push(m),
+    executar: async (_bin, args) => {
+      // Não deve ter --cookies-from-browser nos args
+      assert.ok(!args.includes('--cookies-from-browser'), 'navegador inválido não deve injetar cookie');
+      return { codigo: 0, stdout: META_OK, stderr: '' };
+    },
+  });
+  await y.inspecionar(URL_FIXTURE);
+  assert.ok(avisos.some(a => a.includes('não é um navegador suportado')), 'deve emitir aviso');
 });
