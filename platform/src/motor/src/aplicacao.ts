@@ -26,6 +26,7 @@ import { FilaTrabalhos, validarIdiomas } from './modulos/trabalhos/servico.ts';
 import { RepositorioTrabalhos } from './persistencia/repositorio-trabalhos.ts';
 import { ServicoResumos, revisaoTranscricao } from './modulos/resumos/servico.ts';
 import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.ts';
+import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
 import { RepositorioMiniaturas } from './persistencia/repositorio-miniaturas.ts';
@@ -98,11 +99,13 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     registrarErro: (mensagem, detalhe) => registrador.aviso('miniaturas', { mensagem, detalhe: String(detalhe) }),
   });
   const repositorioResumosLeitura = new RepositorioResumosLeituraSqlite(banco.db);
+  const configuracaoYoutube = new ConfiguracaoYoutube(config.pastaDados);
   const executorYtdlp =
     opcoes.executorYtdlp ??
     new Ytdlp({
       registrarErro: (mensagem) =>
         registrador.aviso('yt-dlp', { detalhe: mensagem.split('\n').at(-1) ?? mensagem }),
+      obterCookiesDinamicos: () => configuracaoYoutube.obterOpcoesYtdlp(),
     });
   const ingestao = new ServicoIngestaoReal({
     repositorio: repositorioBiblioteca,
@@ -283,6 +286,23 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     .obter('/api/configuracoes', async () => {
       const ia = await configuracaoResumos.obter();
       return { ...preferenciasPadrao(config), provedorResumo: ia?.provedor ?? null, modeloResumo: ia?.modelo ?? null, promptResumo: ia?.prompt ?? null };
+    })
+    .obter('/api/configuracoes/youtube', () => configuracaoYoutube.publica())
+    .postar('/api/configuracoes/youtube', async ({ requisicao }) => {
+      const salva = await configuracaoYoutube.salvar(requisicao.corpo);
+      registrador.info('configuração de cookies do youtube salva', { browser: salva.cookiesBrowser, temArquivo: salva.temCookiesArquivo });
+      return salva;
+    })
+    .postar('/api/configuracoes/youtube/testar', async ({ requisicao }) => {
+      if (executorYtdlp.testarCookies) {
+        const corpo = requisicao.corpo as Record<string, unknown> | undefined;
+        let opcoesTeste: { cookiesBrowser?: string; cookiesArquivo?: string } | undefined;
+        if (typeof corpo?.cookiesBrowser === 'string' && corpo.cookiesBrowser) {
+          opcoesTeste = { cookiesBrowser: corpo.cookiesBrowser };
+        }
+        return executorYtdlp.testarCookies(opcoesTeste);
+      }
+      return { ok: true, mensagem: 'yt-dlp verificado com sucesso.' };
     })
     .obter('/api/resumos/provedores', () => ({ provedores: PROVEDORES }))
     .obter('/api/resumos/configuracao', () => configuracaoResumos.publica())

@@ -4,7 +4,30 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Estado vigente — 30/11/2026 — correção de falso positivo de autenticação YouTube
+## Estado vigente — 30/11/2026 — configuração visual de cookies do YouTube na interface
+
+Base `contextflow_node` em `556332b` + commit desta sessão. Em resposta à solicitação
+do proprietário para simplificar a configuração de autenticação do YouTube e trazê-la
+para dentro da interface visual (sem necessidade de variáveis de terminal).
+
+**Correções e funcionalidades entregues** ([SPEC](specs/f3c-ui-cookies-youtube.md)):
+
+1. **Interface visual em Configurações (`index.html` e `aplicacao.js`):**
+   - Nova seção "Autenticação no YouTube (Cookies)".
+   - Seletor do navegador (Desativado, Google Chrome, Microsoft Edge, Mozilla Firefox, Brave, Opera, Chromium).
+   - Campo opcional para colar conteúdo de `cookies.txt` e opção de remover cookies salvos.
+   - Salvamento automático ao trocar o navegador, ou explícito com feedback textual.
+   - Botão "Testar conexão" que verifica se o yt-dlp consegue ler a sessão do navegador e orienta o usuário (ex: fechando o navegador se o arquivo SQLite estiver travado no Windows).
+2. **Backend e persistência (`modulos/configuracao/youtube.ts` e `aplicacao.ts`):**
+   - Gravação segura em `pastaDados/youtube-config.json` e `pastaDados/youtube-cookies.txt` (permissões 0600, fora do Git).
+   - Novas rotas `GET /api/configuracoes/youtube`, `POST /api/configuracoes/youtube` e `POST /api/configuracoes/youtube/testar`.
+   - Propagação dinâmica para o executor `Ytdlp` em tempo de execução via `obterCookiesDinamicos`, dispensando reinício do motor.
+3. **Validação:**
+   - 278 testes: 272 aprovados, 6 ignorados (scripts Windows), 0 falhas.
+   - Novos testes de integração cobrindo leitura, gravação, remoção e teste de cookies.
+   - `npm run build` aprovado.
+
+## Histórico — 30/11/2026 — correção de falso positivo de autenticação YouTube
 
 Base `contextflow_node` em `f0f3bc6` + commit desta sessão. Vídeos públicos
 recebiam a mensagem "O YouTube pediu autenticação (vídeo privado, de membros ou

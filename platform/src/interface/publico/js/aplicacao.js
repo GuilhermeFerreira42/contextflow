@@ -934,6 +934,117 @@ function agruparMotivos(falhas) {
   return [...contagem.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
+/* ------------------------------------------- autenticação youtube (cookies) ---- */
+
+async function carregarConfiguracaoYoutube() {
+  const select = $('#youtube-cookies-browser');
+  const containerRemover = $('#youtube-remover-cookies-container');
+  const textarea = $('#youtube-cookies-texto');
+  if (!select) return;
+  try {
+    const dados = await api('/api/configuracoes/youtube');
+    select.value = dados.cookiesBrowser ?? '';
+    if (containerRemover) {
+      containerRemover.hidden = !dados.temCookiesArquivo;
+    }
+    if (textarea) {
+      textarea.placeholder = dados.temCookiesArquivo
+        ? 'Arquivo cookies.txt salvo no disco. Cole novo conteúdo para substituir.'
+        : '# Netscape HTTP Cookie File...';
+    }
+  } catch (erro) {
+    console.error('Falha ao carregar configuração do YouTube:', erro);
+  }
+}
+
+function ligarConfiguracaoYoutube() {
+  const form = $('#formulario-youtube');
+  const select = $('#youtube-cookies-browser');
+  const textarea = $('#youtube-cookies-texto');
+  const removerCheckbox = $('#youtube-remover-cookies');
+  const botaoTestar = $('#youtube-testar');
+  const botaoSalvar = $('#youtube-salvar');
+  const resultado = $('#youtube-resultado');
+
+  if (!form || !select) return;
+
+  const exibirStatus = (texto, tipo = '') => {
+    if (!resultado) return;
+    resultado.textContent = texto;
+    resultado.style.color = tipo === 'sucesso' ? 'var(--sucesso)' : tipo === 'erro' ? 'var(--alerta)' : 'var(--texto-suave)';
+  };
+
+  select.addEventListener('change', async () => {
+    try {
+      exibirStatus('Salvando navegador...');
+      await api('/api/configuracoes/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookiesBrowser: select.value }),
+      });
+      exibirStatus(`Navegador ${select.options[select.selectedIndex]?.text ?? ''} configurado.`, 'sucesso');
+    } catch (erro) {
+      exibirStatus(`Erro ao salvar: ${erro.message}`, 'erro');
+    }
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (botaoSalvar) botaoSalvar.disabled = true;
+    try {
+      exibirStatus('Salvando configurações...');
+      const payload = {
+        cookiesBrowser: select.value,
+        cookiesTexto: textarea?.value?.trim() || undefined,
+        removerCookiesArquivo: Boolean(removerCheckbox?.checked),
+      };
+      await api('/api/configuracoes/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (textarea && textarea.value.trim()) {
+        textarea.value = '';
+      }
+      if (removerCheckbox) {
+        removerCheckbox.checked = false;
+      }
+      await carregarConfiguracaoYoutube();
+      exibirStatus('Configurações do YouTube salvas com sucesso.', 'sucesso');
+    } catch (erro) {
+      exibirStatus(`Erro ao salvar: ${erro.message}`, 'erro');
+    } finally {
+      if (botaoSalvar) botaoSalvar.disabled = false;
+    }
+  });
+
+  if (botaoTestar) {
+    botaoTestar.addEventListener('click', async () => {
+      const rotulo = botaoTestar.textContent;
+      botaoTestar.disabled = true;
+      botaoTestar.textContent = 'Testando...';
+      exibirStatus('Testando autenticação com o YouTube...');
+      try {
+        const resp = await api('/api/configuracoes/youtube/testar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cookiesBrowser: select.value }),
+        });
+        if (resp.ok) {
+          exibirStatus(`✅ ${resp.mensagem}`, 'sucesso');
+        } else {
+          exibirStatus(`⚠️ ${resp.mensagem}`, 'erro');
+        }
+      } catch (erro) {
+        exibirStatus(`Erro no teste: ${erro.message}`, 'erro');
+      } finally {
+        botaoTestar.disabled = false;
+        botaoTestar.textContent = rotulo;
+      }
+    });
+  }
+}
+
 /* ---------------------------------------------------------------- boot ---- */
 
 function ligarEventos() {
@@ -974,6 +1085,7 @@ function ligarEventos() {
 
   ligarLimpezaHistorico();
   ligarReparoMiniaturas();
+  ligarConfiguracaoYoutube();
 
   // A tabela de Importações é montada aqui, uma vez. `montar` cria
   // `<table>`/`<thead>`/`<tbody>` dentro de `#lista-trabalhos`; `ligarControles`
@@ -996,7 +1108,14 @@ async function iniciar() {
   mostrarTela(telaDaUrl());
 
   await verificarMotor();
-  await Promise.all([carregarBiblioteca(), carregarTrabalhos(), carregarConfiguracoes(), carregarDiagnostico(), resumosUI.carregarConfiguracao()]);
+  await Promise.all([
+    carregarBiblioteca(),
+    carregarTrabalhos(),
+    carregarConfiguracoes(),
+    carregarConfiguracaoYoutube(),
+    carregarDiagnostico(),
+    resumosUI.carregarConfiguracao(),
+  ]);
 
   // Atividade global discreta: o status do motor se atualiza sem recarregar a tela.
   setInterval(verificarMotor, 15000);

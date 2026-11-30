@@ -45,6 +45,7 @@ export interface ExecutorYtdlp {
   inspecionar(url: string, sinal?: AbortSignal): Promise<MetadadosYtdlp>;
   baixarLegenda(url: string, idiomas: string[], sinal?: AbortSignal): Promise<LegendaBaixada | null>;
   descobrirPlaylist?(url: string, aoItem: (item: ItemPlaylist) => void, sinal?: AbortSignal): Promise<void>;
+  testarCookies?(opcoes?: { cookiesBrowser?: string; cookiesArquivo?: string }): Promise<{ ok: boolean; mensagem: string }>;
 }
 
 export interface ItemPlaylist { youtubeId: string | null; titulo: string; posicao: number; playlistTitulo?: string; }
@@ -67,6 +68,10 @@ export interface OpcoesYtdlp {
    * `cookiesBrowser` não estiver definido.
    */
   cookiesArquivo?: string;
+  /**
+   * Provedor dinâmico de cookies para evitar reiniciar o processo ao alterar na UI.
+   */
+  obterCookiesDinamicos?: () => Promise<{ cookiesBrowser?: string; cookiesArquivo?: string }> | { cookiesBrowser?: string; cookiesArquivo?: string };
 }
 
 // --------------------------------------------------------------- execução ----
@@ -239,14 +244,25 @@ export class Ytdlp implements ExecutorYtdlp {
   readonly #binario: string;
   readonly #timeoutMs: number;
   readonly #aoErro: (mensagem: string) => void;
-  readonly #argsCookies: string[];
+  readonly #opcoesBase: OpcoesYtdlp;
+  readonly #obterCookiesDinamicos?: () => Promise<{ cookiesBrowser?: string; cookiesArquivo?: string }> | { cookiesBrowser?: string; cookiesArquivo?: string };
 
   constructor(opcoes: OpcoesYtdlp = {}) {
     this.#executar = opcoes.executar ?? executarProcesso;
     this.#binario = opcoes.binario ?? process.env.CONTEXTFLOW_YTDLP ?? 'yt-dlp';
     this.#timeoutMs = opcoes.timeoutMs ?? Number(process.env.CONTEXTFLOW_YTDLP_TIMEOUT ?? 60_000);
     this.#aoErro = opcoes.registrarErro ?? (() => {});
-    this.#argsCookies = resolverArgsCookies(opcoes, this.#aoErro);
+    this.#opcoesBase = opcoes;
+    this.#obterCookiesDinamicos = opcoes.obterCookiesDinamicos;
+  }
+
+  async #obterArgsCookies(): Promise<string[]> {
+    if (this.#obterCookiesDinamicos) {
+      const dinamicos = await this.#obterCookiesDinamicos();
+      const args = resolverArgsCookies({ ...this.#opcoesBase, ...dinamicos }, this.#aoErro);
+      if (args.length > 0) return args;
+    }
+    return resolverArgsCookies(this.#opcoesBase, this.#aoErro);
   }
 
   async disponivel(): Promise<{ disponivel: boolean; versao: string | null; caminho: string }> {
@@ -259,21 +275,52 @@ export class Ytdlp implements ExecutorYtdlp {
     }
   }
 
+  async testarCookies(opcoes?: { cookiesBrowser?: string; cookiesArquivo?: string }): Promise<{ ok: boolean; mensagem: string }> {
+    const argsCookies = opcoes ? resolverArgsCookies(opcoes, this.#aoErro) : await this.#obterArgsCookies();
+    if (argsCookies.length === 0) {
+      return { ok: false, mensagem: 'Nenhum cookie ou navegador configurado para testar.' };
+    }
+    try {
+      const args = [
+        '--dump-single-json',
+        '--skip-download',
+        '--no-warnings',
+        '--no-playlist',
+        '--no-progress',
+        ...argsCookies,
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      ];
+      const resultado = await this.#executar(this.#binario, args, 15_000, this.#aoErro);
+      if (resultado.codigo === 0) {
+        return { ok: true, mensagem: 'Autenticação bem-sucedida! O yt-dlp conseguiu ler a sessão.' };
+      }
+      let detalhe = resultado.stderr.split('\n').filter(l => l.includes('ERROR:') || l.includes('could not') || l.includes('Could not')).join('; ') || resultado.stderr;
+      if (detalhe.includes('Could not copy') && detalhe.includes('cookie database')) {
+        detalhe = 'O navegador está aberto e bloqueou a leitura do banco de cookies. Feche o navegador para permitir a leitura ou cole o arquivo cookies.txt.';
+      }
+      return { ok: false, mensagem: `Falha na autenticação: ${detalhe}` };
+    } catch (err: unknown) {
+      const mensagem = err instanceof Error ? err.message : String(err);
+      return { ok: false, mensagem: `Erro ao testar cookies: ${mensagem}` };
+    }
+  }
+
   async inspecionar(url: string, sinal?: AbortSignal): Promise<MetadadosYtdlp> {
+    const argsCookies = await this.#obterArgsCookies();
     const argsBase = [
       '--dump-single-json',
       '--skip-download',
       '--no-warnings',
       '--no-playlist',
       '--no-progress',
-      ...this.#argsCookies,
+      ...argsCookies,
     ];
 
     const resultado = await this.#executar(this.#binario, [...argsBase, url], this.#timeoutMs, this.#aoErro, sinal);
     if (resultado.codigo !== 0) {
       const erro = traduzirErroYtdlp(resultado.stderr);
       // Retry automático com cliente mweb quando bloqueio por bot e sem cookies configurados.
-      if (erro.codigo === 'limite_youtube' && this.#argsCookies.length === 0) {
+      if (erro.codigo === 'limite_youtube' && argsCookies.length === 0) {
         this.#aoErro('[ytdlp] bot-detection sem cookies: retentando com player_client=mweb');
         const argsRetry = [...argsBase, '--extractor-args', 'youtube:player_client=mweb', url];
         const retry = await this.#executar(this.#binario, argsRetry, this.#timeoutMs, this.#aoErro, sinal).catch(() => null);
@@ -361,6 +408,7 @@ export class Ytdlp implements ExecutorYtdlp {
 
   async #baixarFaixa(url: string, idioma: string, origem: 'manual' | 'auto', sinal?: AbortSignal): Promise<LegendaBaixada> {
     const pasta = await mkdtemp(join(tmpdir(), 'contextflow-legenda-'));
+    const argsCookies = await this.#obterArgsCookies();
 
     try {
       const args = [
@@ -373,7 +421,7 @@ export class Ytdlp implements ExecutorYtdlp {
         '--no-warnings',
         '--no-playlist',
         '--no-progress',
-        ...this.#argsCookies,
+        ...argsCookies,
         '-o',
         join(pasta, '%(id)s.%(ext)s'),
         url,
@@ -415,9 +463,10 @@ export class Ytdlp implements ExecutorYtdlp {
   }
   async descobrirPlaylist(url: string, aoItem: (item: ItemPlaylist) => void, sinal?: AbortSignal): Promise<void> {
     let posicao = 0;
+    const argsCookies = await this.#obterArgsCookies();
     const resultado = await this.#executar(this.#binario, [
       '--flat-playlist', '--dump-json', '--skip-download', '--yes-playlist', '--no-warnings', '--no-progress',
-      ...this.#argsCookies,
+      ...argsCookies,
       url,
     ], this.#timeoutMs, this.#aoErro, sinal, (linha) => {
       let item: { id?: unknown; title?: unknown; playlist_index?: unknown; playlist_title?: unknown };

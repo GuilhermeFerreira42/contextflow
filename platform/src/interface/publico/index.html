@@ -517,6 +517,37 @@
             </div>
             <p id="ia-resultado" class="ia-linha-inteira" role="status" aria-live="polite"></p>
           </form>
+          <h2 class="subtitulo">Autenticação no YouTube (Cookies)</h2>
+          <p class="painel-nota">
+            O YouTube bloqueia importações automatizadas exigindo verificação de bot ("Sign in to confirm you're not a bot").
+            Selecione seu navegador para autenticar usando a sessão já aberta no seu computador, ou cole o arquivo cookies.txt.
+          </p>
+          <form id="formulario-youtube" class="formulario-ia">
+            <label>Navegador para cookies
+              <select id="youtube-cookies-browser">
+                <option value="">Desativado (padrão)</option>
+                <option value="chrome">Google Chrome</option>
+                <option value="edge">Microsoft Edge</option>
+                <option value="firefox">Mozilla Firefox</option>
+                <option value="brave">Brave</option>
+                <option value="opera">Opera</option>
+                <option value="chromium">Chromium</option>
+              </select>
+            </label>
+            <label class="ia-linha-inteira">
+              Ou colar conteúdo de cookies.txt (opcional)
+              <textarea id="youtube-cookies-texto" rows="3" placeholder="# Netscape HTTP Cookie File..."></textarea>
+              <small>Útil caso o navegador esteja aberto com arquivo bloqueado pelo Windows, ou em perfis restritos.</small>
+            </label>
+            <label class="filtro-checkbox ia-linha-inteira" id="youtube-remover-cookies-container" hidden>
+              <input id="youtube-remover-cookies" type="checkbox" /> Remover arquivo de cookies salvo
+            </label>
+            <div class="barra-ferramentas ia-linha-inteira">
+              <button class="botao-primario" id="youtube-salvar" type="submit">Salvar autenticação</button>
+              <button class="botao-secundario" id="youtube-testar" type="button">Testar conexão</button>
+            </div>
+            <p id="youtube-resultado" class="ia-linha-inteira" role="status" aria-live="polite"></p>
+          </form>
           <h2 class="subtitulo">Miniaturas</h2>
           <p class="painel-nota">
             Vídeos importados antes da correção da F6-A podem continuar sem capa.
