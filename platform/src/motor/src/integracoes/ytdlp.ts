@@ -196,6 +196,16 @@ export function traduzirErroYtdlp(stderr: string): ErroDominio {
   if (texto.includes('unable to download') || texto.includes('http error')) {
     return new ErroIndisponivel('O YouTube não entregou os dados. Tente de novo em instantes.');
   }
+
+    // Formato solicitado não disponível — erro comum ao testar cookies com vídeo específico
+    if (texto.includes('requested format is not available') || texto.includes('use --list-formats')) {
+      return new ErroDominio(
+        'formato_indisponivel',
+        'O formato de vídeo solicitado não está disponível. Tente outro vídeo ou verifique os cookies.',
+        502,
+      );
+    }
+
   // Detecção de bot: "sign in to confirm you're not a bot" — não é restrição do vídeo.
   // O texto "sign in to confirm" aparece ANTES de checar "sign in" genérico,
   // porque "sign in to confirm" também contém "sign in".

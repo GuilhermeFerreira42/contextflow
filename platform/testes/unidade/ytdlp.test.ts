@@ -45,6 +45,13 @@ test('tradução é sempre ErroDominio com código estável', () => {
   }
 });
 
+test('traduz "requested format is not available" para formato_indisponivel', () => {
+  const erro = traduzirErroYtdlp("ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available. Use --list-formats for a list of available formats");
+  assert.equal(erro.codigo, 'formato_indisponivel');
+  assert.equal(erro.statusHttp, 502);
+  assert.match(erro.message, /formato.*não.*disponível/i);
+});
+
 /* ------------------------------------------------------------ data de publicação -- */
 
 test('normaliza upload_date do yt-dlp', () => {
