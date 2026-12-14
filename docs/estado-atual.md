@@ -4,7 +4,19 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Estado vigente — 30/11/2026 — configuração visual de cookies do YouTube na interface
+## Estado vigente — revisão documental sobre `8031902`
+
+A branch `contextflow_node` inclui a configuração visual de cookies
+do YouTube (`21b6347`) e o tratamento de formato indisponível (`8031902`).
+O último ajuste classifica a mensagem do yt-dlp como `formato_indisponivel`
+e inclui um caso de teste unitário. Esta revisão documental não repetiu
+os testes nem a homologação com YouTube real.
+
+A [SPEC de sincronização entre duas máquinas](specs/sincronizacao-dois-dispositivos.md)
+fica disponível como proposta para a Arena. A descrição da base inspecionada
+na SPEC é histórica. Não há implementação de sincronização nesta revisão.
+
+## Histórico — 30/11/2026 — configuração visual de cookies do YouTube na interface
 
 Base `contextflow_node` em `556332b` + commit desta sessão. Em resposta à solicitação
 do proprietário para simplificar a configuração de autenticação do YouTube e trazê-la

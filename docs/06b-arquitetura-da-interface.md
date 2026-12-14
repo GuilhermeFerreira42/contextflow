@@ -11,8 +11,9 @@ voltou. A F6 conecta geração individual/no lote à fila persistente, com estim
 e confirmação antes de chamar IA. `resumos.js` coordena formulário em Configurações,
 estimativa e histórico; Biblioteca e painel oferecem gerar, ler e copiar.
 Segredos nunca são armazenados no navegador nem devolvidos pela API.
-Preferências gerais e geração automática ao importar permanecem indisponíveis
-com motivo explícito; a geração manual funciona pela confirmação de estimativa.
+A geração manual funciona pela confirmação de estimativa. Em **Adicionar
+link**, a [opção por vídeo](specs/f6-resumo-apos-importacao.md) autoriza
+enfileirar um resumo após a importação com transcrição disponível.
 
 Sem framework, sem bundler, sem etapa de build no frontend: **JS puro em
 módulos ES** servido pelo próprio motor, com CSS próprio. O motivo é o mesmo

@@ -1,4 +1,11 @@
-# Retomada vigente — filtro de itens com motor em execução — 24/11/2026
+# Retomada vigente — revisão documental sobre `8031902`
+
+A branch tem configuração visual de cookies e tradução de erro de formato
+indisponível. A [SPEC de sincronização](../../docs/specs/sincronizacao-dois-dispositivos.md)
+é uma proposta para a Arena. O [estado canônico](../../docs/estado-atual.md)
+registra a base conferida e os limites da verificação documental.
+
+# Histórico — filtro de itens com motor em execução — 24/11/2026
 
 Base `contextflow_node` em `f0f3bc6`. O motor antigo ignorava o filtro,
 mesmo com a interface atualizada. A interface confere os estados e

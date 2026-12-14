@@ -8,7 +8,11 @@ com provedores HTTP controlados no Windows**; homologação com provedor real pe
 Base documental: pacote `ContextFlow_Pacote_Execucao_V1` (2026-11-18). Estado vivo em
 `docs/estado-atual.md`.
 
-**Rodada vigente (23/11/2026):** F6-B da Arena incorporada até `6c7fdef`, seguida
+Consulte o [estado vigente](estado-atual.md) para a revisão atual. A
+[sincronização entre duas máquinas](specs/sincronizacao-dois-dispositivos.md)
+é uma proposta para a Arena.
+
+**Histórico (23/11/2026):** F6-B da Arena incorporada até `6c7fdef`, seguida
 pela estabilização descrita em `docs/specs/f6b-estabilizacao-fluxos.md`:
 comando com autosave, modal assíncrono, acompanhamento limpável/ocultável,
 mais área útil e alternativas limitadas de legenda. Coleções preservadas por
