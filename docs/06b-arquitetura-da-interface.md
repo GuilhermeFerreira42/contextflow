@@ -113,7 +113,10 @@ A rota de lista devolve `temResumo` (booleano), não o texto.
 `calcularPrevias()` seleciona até 60 itens carregados com `temResumo` verdadeiro
 e sem prévia em memória, fazendo **uma requisição por vídeo**, em paralelo.
 Não existe endpoint de lote nem restrição estrita à janela visível nessa função.
-O texto fica em memória na sessão.
+O texto fica em memória na sessão. A prévia vem de `/api/biblioteca/:id/resumo`,
+que resolve a versão fixada ou a pronta mais recente — a mesma que o painel
+abre. `invalidarResumos(ids)` descarta a prévia, busca de novo e redesenha a
+linha.
 
 ## Painel de leitura
 
@@ -128,6 +131,31 @@ camada sobre a mesma página.
 
 `Esc`, clique no fundo e o botão ✕ fecham. O foco volta ao elemento que abriu.
 O foco fica preso dentro do painel enquanto ele está aberto.
+
+### Resumo por estilo (SPEC `f6-presets-e-rolagem-resumos`)
+
+O painel abre na **versão que a grade mostra** (Personalizado quando não há
+resumo). `#painel-resumo-abas` é um grupo de abas (`role="tablist"`, setas,
+`Home`/`End` e `tabindex` móvel) com os nove estilos; cada aba mostra a versão
+pronta mais recente do seu estilo. A faixa é `sticky` dentro da seção do
+resumo: continua visível enquanto o corpo rola e sai junto quando a seção
+termina. Por isso o espaçamento superior fica na primeira seção, não no
+contêiner rolante — o `top: 0` de um filho `sticky` é medido a partir da caixa
+de conteúdo do contêiner.
+
+Trocar de aba, abrir o histórico, copiar e fixar são ações de leitura ou
+seleção: **nenhuma chama o provedor de IA**. "Gerar neste estilo" abre a
+estimativa existente com estilo e vídeo explícitos e só enfileira depois da
+confirmação; "Gerar outra versão" pede uma estimativa própria. Estado pendente
+ou com erro aparece **acima** do texto anterior, nunca no lugar dele; enquanto
+há geração em andamento o painel relê o histórico (leitura) e descarta
+respostas de outro vídeo. "Exibir na Biblioteca" fixa a versão aberta
+(`POST /api/resumos/:id/selecao`) e a grade descarta a prévia e volta a ler;
+"Voltar ao automático" remove a fixação. O histórico filtra por estilo, mostra
+data, modelo e marca de transcrição atualizada, e "Abrir esta versão" exibe a
+versão escolhida sem alterar a fixação. O Markdown continua no renderizador
+seguro compartilhado, agora em um contêiner próprio (`.resumo-corpo`), porque o
+renderizador limpa o alvo ao começar.
 
 ## Árvore lateral
 

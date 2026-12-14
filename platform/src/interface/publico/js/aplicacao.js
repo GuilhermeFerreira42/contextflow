@@ -145,7 +145,14 @@ const acompanhamentoUI = criarAcompanhamento({
 });
 let restaurarAcompanhamento = true;
 
-const painelUIReal = criarPainel({ api, aoResumir: id => resumosUI.abrir([id]), aoHistorico: id => resumosUI.abrirHistorico(id) });
+const painelUIReal = criarPainel({
+  api,
+  aoResumir: (id, opcoes) => resumosUI.abrir([id], opcoes),
+  aoHistorico: (id, opcoes) => resumosUI.abrirHistorico(id, opcoes),
+  // Fixar ou desafixar uma versão muda o que a grade mostra: descartar a prévia
+  // e redesenhar a linha.
+  aoFixar: videoId => bibliotecaUI.invalidarResumos([videoId]),
+});
 painelUI = painelUIReal;
 
 const arvoreUI = criarArvore({
@@ -273,7 +280,9 @@ const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguraco
    * Importações continua acessível, como opção (botão no cartão).
    */
   for (const t of resultado.trabalhos) estado.pendentes.add(t.id);
-  painelUI?.fechar();
+  // Pedido feito pelo painel: o painel continua aberto e a aba mostra
+  // "na fila"/"em execução" até terminar. Pedido pela grade: nada a fechar.
+  if (painelUI?.aberto) painelUI.acompanharResumos(resultado);
   $('#resultado-biblioteca').textContent = `${resultado.trabalhos.length} trabalho(s) de resumo; ${resultado.reutilizados.length} já pronto(s); ${resultado.ignorados.length} ignorado(s).`;
   if (resultado.trabalhos.length) {
     acompanhamentoUI.acompanhar(resultado.trabalhos.map(t => t.id));

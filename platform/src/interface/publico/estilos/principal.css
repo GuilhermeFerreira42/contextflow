@@ -2054,10 +2054,19 @@ input[type='checkbox'] {
 
 .painel-conteudo {
   overflow-y: auto;
-  padding: 18px 22px 26px;
+  padding: 0 22px 26px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+/*
+ * O espaçamento superior fica na primeira seção, não no contêiner rolante: o
+ * `top: 0` de um filho `sticky` é medido a partir da caixa de conteúdo do
+ * contêiner, então um `padding-top` aqui deixaria as abas presas 18px abaixo
+ * do topo visível (medido no Chromium 141).
+ */
+.painel-conteudo > .painel-secao:first-child {
+  padding-top: 18px;
 }
 
 .secao-cabecalho {
@@ -2875,6 +2884,73 @@ dialog p {
 .dialogo-resumos li { margin: 10px 0; overflow-wrap: anywhere; }
 .dialogo-resumos details { padding: 12px 0; border-bottom: 1px solid var(--borda); }
 .historico-resumo-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.historico-abrir-versao { margin-top: 8px; }
+
+/* ------------------------------------------- painel: resumo por estilo (abas) */
+/*
+ * `.painel-conteudo` é a área rolante. A faixa de abas é `sticky` dentro da
+ * seção do resumo: fica presa ao topo enquanto o corpo do resumo rola e sai
+ * junto quando a seção termina (a faixa não acompanha a transcrição). O fundo
+ * é opaco para o texto que passa por baixo não atravessar as abas. Em janela
+ * estreita a faixa quebra em várias linhas e nunca transborda.
+ */
+.resumo-abas {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 10px 0 8px;
+  background: var(--grafite-900);
+  box-shadow: 0 1px 0 var(--borda);
+}
+.aba-estilo {
+  padding: 6px 11px;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-fraco);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.aba-estilo:hover { border-color: var(--azul-forte); color: var(--texto-forte); }
+.aba-estilo:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: 2px; }
+.aba-estilo[aria-selected='true'] {
+  background: var(--azul-forte);
+  border-color: var(--azul-forte);
+  color: var(--texto-sobre-primario);
+}
+/* "Tem resumo pronto" é informação de leitura: ponto discreto, nunca só cor. */
+.aba-estilo[data-pronta='sim']::before {
+  content: '●';
+  margin-right: 5px;
+  font-size: 9px;
+  vertical-align: 1px;
+}
+.aba-estilo[data-pronta='nao'] { font-style: italic; }
+.resumo-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.resumo-versao-meta,
+.resumo-estado {
+  margin: 0 0 8px;
+  color: var(--texto-fraco);
+  font-size: 12px;
+}
+.resumo-estado[data-estado='erro'] { color: var(--erro); }
+@media (max-width: 900px) {
+  .resumo-abas { gap: 4px; padding: 8px 0 6px; }
+  .aba-estilo { padding: 5px 9px; font-size: 12px; }
+  .resumo-acoes .botao-secundario { padding: 7px 10px; }
+}
 @media (max-width: 650px) {
   .formulario-ia { grid-template-columns: minmax(0, 1fr); padding: 14px; }
 }

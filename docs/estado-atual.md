@@ -30,21 +30,47 @@ está fora desta entrega.
   `versoes`; `GET /api/biblioteca/:id/resumo` devolve `versaoId`, `estilo` e
   `fixada`.
 
-**Validação da fatia 1** (Linux, Node v22.22.3, provedor HTTP controlado,
+**Fatia 2 — abas, seleção e histórico (concluída).**
+
+- Painel abre na versão da grade (Personalizado quando não há resumo) com nove
+  abas operáveis por teclado; cada aba mostra a versão pronta mais recente do
+  estilo; a faixa fica presa ao topo enquanto o corpo do resumo rola.
+- "Gerar neste estilo" abre a estimativa com estilo e vídeo explícitos e só
+  enfileira após a confirmação; "Gerar outra versão" usa estimativa própria.
+  Estado pendente ou com erro aparece acima do texto anterior, sem apagá-lo.
+- "Exibir na Biblioteca" fixa a versão aberta; a fixação sobrevive a reload e
+  não é substituída por geração em outra aba; "Voltar ao automático" remove.
+- Histórico filtra por estilo, mostra data, modelo e transcrição atualizada, e
+  permite abrir uma versão anterior. Trocar de aba, histórico, copiar e fixar
+  não chamam o provedor.
+- Lote manual e resumo automático ao importar continuam em Personalizado.
+  Estimativa recusada por mudança entre estimar e confirmar é refeita.
+
+**Validação das fatias 1 e 2** (Linux, Node v22.22.3, provedor HTTP controlado,
 dados descartáveis; navegador Chromium headless 141 fora do repositório):
 
 | Comando | Resultado |
 |---|---|
 | `npm run typecheck` | aprovado |
 | `npm test` | 289 testes, 289 aprovados, 0 falhas (10 novos em `resumos-estilos.test.ts`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
 | `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:estilos` | 6/6 (novo: abas, estimativa por estilo, histórico, fixação, rolagem, janela estreita) |
 | `npm run test:e2e:resumos` | 8/8 |
 | `npm run test:e2e:pos-f6` | 13/13 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:refinamentos` | 9/9 |
 
 **Limitações registradas.** Provedor controlado: nenhum modelo ou serviço
 real foi chamado. A reversão da migração 007 é recusada quando há versão nova
 ou seleção (restaure o backup anterior). A carga legada não é fixada: a versão
-exibida é preservada pela mesma ordenação de leitura de antes.
+exibida é preservada pela mesma ordenação de leitura de antes. A faixa de
+abas usa `position: sticky` medido no Chromium 141; outros navegadores não
+foram testados. `previaPorVideo` (lote, sem uso pelas rotas atuais) ainda não
+considera a versão fixada.
 
 ## Histórico — estado vigente anterior (revisão documental sobre `8031902`)
 

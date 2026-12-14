@@ -611,12 +611,22 @@
           </div>
 
           <div class="painel-conteudo">
-            <section class="painel-secao">
+            <section class="painel-secao" id="painel-secao-resumo">
               <div class="secao-cabecalho">
                 <h3>Resumo</h3>
                 <span class="selo" id="painel-resumo-estado"></span>
               </div>
-              <div id="painel-resumo" class="texto-longo"></div>
+              <!-- Abas de estilo (SPEC f6-presets-e-rolagem-resumos). Trocar de
+                   aba, abrir histórico e fixar versão são ações de leitura ou
+                   seleção: nenhuma chama o provedor de IA. -->
+              <div class="resumo-abas" id="painel-resumo-abas" role="tablist" aria-label="Estilos de resumo"></div>
+              <div class="resumo-acoes">
+                <button type="button" class="botao-secundario" id="painel-gerar-estilo">Gerar neste estilo</button>
+                <button type="button" class="botao-secundario" id="painel-historico-estilo">Histórico deste estilo</button>
+                <button type="button" class="botao-secundario" id="painel-exibir-biblioteca">Exibir na Biblioteca</button>
+                <button type="button" class="botao-mini" id="painel-desafixar" hidden>Voltar ao automático</button>
+              </div>
+              <div id="painel-resumo" class="texto-longo" role="tabpanel"></div>
             </section>
 
             <section class="painel-secao">
@@ -718,6 +728,7 @@
 
     <dialog id="dialogo-resumos" class="dialogo-resumos" aria-labelledby="resumos-titulo">
       <h2 id="resumos-titulo">Gerar resumos</h2>
+      <p id="resumos-estilo" class="painel-nota"></p>
       <p id="resumos-custo" role="status" aria-live="polite"></p>
       <ul id="resumos-itens"></ul>
       <p id="resumos-aviso" class="painel-nota"></p>

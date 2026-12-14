@@ -1799,6 +1799,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       for (const id of ids) previas.delete(id);
       versaoPrevias++;
       linhasAtuais = new Map();
+      // Sem isto a linha continuaria mostrando a versão anterior: a prévia é
+      // descartada, mas ninguém a buscaria de novo nem redesenharia a linha.
+      void calcularPrevias();
+      agendar();
     },
     ligar,
     carregar,

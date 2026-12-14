@@ -10,7 +10,7 @@
 import { lerLeitura, salvarLeitura } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
 
-export function criarPainel({ api, aoResumir, aoHistorico }) {
+export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
   const $ = seletor => document.querySelector(seletor);
   const painel = $('#painel-leitura');
 
@@ -20,6 +20,14 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
   // Segmentos como vieram do banco. A apresentação (tempos, texto corrido)
   // é só uma camada por cima — nunca altera esta lista.
   let segmentosAtuais = [];
+
+  // Resumo por estilo (SPEC f6-presets-e-rolagem-resumos).
+  let estilos = null;          // catálogo em uso
+  let catalogoConfirmado = false; // veio do motor (uma falha transitória não fica em cache)
+  let versoes = [];            // versões do vídeo aberto, mais recente primeiro
+  let aba = 'custom';          // estilo aberto
+  let versaoEscolhida = null;  // ID aberto explicitamente (grade ou histórico)
+  let timerVersoes = null;     // atualização enquanto houver geração em curso
 
   function escapar(texto) {
     return String(texto ?? '');
@@ -154,35 +162,186 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
     }
   }
 
-  async function renderizarResumo(video, geracao) {
+  /* ------------------------------------------------------ resumo por estilo */
+
+  /** Motor anterior à migração 7 não devolve `versoes`: tudo é Personalizado, sem ID. */
+  function normalizarVersoes(hist) {
+    if (Array.isArray(hist?.versoes)) return hist.versoes;
+    return (hist?.itens ?? []).map(r => ({
+      id: null, estilo: 'custom', rotuloEstilo: 'Personalizado', revisaoInstrucoes: r.versaoPrompt,
+      revisaoTranscricao: r.revisaoTranscricao, provedor: r.provedor, modelo: r.modelo, texto: r.texto,
+      estado: r.estado, erro: r.erro, criadoEm: r.criadoEm, atualizadoEm: r.atualizadoEm,
+      desatualizado: r.desatualizado, selecionada: false,
+    }));
+  }
+
+  async function carregarEstilos() {
+    if (catalogoConfirmado) return estilos;
+    try { estilos = (await api('/api/resumos/estilos')).estilos; catalogoConfirmado = true; }
+    catch {
+      // Motor sem a rota (anterior à migração 7): só Personalizado, como antes.
+      estilos = [{ id: 'custom', rotulo: 'Personalizado', descricao: 'Usa o comando salvo em Configurações.', revisao: '1', instrucoes: null, padrao: true }];
+    }
+    return estilos;
+  }
+
+  function dataHora(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime())
+      ? '—'
+      : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  /** Texto puro da versão (sem marcação), como o copiar sempre entregou. */
+  function textoPlano(markdown) {
+    const caixa = document.createElement('div');
+    renderizarMarkdown(markdown, caixa);
+    return caixa.textContent;
+  }
+
+  /**
+   * O que a aba atual tem a mostrar. A lista vem do motor da versão mais
+   * recente para a mais antiga; `pronta` é a mais recente pronta do estilo.
+   */
+  function resumoDaAba() {
+    const doEstilo = versoes.filter(v => v.estilo === aba);
+    const escolhida = versaoEscolhida ? doEstilo.find(v => v.id === versaoEscolhida) ?? null : null;
+    const pronta = doEstilo.find(v => v.estado === 'pronto') ?? null;
+    const recente = doEstilo[0] ?? null;
+    const emAndamento = doEstilo.find(v => v.estado === 'pendente' || v.estado === 'processando') ?? null;
+    return { doEstilo, escolhida, pronta, recente, emAndamento, exibida: escolhida ?? pronta };
+  }
+
+  function desenharAbas() {
+    const faixa = $('#painel-resumo-abas');
+    // Redesenhar (polling, fixação) não pode tirar o foco de quem está na aba.
+    const focado = document.activeElement?.parentElement === faixa ? document.activeElement.id : null;
+    faixa.replaceChildren(...estilos.map(e => {
+      const botao = document.createElement('button');
+      botao.type = 'button';
+      botao.className = 'aba-estilo';
+      botao.id = `aba-estilo-${e.id}`;
+      botao.dataset.estilo = e.id;
+      botao.setAttribute('role', 'tab');
+      botao.setAttribute('aria-selected', String(e.id === aba));
+      botao.setAttribute('aria-controls', 'painel-resumo');
+      botao.tabIndex = e.id === aba ? 0 : -1;
+      const pronta = versoes.some(v => v.estilo === e.id && v.estado === 'pronto');
+      botao.dataset.pronta = pronta ? 'sim' : 'nao';
+      botao.title = [e.descricao, pronta ? 'tem resumo pronto' : 'sem resumo ainda'].filter(Boolean).join(' · ');
+      botao.textContent = e.rotulo;
+      botao.addEventListener('click', () => trocarAba(e.id, false));
+      return botao;
+    }));
+    $('#painel-resumo').setAttribute('aria-labelledby', `aba-estilo-${aba}`);
+    if (focado) $(`#${focado}`)?.focus({ preventScroll: true });
+  }
+
+  /** Trocar de aba é leitura: usa o que já foi carregado. Sem rede, sem IA. */
+  function trocarAba(id, moverFoco) {
+    if (!estilos.some(e => e.id === id)) return;
+    aba = id;
+    versaoEscolhida = null;
+    desenharAbas();
+    desenharResumo();
+    $('#painel-copia-status').textContent = '';
+    if (moverFoco) $(`#aba-estilo-${id}`)?.focus();
+  }
+
+  function desenharResumo() {
     const alvo = $('#painel-resumo');
-    const estado = $('#painel-resumo-estado');
+    const { escolhida, pronta, recente, emAndamento, exibida } = resumoDaAba();
+    const estilo = estilos.find(e => e.id === aba);
     alvo.replaceChildren();
-    estado.hidden = true;
+    $('#painel-resumo-estado').hidden = true;
     $('#painel-copiar-resumo').disabled = true;
 
-    try {
-      const resumo = await api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`);
-      if (geracao !== pedido) return;
+    // Estado da geração mais recente do estilo. Uma geração pendente ou com
+    // erro nunca limpa o texto anterior: o aviso entra ACIMA do que já existe.
+    if (recente && !escolhida && recente.estado !== 'pronto') {
+      const aviso = document.createElement('p');
+      aviso.className = 'resumo-estado';
+      aviso.dataset.estado = recente.estado;
+      // A versão fica pendente do enfileiramento até o fim do trabalho: a
+      // mensagem cobre "na fila" e "em execução" sem prometer um dos dois.
+      aviso.textContent = recente.estado === 'erro'
+        ? `A geração neste estilo falhou${recente.erro ? `: ${recente.erro}` : '.'}`
+        : 'Há uma geração em andamento neste estilo (na fila ou em execução). Acompanhe o trabalho em Importações.';
+      alvo.append(aviso);
+      mostrarSelo('painel-resumo-estado', recente.estado === 'erro' ? 'erro' : 'processando',
+        recente.estado === 'erro' ? 'Erro' : 'Em andamento');
+    }
 
-      if (resumo?.texto) {
-        // Markdown do resumo é conteúdo não confiável (vem da IA). O
-        // renderizador só cria nós e texto — nunca interpreta HTML.
-        renderizarMarkdown(resumo.texto, alvo);
-        alvo.dataset.markdown = 'sim';
-        $('#painel-copiar-resumo').disabled = false;
-        mostrarSelo('painel-resumo-estado', resumo.desatualizado ? 'parcial' : 'pronto', resumo.desatualizado ? 'Transcrição atualizada desde este resumo' : 'Pronto');
-        return;
+    if (exibida?.texto) {
+      const meta = document.createElement('p');
+      meta.className = 'resumo-versao-meta';
+      meta.textContent = `${dataHora(exibida.atualizadoEm)} · ${exibida.modelo}`
+        + (exibida.desatualizado ? ' · transcrição atualizada desde esta versão' : '')
+        + (exibida.selecionada ? ' · exibida na Biblioteca' : '')
+        + (escolhida && pronta && escolhida.id !== pronta.id ? ' · versão anterior' : '');
+      alvo.append(meta);
+      // Markdown do resumo é conteúdo não confiável (vem da IA). O
+      // renderizador só cria nós e texto — nunca interpreta HTML — e começa
+      // limpando o alvo: por isso recebe um contêiner próprio, para o aviso
+      // de estado e a linha de versão acima não serem apagados.
+      const corpo = document.createElement('div');
+      corpo.className = 'resumo-corpo';
+      renderizarMarkdown(exibida.texto, corpo);
+      alvo.append(corpo);
+      alvo.dataset.markdown = 'sim';
+      $('#painel-copiar-resumo').disabled = false;
+      if (!recente || recente.estado === 'pronto' || escolhida) {
+        mostrarSelo('painel-resumo-estado', exibida.desatualizado ? 'parcial' : 'pronto',
+          exibida.desatualizado ? 'Transcrição atualizada desde este resumo' : 'Pronto');
       }
-
-      const estadoResumo = resumo?.estado ?? 'pendente';
+    } else if (!recente || recente.estado === 'pronto') {
       const texto = document.createElement('span');
       texto.className = 'aviso';
-      texto.textContent = estadoResumo === 'erro'
-        ? `A geração do resumo falhou${resumo?.erro ? `: ${resumo.erro}` : '.'}`
-        : resumo?.estado === 'processando' ? 'Gerando resumo. Acompanhe o trabalho em Importações.' : 'Este vídeo ainda não tem resumo. Use Gerar resumo para conferir a estimativa.';
+      texto.textContent = `Nenhum resumo no estilo ${estilo?.rotulo ?? aba}. Use "Gerar neste estilo" para conferir a estimativa.`;
       alvo.append(texto);
-      mostrarSelo('painel-resumo-estado', estadoResumo === 'erro' ? 'erro' : 'pendente', estadoResumo === 'erro' ? 'Erro' : 'Pendente');
+      mostrarSelo('painel-resumo-estado', 'sem', 'Sem resumo');
+    }
+
+    const gerar = $('#painel-gerar-estilo');
+    gerar.disabled = Boolean(emAndamento);
+    gerar.textContent = emAndamento ? 'Geração em andamento…'
+      : !pronta ? 'Gerar neste estilo'
+        : pronta.desatualizado ? 'Gerar para a transcrição atual' : 'Gerar outra versão';
+    const exibir = $('#painel-exibir-biblioteca');
+    const fixada = Boolean(exibida?.selecionada);
+    exibir.disabled = !exibida?.id || fixada;
+    exibir.textContent = fixada ? 'Exibida na Biblioteca' : 'Exibir na Biblioteca';
+    exibir.title = !exibida?.id ? 'Esta versão não tem identidade estável para ser fixada.'
+      : fixada ? 'Esta é a versão fixada para este vídeo.' : 'Fixar esta versão na grade da Biblioteca.';
+    $('#painel-desafixar').hidden = !fixada;
+  }
+
+  async function renderizarResumo(video, geracao, opcoes = {}) {
+    const alvo = $('#painel-resumo');
+    alvo.replaceChildren();
+    $('#painel-resumo-abas').replaceChildren();
+    $('#painel-resumo-estado').hidden = true;
+    $('#painel-copiar-resumo').disabled = true;
+    $('#painel-copia-status').textContent = '';
+    try {
+      const [catalogo, grade, hist] = await Promise.all([
+        carregarEstilos(),
+        api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`),
+        api(`/api/resumos/${encodeURIComponent(video.id)}`),
+      ]);
+      if (geracao !== pedido) return;
+      estilos = catalogo;
+      versoes = normalizarVersoes(hist);
+      // Abre na aba do resumo mostrado na grade; sem resumo, em Personalizado.
+      const estiloGrade = grade?.estilo ?? 'custom';
+      aba = estilos.some(e => e.id === estiloGrade) ? estiloGrade : 'custom';
+      // A grade e o painel resolvem a mesma versão quando o usuário abre o resumo da grade.
+      versaoEscolhida = grade?.versaoId ?? null;
+      const pedida = opcoes.versaoId ? versoes.find(v => v.id === opcoes.versaoId) : null;
+      if (pedida) { aba = pedida.estilo; versaoEscolhida = pedida.id; }
+      desenharAbas();
+      desenharResumo();
+      agendarVersoes(geracao);
     } catch (erro) {
       if (geracao !== pedido) return;
       const texto = document.createElement('span');
@@ -191,6 +350,35 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
       alvo.append(texto);
       mostrarSelo('painel-resumo-estado', 'erro', 'Falha');
     }
+  }
+
+  /**
+   * Enquanto houver geração pendente ou em execução, relê o histórico. É
+   * leitura: nenhuma destas chamadas chega ao provedor de IA. Resposta
+   * atrasada de outro vídeo/painel é descartada por `geracao !== pedido`.
+   */
+  function agendarVersoes(geracao) {
+    clearTimeout(timerVersoes);
+    timerVersoes = null;
+    if (painel.hidden || geracao !== pedido || !videoAtual) return;
+    if (!versoes.some(v => v.estado === 'pendente' || v.estado === 'processando')) return;
+    timerVersoes = setTimeout(() => { void recarregarVersoes(geracao); }, 1500);
+  }
+
+  async function recarregarVersoes(geracao = pedido) {
+    if (!videoAtual || painel.hidden) return;
+    try {
+      const hist = await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}`);
+      if (geracao !== pedido || painel.hidden) return;
+      const assinatura = lista => JSON.stringify(lista.map(v => [v.id, v.estado, v.texto, v.erro, v.selecionada]));
+      const novas = normalizarVersoes(hist);
+      if (assinatura(novas) !== assinatura(versoes)) {
+        versoes = novas;
+        desenharAbas();
+        desenharResumo();
+      }
+    } catch { /* falha de leitura não fecha o painel; a próxima rodada tenta de novo */ }
+    agendarVersoes(geracao);
   }
 
   /**
@@ -309,10 +497,14 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
     }
   }
 
-  async function abrir(videoId) {
+  async function abrir(videoId, opcoes = {}) {
     if (!videoId) return;
     const geracao = ++pedido;
     focoAnterior = document.activeElement;
+    clearTimeout(timerVersoes);
+    timerVersoes = null;
+    versoes = [];
+    versaoEscolhida = null;
     // Reaplica a cada abertura: o painel pode ter sido fechado em outra aba ou
     // o controle pode ter voltado ao padrão do HTML.
     aplicarPreferenciasDeLeitura();
@@ -321,6 +513,7 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
     $('#painel-titulo').textContent = 'Carregando…';
     $('#painel-meta').textContent = '';
     $('#painel-resumo').textContent = '';
+    $('#painel-resumo-abas').replaceChildren();
     $('#segmentos-transcricao').replaceChildren();
     painel.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -330,7 +523,7 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
       if (geracao !== pedido) return;
       videoAtual = video;
       renderizarVideo(video);
-      void renderizarResumo(video, geracao);
+      void renderizarResumo(video, geracao, opcoes);
       void renderizarTranscricao(video, geracao);
       $('#fechar-painel').focus({ preventScroll: true });
     } catch (erro) {
@@ -342,6 +535,10 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
 
   function fechar() {
     pedido++;
+    clearTimeout(timerVersoes);
+    timerVersoes = null;
+    versoes = [];
+    versaoEscolhida = null;
     painel.hidden = true;
     videoAtual = null;
     document.body.style.overflow = '';
@@ -368,8 +565,60 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
     $('#painel-resumir').addEventListener('click', () => { if (videoAtual) aoResumir?.(videoAtual.id); });
     $('#painel-historico').addEventListener('click', () => { if (videoAtual) aoHistorico?.(videoAtual.id); });
     $('#painel-copiar-resumo').addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText($('#painel-resumo').textContent); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
+      // Copia o texto completo da versão aberta na aba, em texto puro.
+      const { exibida } = resumoDaAba();
+      const texto = exibida?.texto ? textoPlano(exibida.texto) : $('#painel-resumo').textContent;
+      try { await navigator.clipboard.writeText(texto); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
       catch { $('#painel-copia-status').textContent = 'Não foi possível copiar. Selecione o texto para copiar manualmente.'; }
+    });
+
+    // Abas de estilo: gerar, histórico e fixação. Só "Gerar" abre a estimativa.
+    $('#painel-gerar-estilo').addEventListener('click', () => {
+      if (!videoAtual) return;
+      const { pronta, emAndamento } = resumoDaAba();
+      if (emAndamento) return;
+      // Estilo já pronto para a transcrição atual: a ação explícita de gerar
+      // OUTRA versão passa por nova estimativa e usa identidade nova.
+      aoResumir?.(videoAtual.id, { estilo: aba, novaVersao: Boolean(pronta) && !pronta.desatualizado });
+    });
+    $('#painel-historico-estilo').addEventListener('click', () => {
+      if (videoAtual) aoHistorico?.(videoAtual.id, { estilo: aba, aoEscolher: id => abrirVersao(videoAtual.id, id) });
+    });
+    $('#painel-exibir-biblioteca').addEventListener('click', async () => {
+      const { exibida } = resumoDaAba();
+      if (!videoAtual || !exibida?.id) return;
+      try {
+        await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}/selecao`, { method: 'POST', body: JSON.stringify({ versaoId: exibida.id }) });
+        versoes = versoes.map(v => ({ ...v, selecionada: v.id === exibida.id }));
+        $('#painel-copia-status').textContent = 'Esta versão agora é a exibida na Biblioteca.';
+        aoFixar?.(videoAtual.id);
+      } catch (erro) { $('#painel-copia-status').textContent = `Não foi possível fixar a versão: ${erro.message}`; }
+      desenharAbas();
+      desenharResumo();
+    });
+    $('#painel-desafixar').addEventListener('click', async () => {
+      if (!videoAtual) return;
+      try {
+        await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}/selecao`, { method: 'DELETE' });
+        versoes = versoes.map(v => ({ ...v, selecionada: false }));
+        $('#painel-copia-status').textContent = 'A Biblioteca voltou a mostrar o resumo pronto mais recente.';
+        aoFixar?.(videoAtual.id);
+      } catch (erro) { $('#painel-copia-status').textContent = `Não foi possível remover a fixação: ${erro.message}`; }
+      desenharAbas();
+      desenharResumo();
+    });
+    // Grupo de abas operável por teclado: setas, Home e End.
+    $('#painel-resumo-abas').addEventListener('keydown', evento => {
+      if (!estilos?.length) return;
+      const ordem = estilos.map(e => e.id);
+      const atual = ordem.indexOf(aba);
+      const destino = evento.key === 'ArrowRight' ? ordem[(atual + 1) % ordem.length]
+        : evento.key === 'ArrowLeft' ? ordem[(atual - 1 + ordem.length) % ordem.length]
+          : evento.key === 'Home' ? ordem[0]
+            : evento.key === 'End' ? ordem.at(-1) : null;
+      if (!destino) return;
+      evento.preventDefault();
+      trocarAba(destino, true);
     });
     $('#fechar-painel').addEventListener('click', fechar);
     // Trocar a apresentação não refaz a chamada de rede nem toca no banco:
@@ -414,5 +663,32 @@ export function criarPainel({ api, aoResumir, aoHistorico }) {
     });
   }
 
-  return { ligar, abrir, fechar, get aberto() { return !painel.hidden; }, get video() { return videoAtual; } };
+  /** Abre uma versão específica (escolhida no histórico) na aba dela. */
+  function abrirVersao(videoId, versaoId) {
+    if (!videoAtual || videoAtual.id !== videoId || painel.hidden) { void abrir(videoId, { versaoId }); return; }
+    const versao = versoes.find(v => v.id === versaoId);
+    if (!versao) return;
+    aba = versao.estilo;
+    versaoEscolhida = versaoId;
+    desenharAbas();
+    desenharResumo();
+  }
+
+  /**
+   * Depois de enfileirar pelo painel: o painel continua aberto e a aba passa a
+   * mostrar "na fila"/"em execução" até a geração terminar.
+   */
+  function acompanharResumos(resultado) {
+    if (!resultado?.trabalhos?.length) {
+      $('#painel-copia-status').textContent = resultado?.ignorados?.length
+        ? 'Nenhum resumo foi enfileirado: o vídeo não tem transcrição disponível.'
+        : 'O resumo deste estilo já está pronto e foi preservado. Nada foi gerado.';
+    }
+    void recarregarVersoes();
+  }
+
+  return {
+    ligar, abrir, fechar, abrirVersao, acompanharResumos,
+    get aberto() { return !painel.hidden; }, get video() { return videoAtual; },
+  };
 }

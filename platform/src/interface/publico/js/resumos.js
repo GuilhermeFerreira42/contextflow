@@ -4,6 +4,8 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   const dialogo = $('#dialogo-resumos');
   const historico = $('#dialogo-historico-resumos');
   let ids = [], estimativa = null, pedido = 0, provedores = [];
+  // Estilo e "outra versão" do pedido em curso: viajam na estimativa e na confirmação.
+  let contexto = { estilo: undefined, novaVersao: false };
   let configurada = false, timerPrompt, revisao = 0, outrosAlterados = false;
   let gravacaoPrompt = Promise.resolve();
   const normalizarPrompt = texto => texto.trim() && !texto.includes('{transcricao}')
@@ -39,17 +41,28 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     finally { bloquearFormulario(false); }
   }
 
-  async function abrir(videoIds) {
+  /**
+   * Abre a estimativa. `opcoes.estilo` é a aba escolhida no painel (ausente =
+   * Personalizado, como no lote manual e no cliente antigo); `novaVersao` é a
+   * ação explícita de gerar outra versão do mesmo estilo.
+   */
+  async function abrir(videoIds, opcoes = {}) {
     ids = [...videoIds]; estimativa = null;
+    contexto = { estilo: opcoes.estilo, novaVersao: opcoes.novaVersao === true };
     const atual = ++pedido;
+    const entrada = { videoIds: ids, ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}) };
     $('#resumos-custo').textContent = 'Calculando estimativa…';
+    $('#resumos-estilo').textContent = contexto.estilo ? `Estilo: ${contexto.estilo}${contexto.novaVersao ? ' · outra versão' : ''}` : '';
     $('#resumos-itens').replaceChildren(); $('#resumos-aviso').textContent = ''; $('#resumos-erro').textContent = '';
     $('#resumos-confirmar').disabled = true;
     if (!dialogo.open) dialogo.showModal();
     try {
-      const resposta = await api('/api/resumos/estimar', { method: 'POST', body: JSON.stringify({ videoIds: ids }) });
+      const resposta = await api('/api/resumos/estimar', { method: 'POST', body: JSON.stringify(entrada) });
       if (atual !== pedido || !dialogo.open) return;
       estimativa = resposta;
+      // Estilo e vídeo explícitos na confirmação: o que foi estimado é o que será gerado.
+      $('#resumos-estilo').textContent = `Estilo: ${resposta.rotuloEstilo ?? resposta.estilo ?? 'Personalizado'}${resposta.novaVersao ? ' · outra versão' : ''}`
+        + (ids.length === 1 ? ' · 1 vídeo' : ` · ${ids.length} vídeos`);
       $('#resumos-custo').textContent = resposta.totalCusto === null
         ? 'Custo não calculado: os preços do modelo não foram informados.'
         : `Custo estimado conservador: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 6 }).format(resposta.totalCusto)}.`;
@@ -64,19 +77,40 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     } catch (erro) { if (atual === pedido) $('#resumos-erro').textContent = erro.message; }
   }
 
-  async function abrirHistorico(videoId) {
+  /**
+   * Histórico de versões. Sem `opcoes.estilo`, mostra todos os estilos; com
+   * ele, só as versões da aba. Abrir o histórico é leitura: não gera nada.
+   */
+  async function abrirHistorico(videoId, opcoes = {}) {
     $('#historico-resumos-conteudo').textContent = 'Carregando histórico…';
     if (!historico.open) historico.showModal();
     try {
       const dados = await api(`/api/resumos/${encodeURIComponent(videoId)}`);
       const alvo = $('#historico-resumos-conteudo'); alvo.replaceChildren();
-      if (!dados.itens.length) { alvo.textContent = 'Este vídeo ainda não tem resumos.'; return; }
-      for (const r of dados.itens) {
+      // `versoes` (migração 7) traz estilo e ID; motor antigo só tem `itens`.
+      const lista = Array.isArray(dados.versoes) ? dados.versoes : (dados.itens ?? []).map(r => ({
+        id: null, estilo: 'custom', rotuloEstilo: 'Personalizado', texto: r.texto, erro: r.erro, estado: r.estado,
+        provedor: r.provedor, modelo: r.modelo, atualizadoEm: r.atualizadoEm, desatualizado: r.desatualizado, selecionada: false,
+      }));
+      const rotulo = opcoes.estilo ? lista.find(r => r.estilo === opcoes.estilo)?.rotuloEstilo ?? opcoes.estilo : null;
+      $('#historico-resumos-titulo').textContent = rotulo ? `Histórico — ${rotulo}` : 'Histórico de resumos';
+      const filtrada = opcoes.estilo ? lista.filter(r => r.estilo === opcoes.estilo) : lista;
+      if (!filtrada.length) { alvo.textContent = opcoes.estilo ? 'Nenhuma versão neste estilo.' : 'Este vídeo ainda não tem resumos.'; return; }
+      for (const r of filtrada) {
         const d = document.createElement('details'), s = document.createElement('summary'), p = document.createElement('p');
-        const versao = (r.versaoPrompt ?? '').split(':')[0];
-        s.textContent = `${r.provedor} · ${r.modelo} · ${versao} · ${r.estado}${r.desatualizado ? ' · transcrição atualizada' : ''}`;
+        const data = r.atualizadoEm ? new Date(r.atualizadoEm).toLocaleString('pt-BR') : '—';
+        s.textContent = `${r.rotuloEstilo ? `${r.rotuloEstilo} · ` : ''}${data} · ${r.provedor} · ${r.modelo} · ${r.estado}`
+          + (r.desatualizado ? ' · transcrição atualizada' : '') + (r.selecionada ? ' · exibida na Biblioteca' : '');
         p.className = 'historico-resumo-texto'; p.textContent = r.texto ?? r.erro ?? 'Ainda em processamento.';
-        d.append(s, p); alvo.append(d);
+        d.append(s, p);
+        if (r.id && typeof opcoes.aoEscolher === 'function') {
+          const abrir = document.createElement('button');
+          abrir.type = 'button'; abrir.className = 'botao-secundario historico-abrir-versao';
+          abrir.textContent = 'Abrir esta versão';
+          abrir.addEventListener('click', () => { historico.close(); opcoes.aoEscolher(r.id); });
+          d.append(abrir);
+        }
+        alvo.append(d);
       }
       const uso = document.createElement('p'); uso.className = 'painel-nota';
       const chamadas = dados.execucoes.reduce((n, e) => n + (e.uso?.chamadas ?? 0), 0);
@@ -165,9 +199,19 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       $('#resumos-confirmar').disabled = true;
       try {
         const resultado = await api('/api/resumos/gerar', { method: 'POST', body: JSON.stringify({ videoIds: ids,
+          ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}),
           assinaturaEstimativa: estimativa.assinaturaEstimativa, confirmarCusto: true, chaveRequisicao: crypto.randomUUID() }) });
         dialogo.close(); await aoEnfileirar(resultado);
-      } catch (erro) { $('#resumos-erro').textContent = erro.message; $('#resumos-confirmar').disabled = false; }
+      } catch (erro) {
+        if (erro.codigo === 'estimativa_alterada') {
+          // Configuração, estilo ou transcrição mudaram entre a estimativa e a
+          // confirmação: o motor recusou. Refaz a estimativa para confirmar de novo.
+          await abrir(ids, contexto);
+          if (dialogo.open) $('#resumos-erro').textContent = 'A configuração ou o conteúdo mudou. A estimativa foi refeita; confira e confirme novamente.';
+          return;
+        }
+        $('#resumos-erro').textContent = erro.message; $('#resumos-confirmar').disabled = false;
+      }
     });
     $('#historico-resumos-fechar').addEventListener('click', () => historico.close());
   }
