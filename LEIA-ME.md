@@ -1,5 +1,8 @@
 # Árvore antiga (histórico) — NÃO é o produto
 
+> As referências abaixo descrevem uma cópia histórica. Para trabalhar nesta
+> branch do ContextFlow Node, comece pelo [AGENTS.md](AGENTS.md) na raiz.
+
 Este diretório guarda a árvore `contextflow2/` como foi deixada em 19/11/2026.
 Ela tem 28 commits e um histórico **independente** do repositório atual.
 

@@ -6,6 +6,9 @@ timestamps, resumos por IA e leitura em planilha de alta densidade.
 Aplicativo local para **Windows e Linux** — motor em Node.js + TypeScript com interface
 web própria. Monólito modular. Chat sobre conteúdo é V2.
 
+Para retomar o desenvolvimento com um agente, comece pelo [AGENTS.md](AGENTS.md).
+Ele reúne os caminhos para a documentação canônica e a memória do projeto.
+
 > **Estado:** F1–F6 e ajustes pós-F6 implementados. Visualização agora é um
 > painel horizontal compacto. Windows: 232 testes aprovados, seis ignorados;
 > 57/57 CDP; Playwright: 4/4 Visualização, 9/9 refinamentos e 13/13 pós-F6.
