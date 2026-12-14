@@ -46,6 +46,119 @@ está fora desta entrega.
 - Lote manual e resumo automático ao importar continuam em Personalizado.
   Estimativa recusada por mudança entre estimar e confirmar é refeita.
 
+**Fatia 3 — leitura integral na grade (concluída).**
+
+- No Ampliado, a célula "Conteúdo do resumo" é uma região de rolagem vertical
+  nativa com o conteúdo integral da versão exibida, sem corte de linhas. A
+  altura da linha e o dimensionamento da tabela não mudam; a região só entra
+  na tabulação quando há conteúdo para rolar; seleção de texto e "ver resumo
+  completo" continuam.
+- Rolagem nativa, sem cancelar eventos: com o ponteiro sobre o texto, roda,
+  touchpad e toque percorrem a célula enquanto há conteúdo na direção pedida;
+  no começo ou no fim, a Biblioteca continua; fora da célula, a Biblioteca rola
+  normalmente.
+- Só as linhas da janela virtual são buscadas (uma requisição por vídeo à rota
+  integral, em paralelo); o texto fica em cache por vídeo; a posição da
+  rolagem é guardada por vídeo + versão — a mesma versão volta onde estava,
+  outra versão começa no topo, e um nó reciclado não herda texto nem rolagem.
+- Resposta atrasada não sobrescreve a linha atual. Falha de leitura mostra erro
+  recuperável ("tentar de novo" ou "abrir painel"). `invalidarResumos(ids)`
+  marca a leitura como obsoleta e relê só a janela; o texto anterior fica na
+  tela até a nova leitura chegar.
+- Compacto mantém a prévia com corte e o acesso ao painel. `previaPorVideo`
+  (lote, sem uso pelas rotas atuais) passou a seguir a versão fixada, como
+  `porVideo`.
+
+**Validação das fatias 1, 2 e 3** (Linux, Node v22.22.3, provedor HTTP
+controlado, dados descartáveis; navegador Chromium headless 141 fora do
+repositório):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm run build` | concluído (`dist/`) |
+| `npm test` | 289 testes, 289 aprovados, 0 falhas (10 em `resumos-estilos.test.ts`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:leitura` | 12/12 (novo: roda, teclado, toque, posição, versão, compacto, falha, resposta atrasada, janela, janela estreita) |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:resumos` | 8/8 |
+| `npm run test:e2e:pos-f6` | 13/13 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+
+Evidências visuais da fatia 3 (fora do Git, em `Continuidade de
+Projeto/estilos-resumo-f6/fatia3-evidencias/`): fim do resumo na célula,
+posição restaurada, Compacto com painel, falha recuperável e janela estreita.
+
+**Limitações registradas.**
+
+- Provedor controlado: nenhum modelo ou serviço real foi chamado. A aceitação
+  do comportamento da Biblioteca é separada do sucesso dos testes.
+- A reversão da migração 007 é recusada quando há versão nova ou seleção
+  (restaure o backup anterior). A carga legada não é fixada: a versão exibida é
+  preservada pela mesma ordenação de leitura de antes.
+- A faixa de abas (`sticky`) e o encadeamento da rolagem da célula foram
+  medidos no Chromium 141; outros navegadores não foram testados.
+- Toque verificado com eventos sintetizados via CDP
+  (`Input.dispatchTouchEvent`); `Input.synthesizeScrollGesture` com fonte de
+  toque não moveu nada neste Chromium. Trackpad e aparelhos reais não foram
+  testados.
+- A coluna do título refaz a miniatura ao redesenhar a linha e, por um quadro,
+  a linha fica cerca de 1px mais alta (comportamento anterior a esta fatia); a
+  medição de altura nos testes espera a linha assentar.
+- Em janela estreita (390×844), o cartão "Acompanhamento" cobre os botões
+  inferiores do painel até ser fechado (registrado na fatia 2, não alterado).
+- A leitura integral renderiza o Markdown completo de cada linha visível (a
+  prévia anterior vinha cortada em 700 caracteres); com resumos muito longos,
+  isso pesa mais na memória da sessão.
+
+## Histórico — estado vigente anterior (estilos de resumo, fatias 1 e 2)
+
+
+**Base.** Branch de revisão `arena/db2acea9-contextflow`, criada sobre
+`c660124` ("docs: adiciona roteiro para agentes na raiz"), que é filho direto de
+`f652987` ("docs: especifica estilos de resumo e leitura integral na
+biblioteca") — conferido na API do GitHub (`compare/f652987...c660124`:
+1 commit à frente, 0 atrás). A árvore local contém a SPEC
+[`f6-presets-e-rolagem-resumos.md`](specs/f6-presets-e-rolagem-resumos.md).
+Sincronização entre máquinas ([SPEC própria](specs/sincronizacao-dois-dispositivos.md))
+está fora desta entrega.
+
+**Fatia 1 — identidade, migração e geração por estilo (concluída).**
+
+- Catálogo `resumos/estilos.ts`: Personalizado (comando das Configurações) e
+  oito presets com instrução própria e revisão; Parágrafo é o texto corrido.
+- Migração 007: `resumos_versoes` (imutável quando pronta), `resumos_selecoes`
+  e carga legada como Personalizado, sem inferir estilo pelo corpo e sem
+  cruzar vídeos de mesmo título. `resumos` segue como projeção legada.
+- Estimativa, identidade de reuso e snapshot passam a incluir estilo, revisão
+  do preset e da transcrição; `novaVersao` exige estimativa própria; cliente
+  sem estilo equivale a Personalizado; a mesma chave não cria dois trabalhos.
+- Rotas novas: `GET /api/resumos/estilos`, `POST/DELETE
+  /api/resumos/:videoId/selecao`; `GET /api/resumos/:videoId` devolve
+  `versoes`; `GET /api/biblioteca/:id/resumo` devolve `versaoId`, `estilo` e
+  `fixada`.
+
+**Fatia 2 — abas, seleção e histórico (concluída).**
+
+- Painel abre na versão da grade (Personalizado quando não há resumo) com nove
+  abas operáveis por teclado; cada aba mostra a versão pronta mais recente do
+  estilo; a faixa fica presa ao topo enquanto o corpo do resumo rola.
+- "Gerar neste estilo" abre a estimativa com estilo e vídeo explícitos e só
+  enfileira após a confirmação; "Gerar outra versão" usa estimativa própria.
+  Estado pendente ou com erro aparece acima do texto anterior, sem apagá-lo.
+- "Exibir na Biblioteca" fixa a versão aberta; a fixação sobrevive a reload e
+  não é substituída por geração em outra aba; "Voltar ao automático" remove.
+- Histórico filtra por estilo, mostra data, modelo e transcrição atualizada, e
+  permite abrir uma versão anterior. Trocar de aba, histórico, copiar e fixar
+  não chamam o provedor.
+- Lote manual e resumo automático ao importar continuam em Personalizado.
+  Estimativa recusada por mudança entre estimar e confirmar é refeita.
+
 **Validação das fatias 1 e 2** (Linux, Node v22.22.3, provedor HTTP controlado,
 dados descartáveis; navegador Chromium headless 141 fora do repositório):
 

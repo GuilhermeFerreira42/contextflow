@@ -109,14 +109,38 @@ por clique, teclado ou toque. A gaveta até 900 px continua independente.
 
 ### Resumo na linha
 
-A rota de lista devolve `temResumo` (booleano), não o texto.
-`calcularPrevias()` seleciona até 60 itens carregados com `temResumo` verdadeiro
-e sem prévia em memória, fazendo **uma requisição por vídeo**, em paralelo.
-Não existe endpoint de lote nem restrição estrita à janela visível nessa função.
-O texto fica em memória na sessão. A prévia vem de `/api/biblioteca/:id/resumo`,
-que resolve a versão fixada ou a pronta mais recente — a mesma que o painel
-abre. `invalidarResumos(ids)` descarta a prévia, busca de novo e redesenha a
-linha.
+A rota de lista devolve `temResumo` (booleano), não o texto. Cada linha da
+**janela virtual** com `temResumo` e sem leitura em cache faz uma requisição à
+rota integral `/api/biblioteca/:id/resumo` — uma por vídeo, em paralelo, sem
+esperar as anteriores (`carregarResumosDaJanela()`, chamada a cada desenho da
+janela). Linha fora da janela não é buscada. A rota resolve a versão fixada ou
+a pronta mais recente: **a mesma que o painel abre**. O texto fica em memória
+na sessão, por vídeo, e é desenhado pelo renderizador seguro de Markdown.
+
+No modo **Ampliado**, a célula "Conteúdo do resumo" é uma região de rolagem
+vertical **nativa** (`.resumo-linha.resumo-rolagem`) com o conteúdo integral da
+versão exibida, sem corte de linhas. O bloco continua limitado a
+`altura da linha - 20px`, então a altura da linha e o dimensionamento da tabela
+não mudam. A região só entra na ordem de tabulação (`tabindex="0"`,
+`role="region"`, rótulo com o título do vídeo) quando há conteúdo para rolar;
+"ver resumo completo" continua abrindo o painel, sem esticar a linha. Nada é
+cancelado: com o ponteiro sobre o texto, roda, touchpad e toque percorrem a
+célula enquanto há conteúdo na direção pedida; no começo ou no fim, a rolagem
+continua na Biblioteca; fora da célula, a Biblioteca rola normalmente. O evento
+de rolagem da célula não borbulha, então rolar a célula não aciona o
+virtualizador.
+
+No modo **Compacto** a prévia continua com corte de linhas, e o painel continua
+acessível pelos botões da linha.
+
+A rolagem interna é guardada por **vídeo + versão**: a mesma versão volta onde
+estava quando a linha sai e retorna da janela; outra versão começa no topo; um
+nó reciclado nunca herda texto nem rolagem de outro vídeo. Resposta atrasada é
+descartada (geração da lista + token do vídeo), então não sobrescreve a linha
+atual. Falha de leitura mostra um erro recuperável ("tentar de novo" ou "abrir
+painel"). `invalidarResumos(ids)` marca a leitura como obsoleta e volta a ler
+só as linhas da janela; o texto anterior fica na tela até a nova leitura
+chegar, e a rolagem só volta ao topo quando a versão muda.
 
 ## Painel de leitura
 
@@ -150,7 +174,8 @@ confirmação; "Gerar outra versão" pede uma estimativa própria. Estado penden
 ou com erro aparece **acima** do texto anterior, nunca no lugar dele; enquanto
 há geração em andamento o painel relê o histórico (leitura) e descarta
 respostas de outro vídeo. "Exibir na Biblioteca" fixa a versão aberta
-(`POST /api/resumos/:id/selecao`) e a grade descarta a prévia e volta a ler;
+(`POST /api/resumos/:id/selecao`) e a grade marca a leitura como obsoleta e
+volta a ler, mantendo o texto anterior até a nova chegar;
 "Voltar ao automático" remove a fixação. O histórico filtra por estilo, mostra
 data, modelo e marca de transcrição atualizada, e "Abrir esta versão" exibe a
 versão escolhida sem alterar a fixação. O Markdown continua no renderizador

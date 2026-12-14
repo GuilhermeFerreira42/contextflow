@@ -24,6 +24,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
   // Resumo por estilo (SPEC f6-presets-e-rolagem-resumos).
   let estilos = null;          // catálogo em uso
   let catalogoConfirmado = false; // veio do motor (uma falha transitória não fica em cache)
+  let revisaoVersoes = 0;     // sobe a cada fixação/desafixação feita aqui
   let versoes = [];            // versões do vídeo aberto, mais recente primeiro
   let aba = 'custom';          // estilo aberto
   let versaoEscolhida = null;  // ID aberto explicitamente (grade ou histórico)
@@ -367,9 +368,12 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
 
   async function recarregarVersoes(geracao = pedido) {
     if (!videoAtual || painel.hidden) return;
+    const revisao = revisaoVersoes;
     try {
       const hist = await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}`);
-      if (geracao !== pedido || painel.hidden) return;
+      // Resposta atrasada não sobrescreve o estado atual: outro vídeo, painel
+      // fechado ou uma fixação feita enquanto a leitura estava em curso.
+      if (geracao !== pedido || painel.hidden || revisao !== revisaoVersoes) return;
       const assinatura = lista => JSON.stringify(lista.map(v => [v.id, v.estado, v.texto, v.erro, v.selecionada]));
       const novas = normalizarVersoes(hist);
       if (assinatura(novas) !== assinatura(versoes)) {
@@ -589,6 +593,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
       if (!videoAtual || !exibida?.id) return;
       try {
         await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}/selecao`, { method: 'POST', body: JSON.stringify({ versaoId: exibida.id }) });
+        revisaoVersoes++;
         versoes = versoes.map(v => ({ ...v, selecionada: v.id === exibida.id }));
         $('#painel-copia-status').textContent = 'Esta versão agora é a exibida na Biblioteca.';
         aoFixar?.(videoAtual.id);
@@ -600,6 +605,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
       if (!videoAtual) return;
       try {
         await api(`/api/resumos/${encodeURIComponent(videoAtual.id)}/selecao`, { method: 'DELETE' });
+        revisaoVersoes++;
         versoes = versoes.map(v => ({ ...v, selecionada: false }));
         $('#painel-copia-status').textContent = 'A Biblioteca voltou a mostrar o resumo pronto mais recente.';
         aoFixar?.(videoAtual.id);

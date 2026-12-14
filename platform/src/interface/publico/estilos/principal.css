@@ -1706,6 +1706,8 @@ input[type='checkbox'] {
    (ou um resumo com título e lista) não estica a linha e não desalinha o
    virtualizador. */
 .celula-resumo > .celula-video-texto-resumo {
+  display: flex;
+  flex-direction: column;
   max-height: calc(var(--altura-linha) - 20px);
   overflow: hidden;
 }
@@ -1728,9 +1730,63 @@ input[type='checkbox'] {
 }
 .celula-resumo .ver-mais {
   display: inline-block;
+  flex-shrink: 0;
   margin-top: 2px;
   font-size: 11px;
 }
+/* `display` de autor venceria o `[hidden]` do navegador; a regra explícita
+   garante que o botão some quando não há conteúdo para rolar. */
+.celula-resumo .ver-mais[hidden] {
+  display: none;
+}
+
+/* ------------------------------------- leitura integral na grade (Ampliado) */
+/*
+ * A célula "Conteúdo do resumo" vira uma região de rolagem vertical nativa
+ * para a versão exibida: sem corte de linhas, com a altura da linha e o
+ * dimensionamento da tabela preservados (o bloco continua limitado a
+ * `altura da linha - 20px`). A rolagem é a do navegador — nada é cancelado:
+ * enquanto há conteúdo na direção pedida, a roda percorre a célula; no começo
+ * ou no fim, a rolagem continua na Biblioteca.
+ */
+.celula-resumo .resumo-linha.resumo-rolagem {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-line-clamp: unset;
+  overscroll-behavior: auto;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.celula-resumo .resumo-linha.resumo-rolagem:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+.celula-resumo .resumo-rolagem .resumo-conteudo > :first-child { margin-top: 0; }
+.celula-resumo .resumo-rolagem .resumo-conteudo > :last-child { margin-bottom: 0; }
+
+/* Falha de leitura: erro recuperável, com ações que não somem no Compacto. */
+.resumo-falha { color: var(--erro); }
+.resumo-falha-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 2px 12px;
+}
+.resumo-acao {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--azul);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.resumo-acao:hover { text-decoration: underline; }
 
 /* --------------------------------------------------------- selos/estados */
 

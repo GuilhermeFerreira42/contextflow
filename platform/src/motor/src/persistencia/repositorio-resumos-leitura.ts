@@ -124,17 +124,26 @@ export class RepositorioResumosLeituraSqlite implements RepositorioResumosLeitur
   /**
    * Prévia em lote: uma consulta para N vídeos, em vez de N consultas.
    *
-   * O corte em 400 caracteres é no BANCO, para não trafegar texto inteiro em
-   * 500 linhas. Mas ele precisa ser maior que o que a coluna mostra: com 400,
-   * a interface recebia um texto que o clamp não truncava visualmente e o
-   * botão "ver resumo completo" nunca aparecia. 700 cobre com folga as cinco
-   * linhas da coluna mais larga.
+   * Resolve a MESMA versão que `porVideo`: a fixada, se existir; senão a de
+   * texto mais longo entre as prontas (um vídeo pode ter resumo de mais de um
+   * provedor/modelo, e a chave é composta). O corte em 700 caracteres é no
+   * BANCO, para não trafegar texto inteiro em 500 linhas — é prévia, não a
+   * leitura integral, que vem da rota por vídeo.
    */
   async previaPorVideo(videoIds: string[]): Promise<Map<string, string>> {
     const mapa = new Map<string, string>();
     if (videoIds.length === 0) return mapa;
 
     const marcadores = videoIds.map(() => '?').join(',');
+    const fixadas = this.#db
+      .prepare(
+        `SELECT s.video_id, substr(v.texto, 1, 700) AS texto
+           FROM resumos_selecoes s JOIN resumos_versoes v ON v.id = s.versao_id
+          WHERE v.estado = 'pronto' AND v.texto IS NOT NULL AND s.video_id IN (${marcadores})`,
+      )
+      .all(...videoIds) as unknown as Array<{ video_id: string; texto: string }>;
+    for (const linha of fixadas) mapa.set(linha.video_id, linha.texto);
+
     // Agregação explícita em vez de `ORDER BY` + primeiro-que-chega: um vídeo
     // pode ter resumo de mais de um provedor/modelo (a chave é composta), e a
     // prévia precisa ser o texto mais completo — o "ver resumo completo" só
@@ -149,7 +158,7 @@ export class RepositorioResumosLeituraSqlite implements RepositorioResumosLeitur
       )
       .all(...videoIds) as unknown as Array<{ video_id: string; texto: string }>;
 
-    for (const linha of linhas) mapa.set(linha.video_id, linha.texto);
+    for (const linha of linhas) if (!mapa.has(linha.video_id)) mapa.set(linha.video_id, linha.texto);
     return mapa;
   }
 }

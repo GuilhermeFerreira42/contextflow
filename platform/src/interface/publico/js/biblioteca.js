@@ -102,8 +102,22 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
   let colunas = { ...colunasPadrao };
   let larguras = {};
   let fonteResumo = FONTE_PADRAO;
-  let previas = new Map(); // resumo curto por vídeo, buscado em lote
-  let versaoPrevias = 0; // sobe quando chega resumo; invalida o cache de linhas
+  /*
+   * Resumo por vídeo, lido da rota integral `/api/biblioteca/:id/resumo`.
+   * Entrada: { versaoId, estilo, texto, estado, erro, fixada } ou { falha };
+   * `obsoleto` marca a entrada que precisa ser relida (sem tirá-la da tela).
+   * Só as linhas da janela virtual são buscadas. A rolagem interna da célula
+   * é guardada por vídeo + versão (`posicoes`); `pedidos` invalida respostas
+   * que chegam depois de a entrada ter sido descartada.
+   */
+  let resumos = new Map();
+  let posicoes = new Map();
+  let pedidos = new Map();
+  let geracaoResumos = 0;
+  const emVoo = new Map(); // vídeo → `${geração}:${token}` do pedido em curso
+  // Entra na chave de reuso da linha: subir este número refaz todas as
+  // células. Hoje nada o altera — o resumo chega por `aplicarResumoNaLinha`.
+  let versaoPrevias = 0;
   let intervaloData = null; // recorte da árvore "Data de importação"
   const chaves = new Map();
   let linhasAtuais = new Map();
@@ -493,18 +507,64 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
     return caixa;
   }
 
-  /** Resumo na linha: texto completo com limite de linhas e expansão. */
+  /** Chave da rolagem interna: a posição pertence ao par vídeo + versão. */
+  function chaveRolagem(videoId, versaoId) {
+    return `${videoId}\u0000${versaoId ?? 'sem-versao'}`;
+  }
+
+  /**
+   * Resumo na linha.
+   *
+   * Ampliado: região de rolagem nativa com o conteúdo integral da versão
+   * exibida, sem corte de linhas. Compacto: prévia com corte, como antes.
+   * O bloco nunca ultrapassa `altura da linha - 20px`, então a altura da linha
+   * e o dimensionamento da tabela não mudam.
+   */
   function resumoNaLinha(video) {
     const bloco = document.createElement('div');
     bloco.className = 'celula-video-texto-resumo';
+    // A lista é a fonte da verdade: sem `temResumo`, não há o que exibir,
+    // mesmo que o cache ainda guarde a leitura anterior.
+    const entrada = video.temResumo ? resumos.get(video.id) : null;
 
-    const texto = previas.get(video.id);
-    if (!texto) {
+    if (!entrada) {
       // Sem resumo, a coluna de situação já diz isso. Aqui basta um traço
       // discreto — repetir "Sem resumo" nas duas colunas polui a leitura.
       const vazio = document.createElement('span');
       vazio.className = 'resumo-vazio';
       vazio.textContent = video.temResumo ? 'carregando…' : '—';
+      bloco.append(vazio);
+      return bloco;
+    }
+
+    if (entrada.falha) {
+      // Falha de leitura é recuperável: tentar de novo ou abrir o painel.
+      // No Compacto as ações vêm primeiro: a célula tem uma linha só e a
+      // mensagem pode quebrar sem esconder o que recupera a leitura.
+      const aviso = document.createElement('span');
+      aviso.className = 'resumo-vazio resumo-falha';
+      aviso.textContent = 'Não foi possível carregar o resumo.';
+      const acoes = document.createElement('span');
+      acoes.className = 'resumo-falha-acoes';
+      const tentar = document.createElement('button');
+      tentar.type = 'button';
+      tentar.className = 'resumo-acao';
+      tentar.textContent = 'tentar de novo';
+      tentar.addEventListener('click', () => invalidarResumos([video.id]));
+      const abrir = document.createElement('button');
+      abrir.type = 'button';
+      abrir.className = 'resumo-acao';
+      abrir.textContent = 'abrir painel';
+      abrir.addEventListener('click', () => aoAbrirPainel?.(video.id));
+      acoes.append(tentar, abrir);
+      bloco.append(...(modo === 'compacto' ? [acoes, aviso] : [aviso, acoes]));
+      return bloco;
+    }
+
+    if (!entrada.texto) {
+      const vazio = document.createElement('span');
+      vazio.className = 'resumo-vazio';
+      vazio.textContent = entrada.estado === 'erro' ? 'A geração do resumo falhou.' : '—';
       bloco.append(vazio);
       return bloco;
     }
@@ -519,18 +579,43 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
     const paragrafo = document.createElement('div');
     paragrafo.className = 'resumo-linha markdown';
     paragrafo.dataset.markdown = 'sim';
-    const textoPlano = renderizarMarkdown(texto, paragrafo);
+    const rolagem = modo === 'ampliado';
+    let textoPlano;
+    if (rolagem) {
+      paragrafo.classList.add('resumo-rolagem');
+      paragrafo.dataset.chave = chaveRolagem(video.id, entrada.versaoId);
+      // A posição só pode ser aplicada com o nó no documento (ver
+      // `restaurarRolagens`). Um nó novo começa no topo, a menos que a mesma
+      // versão já tenha sido rolada antes.
+      paragrafo.dataset.pendente = 'sim';
+      paragrafo.setAttribute('aria-label', `Resumo de ${video.titulo}`);
+      const conteudo = document.createElement('div');
+      conteudo.className = 'resumo-conteudo';
+      // Markdown do resumo é conteúdo não confiável (vem da IA). O
+      // renderizador só cria nós e texto — nunca interpreta HTML — e limpa o
+      // alvo ao começar: por isso recebe um contêiner próprio.
+      textoPlano = renderizarMarkdown(entrada.texto, conteudo);
+      paragrafo.append(conteudo);
+      // Rolagem nativa: nada é cancelado. No começo ou no fim, o navegador
+      // continua rolando a Biblioteca. O evento não borbulha, então o
+      // virtualizador não é acionado por rolar a célula.
+      paragrafo.addEventListener('scroll', () => {
+        posicoes.set(paragrafo.dataset.chave, paragrafo.scrollTop);
+      }, { passive: true });
+    } else {
+      textoPlano = renderizarMarkdown(entrada.texto, paragrafo);
+    }
     bloco.append(paragrafo);
 
     /*
-     * "ver mais" abre o painel, em vez de esticar a linha.
+     * "ver resumo completo" abre o painel, em vez de esticar a linha.
      *
      * Motivo: a virtualização depende de altura FIXA (SPEC §4). Expandir a
      * linha para 530 px desmontaria a aritmética do scroll e a lista voltaria a
      * pular — o mesmo defeito já corrigido nesta fase. O painel mostra o texto
      * inteiro com conforto, e é uma camada: a posição da lista não muda.
      */
-    if (textoPlano.length > 120) {
+    if (rolagem || textoPlano.length > 120) {
       const botao = document.createElement('button');
       botao.type = 'button';
       botao.className = 'ver-mais';
@@ -912,26 +997,60 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       void carregarMais(fim + PAGINA);
     }
 
-    // Esconde o "ver mais" das linhas que não truncaram de fato.
+    // Aplica a posição guardada das células recriadas e decide quais entram
+    // na ordem de tabulação. Depois busca o resumo das linhas novas da janela.
+    restaurarRolagens(corpo);
     medirCortes();
+    carregarResumosDaJanela();
     // Layout da miniatura depende da altura E da largura REAL da coluna:
     // medir no próximo quadro, quando o navegador já aplicou as larguras.
     agendarLayoutMiniaturas();
   }
 
   /**
-   * Confere, no DOM, quais resumos foram cortados de fato.
-   *
-   * Não dá para comparar scrollHeight com clientHeight: em elemento com
-   * `-webkit-box` + `line-clamp`, o Chrome devolve os dois iguais. Medimos a
-   * altura REAL do texto removendo o clamp por um instante — a leitura de
-   * `scrollHeight` força o layout, então não há flash visual.
+   * Aplica a rolagem guardada às regiões recém-criadas (ainda sem posição).
+   * A chave é vídeo + versão: a mesma versão volta onde estava; outra versão
+   * começa no topo; um nó de outro vídeo nunca herda a rolagem alheia.
    */
-  function medirCortes() {
-    for (const bloco of corpo.querySelectorAll('.celula-resumo')) {
+  function restaurarRolagens(raiz) {
+    for (const regiao of raiz.querySelectorAll('.resumo-rolagem[data-pendente]')) {
+      regiao.scrollTop = posicoes.get(regiao.dataset.chave) ?? 0;
+      delete regiao.dataset.pendente;
+    }
+  }
+
+  /**
+   * Confere, no DOM, o que cada célula de resumo tem a oferecer.
+   *
+   * Prévia com corte (Compacto): a decisão não depende de `scrollHeight` em
+   * elemento com `line-clamp`. Medimos a altura REAL do texto removendo o
+   * clamp por um instante; a leitura força o layout, então não há flash.
+   *
+   * Região de rolagem (Ampliado): só entra na ordem de tabulação — e só ganha
+   * papel de região — quando há conteúdo para rolar.
+   */
+  function medirCortes(raiz = corpo) {
+    // A raiz pode ser a própria célula (conteúdo trocado fora de um desenho).
+    const celulas = raiz.matches?.('.celula-resumo')
+      ? [raiz, ...raiz.querySelectorAll('.celula-resumo')]
+      : raiz.querySelectorAll('.celula-resumo');
+    for (const bloco of celulas) {
       const paragrafo = bloco.querySelector('.resumo-linha');
       const botao = bloco.querySelector('.ver-mais');
-      if (!paragrafo || !botao) continue;
+      if (!paragrafo) continue;
+      if (paragrafo.classList.contains('resumo-rolagem')) {
+        const rolavel = paragrafo.scrollHeight - paragrafo.clientHeight > 2;
+        if (rolavel) {
+          paragrafo.tabIndex = 0;
+          paragrafo.setAttribute('role', 'region');
+        } else {
+          paragrafo.removeAttribute('tabindex');
+          paragrafo.removeAttribute('role');
+        }
+        if (botao) botao.hidden = !rolavel;
+        continue;
+      }
+      if (!botao) continue;
       const alturaComClamp = paragrafo.clientHeight;
       const clampAnterior = paragrafo.style.webkitLineClamp;
       paragrafo.style.webkitLineClamp = 'unset';
@@ -940,6 +1059,39 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       // 2px de folga para arredondamento de linha.
       botao.hidden = alturaReal - alturaComClamp <= 2;
     }
+  }
+
+  /** Troca, na linha desenhada, o conteúdo da célula de resumo pelo do cache. */
+  function aplicarResumoNaLinha(id) {
+    const tr = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+    const video = itens.find(v => v.id === id);
+    const td = tr?.querySelector('td.celula-resumo');
+    if (!td || !video) return;
+    // O evento de rolagem da região que sai pode não ter sido entregue ainda:
+    // a posição é guardada aqui, antes de o nó ser descartado.
+    const anterior = td.querySelector('.resumo-rolagem');
+    if (anterior?.dataset.chave) posicoes.set(anterior.dataset.chave, anterior.scrollTop);
+    td.replaceChildren(resumoNaLinha(video));
+    restaurarRolagens(td);
+    medirCortes(td);
+  }
+
+  /**
+   * Marca o resumo em cache dos vídeos como obsoleto (nova versão, fixação,
+   * remoção) e volta a ler só as linhas da janela.
+   *
+   * O texto anterior continua na tela até a nova leitura chegar: um aviso de
+   * trabalho concluído que não muda a versão não faz a célula piscar, e a
+   * rolagem só volta ao topo quando a versão realmente muda. Respostas que
+   * já estavam em curso são descartadas pelo token do vídeo.
+   */
+  function invalidarResumos(ids) {
+    for (const id of ids) {
+      const atual = resumos.get(id);
+      if (atual) atual.obsoleto = true;
+      pedidos.set(id, (pedidos.get(id) ?? 0) + 1);
+    }
+    carregarResumosDaJanela();
   }
 
   function agendar() {
@@ -970,7 +1122,6 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       $('#carregamento-biblioteca').textContent = cursor
         ? `${itens.length} de ${total} vídeos carregados`
         : `${total} vídeos carregados`;
-      await calcularPrevias();
     } catch (erro) {
       if (erro.name !== 'AbortError' && atual === geracao) {
         falhaPagina = true;
@@ -985,32 +1136,54 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
   }
 
   /**
-   * Resumos são leitura própria (rota /resumo), mas buscar um por linha em
-   * 500 linhas seria 500 requisições. O contrato de lista não devolve texto de
-   * resumo, então a prévia é montada por consulta em lote quando o backend já
-   * tem resumo: `temResumo` diz quais vale a pena buscar, e buscamos só os que
-   * entraram na janela visível. Sem resumo não há requisição.
+   * Resumos são leitura própria (rota /resumo). O contrato de lista não
+   * devolve texto de resumo, então cada linha da janela virtual que tem
+   * resumo (`temResumo`) e ainda não está em cache faz uma requisição à rota
+   * integral — uma por vídeo, em paralelo, sem esperar as anteriores: um
+   * pedido lento não segura os das outras linhas. Linha fora da janela não é
+   * buscada; a função é chamada a cada desenho da janela.
+   *
+   * Resposta atrasada não sobrescreve a linha atual: cada pedido carrega a
+   * geração da lista e o token do vídeo; se algum dos dois mudou (nova
+   * consulta, fixação, geração concluída), a resposta é descartada.
    */
-  async function calcularPrevias() {
-    const faltando = itens.filter(v => v.temResumo && !previas.has(v.id)).slice(0, 60);
-    if (!faltando.length) return;
-    // Uma requisição por vídeo, em paralelo — mas cada uma devolve o texto mais
-    // COMPLETO daquele vídeo (um vídeo pode ter resumo de mais de um modelo).
-    // A rota /resumo devolve o "melhor" por estado/data, que pode ser um resumo
-    // curto; aqui interessa o que vai ser lido na coluna e no painel.
-    await Promise.all(faltando.map(async video => {
-      try {
-        const resumo = await api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`);
-        if (resumo?.texto) previas.set(video.id, resumo.texto);
-        else previas.set(video.id, '');
-      } catch { previas.set(video.id, ''); }
-    }));
-    // O resumo chegou DEPOIS do primeiro desenho. Sem mudar a versão, o cache
-    // de linhas (que compara apenas o objeto `video`) reutilizaria a linha
-    // antiga e o resumo nunca apareceria na tela.
-    versaoPrevias++;
-    linhasAtuais = new Map();
-    agendar();
+  function carregarResumosDaJanela() {
+    const { inicio, fim } = intervalo();
+    const geracaoAtual = geracaoResumos;
+    for (const video of itensVisiveis().slice(inicio, fim)) {
+      const atual = resumos.get(video.id);
+      if (video.provisorio || !video.temResumo || (atual && !atual.obsoleto)) continue;
+      const token = pedidos.get(video.id) ?? 0;
+      const chave = `${geracaoAtual}:${token}`;
+      // Já há um pedido válido em curso para este vídeo nesta geração.
+      if (emVoo.get(video.id) === chave) continue;
+      emVoo.set(video.id, chave);
+      const aindaVale = () => geracaoAtual === geracaoResumos && (pedidos.get(video.id) ?? 0) === token;
+      void (async () => {
+        let entrada = null;
+        try {
+          const resumo = await api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`);
+          if (!aindaVale()) return;
+          entrada = {
+            versaoId: resumo?.versaoId ?? null,
+            estilo: resumo?.estilo ?? null,
+            texto: resumo?.texto ?? '',
+            estado: resumo?.estado ?? 'pendente',
+            erro: resumo?.erro ?? null,
+            fixada: resumo?.fixada === true,
+          };
+        } catch (erro) {
+          if (!aindaVale()) return;
+          entrada = { falha: erro.message };
+        } finally {
+          // Libera o pedido em curso (ou o que ficou no lugar dele); a
+          // resposta descartada não escreve no cache.
+          if (emVoo.get(video.id) === chave) emVoo.delete(video.id);
+        }
+        resumos.set(video.id, entrada);
+        aplicarResumoNaLinha(video.id);
+      })();
+    }
   }
 
   async function carregar({ reset = false } = {}) {
@@ -1026,7 +1199,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       viewport.scrollTop = 0;
       posicaoSalva = 0;
       ultimaSelecao = null;
-      previas = new Map();
+      resumos = new Map();
+      geracaoResumos++;
     }
     viewport.setAttribute('aria-busy', 'true');
     $('#carregamento-biblioteca').textContent = 'Carregando vídeos…';
@@ -1058,7 +1232,6 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       posicaoSalva = posicao;
       carregando = false;
       if (cursor && alvo > itens.length) await carregarMais(alvo);
-      await calcularPrevias();
       agendar();
       $('#carregamento-biblioteca').textContent = `${itens.length} de ${total} vídeos carregados`;
       atualizarResumoFiltros();
@@ -1795,15 +1968,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
       $('#busca').value = video.titulo ?? '';
       void carregar({ reset: true });
     },
-    invalidarResumos(ids) {
-      for (const id of ids) previas.delete(id);
-      versaoPrevias++;
-      linhasAtuais = new Map();
-      // Sem isto a linha continuaria mostrando a versão anterior: a prévia é
-      // descartada, mas ninguém a buscaria de novo nem redesenharia a linha.
-      void calcularPrevias();
-      agendar();
-    },
+    /**
+     * Marca o resumo em cache dos vídeos como obsoleto (nova versão, fixação,
+     * remoção) e volta a ler só as linhas da janela. O texto anterior fica na
+     * tela até a nova leitura chegar; a rolagem volta ao topo se a versão
+     * mudar.
+     */
+    invalidarResumos,
     ligar,
     carregar,
     carregarOpcoes,

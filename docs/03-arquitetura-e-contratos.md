@@ -53,7 +53,9 @@ trabalho; cliente sem estilo equivale a Personalizado. Rotas: `GET
 /api/resumos/:videoId/selecao`; `estimar`/`gerar` aceitam `estilo` e
 `novaVersao`; `GET /api/resumos/:videoId` acrescenta `versoes` e `selecionada`;
 `GET /api/biblioteca/:id/resumo` acrescenta `versaoId`, `estilo` e `fixada`.
-Ler, trocar de aba, abrir histórico e fixar versão não passam pelo provedor.
+A prévia em lote `previaPorVideo` (sem uso pelas rotas atuais) resolve a mesma
+versão que `porVideo`: a fixada, se existir. Ler, trocar de aba, abrir
+histórico e fixar versão não passam pelo provedor.
 
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.

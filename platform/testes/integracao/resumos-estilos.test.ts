@@ -85,7 +85,8 @@ async function ambiente(t: { after: (fn: () => Promise<void>) => void }) {
   const historico = async (id = 'v1') => (await api(`/api/resumos/${id}`)).dados;
   const grade = async (id = 'v1') => (await api(`/api/biblioteca/${id}/resumo`)).dados;
   const trabalhosResumo = () => Number(app.banco.db.prepare("SELECT COUNT(*) n FROM trabalhos WHERE tipo='gerar-resumo'").get()!.n);
-  return { app, pasta, base, urlMock, api, config, fonte, gerar, terminal, historico, grade, trabalhosResumo, pedidos, modo, reiniciar };
+  // `app` é um getter: `reiniciar` troca a aplicação, e `a.app` precisa ser a atual.
+  return { get app() { return app; }, pasta, base, urlMock, api, config, fonte, gerar, terminal, historico, grade, trabalhosResumo, pedidos, modo, reiniciar };
 }
 
 /* ------------------------------------------------------------------ migração */
@@ -329,10 +330,17 @@ test('dois estilos no mesmo vídeo: cada aba tem a sua versão; fixar uma versã
   assert.deepEqual(h.versoes.filter((v: any) => v.selecionada).map((v: any) => v.id), [versaoCustom.id]);
   assert.equal(h.selecionada, versaoCustom.id);
 
+  // A prévia em lote resolve a mesma versão que a leitura por vídeo.
+  const leitura = new RepositorioResumosLeituraSqlite(a.app.banco.db);
+  assert.equal((await leitura.previaPorVideo(['v1', 'v2'])).get('v1'), 'TEXTO-CUSTOM', 'prévia segue a versão fixada');
+  assert.equal((await leitura.previaPorVideo(['v1', 'v2'])).get('v2'), (await leitura.porVideo('v2'))!.texto);
+
   await a.reiniciar();
   assert.equal((await a.grade()).texto, 'TEXTO-CUSTOM', 'a seleção persiste após reabrir');
   assert.equal((await a.api('/api/resumos/v1/selecao', undefined, 'DELETE')).status, 200);
   assert.equal((await a.grade()).texto, 'TEXTO-EXECUTIVO', 'sem fixação volta o pronto mais recente');
+  // `reiniciar` fechou o banco anterior: a leitura usa o novo.
+  assert.equal((await new RepositorioResumosLeituraSqlite(a.app.banco.db).previaPorVideo(['v1'])).get('v1'), 'TEXTO-EXECUTIVO');
 });
 
 test('duas versões do mesmo estilo: histórico preserva ambas; falha não apaga a anterior; repetir retoma o mesmo trabalho', async t => {
