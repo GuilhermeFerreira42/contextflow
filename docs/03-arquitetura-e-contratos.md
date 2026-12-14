@@ -38,6 +38,23 @@ Configuração não secreta em `ia/config.json`; credenciais separadas em
 `ia/secrets.json`, sob a pasta de dados, protegidas por DPAPI CurrentUser no
 Windows ou permissões POSIX. API nunca devolve a chave salva.
 
+**Estilos e versões (SPEC `f6-presets-e-rolagem-resumos`).** Uma aba do painel é
+um *estilo* estável (`resumos/estilos.ts`); uma geração concluída é uma *versão*
+distinta e imutável. A migração 007 cria `resumos_versoes` (ID estável, estilo,
+revisão das instruções, texto, revisão da transcrição, modelo, provedor, datas;
+gatilho de imutabilidade para versões prontas) e `resumos_selecoes` (vínculo
+vídeo → versão fixada na Biblioteca, validado por vídeo e por estado pronto).
+`resumos` continua como projeção legada: alimenta `tem_resumo`/`resumo_estado` e
+os leitores antigos, sem nunca sobrescrever um pronto. A carga anterior vira
+Personalizado sem inferir estilo pelo corpo. Estilo, revisão do preset e revisão
+da transcrição entram na estimativa, na identidade de reuso e no snapshot do
+trabalho; cliente sem estilo equivale a Personalizado. Rotas: `GET
+/api/resumos/estilos`, `POST /api/resumos/:videoId/selecao` e `DELETE
+/api/resumos/:videoId/selecao`; `estimar`/`gerar` aceitam `estilo` e
+`novaVersao`; `GET /api/resumos/:videoId` acrescenta `versoes` e `selecionada`;
+`GET /api/biblioteca/:id/resumo` acrescenta `versaoId`, `estilo` e `fixada`.
+Ler, trocar de aba, abrir histórico e fixar versão não passam pelo provedor.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

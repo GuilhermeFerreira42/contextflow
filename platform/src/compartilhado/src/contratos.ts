@@ -80,6 +80,39 @@ export interface Resumo {
   erro: string | null;
   criadoEm: string;
   atualizadoEm: string;
+  /**
+   * Identidade da versão exibida (migração 7). `null` em linha legada sem
+   * versão; ausente em respostas de quem não resolve versão.
+   */
+  versaoId?: string | null;
+  /** Estilo (aba) da versão exibida. */
+  estilo?: string | null;
+  /** A versão exibida foi fixada pelo usuário ("Exibir na Biblioteca"). */
+  fixada?: boolean;
+}
+
+/**
+ * Versão de resumo: uma geração concluída, imutável, ligada a um estilo estável.
+ * `id: null` marca linha legada sem versão — visível no histórico, não fixável.
+ */
+export interface VersaoResumo {
+  id: string | null;
+  videoId: IdVideo;
+  estilo: string;
+  rotuloEstilo: string;
+  revisaoInstrucoes: string;
+  revisaoTranscricao: string;
+  provedor: string;
+  modelo: string;
+  texto: string | null;
+  estado: EstadoResumo;
+  erro: string | null;
+  criadoEm: string;
+  atualizadoEm: string;
+  /** A transcrição atual do vídeo difere da usada nesta versão. */
+  desatualizado: boolean;
+  /** É a versão fixada para exibição na Biblioteca. */
+  selecionada: boolean;
 }
 
 export interface Colecao {

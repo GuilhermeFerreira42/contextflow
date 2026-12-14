@@ -41,7 +41,7 @@ test('tabelas esperadas existem após migrar', () => {
     const nomes = (
       banco.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]
     ).map((r) => r.name);
-    for (const tabela of ['videos', 'transcricoes', 'segmentos', 'resumos', 'colecoes', 'colecao_videos', '_migracoes']) {
+    for (const tabela of ['videos', 'transcricoes', 'segmentos', 'resumos', 'resumos_versoes', 'resumos_selecoes', 'colecoes', 'colecao_videos', '_migracoes']) {
       assert.ok(nomes.includes(tabela), `faltou a tabela ${tabela}`);
     }
   } finally {

@@ -310,7 +310,22 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     .postar('/api/resumos/testar', () => resumos.testar())
     .postar('/api/resumos/estimar', ({ requisicao }) => resumos.estimar(requisicao.corpo))
     .postar('/api/resumos/gerar', async ({ requisicao }) => new ResultadoHttp(await resumos.gerar(requisicao.corpo), 202))
+    /*
+     * Estilos e seleção da Biblioteca (SPEC f6-presets-e-rolagem-resumos).
+     *
+     * A rota literal `/estilos` vem ANTES de `/:videoId`: o roteador casa por
+     * caminho, então o curinga capturaria a palavra "estilos".
+     *
+     * Estimar/gerar aceitam `estilo` (ausente = Personalizado, cliente antigo)
+     * e `novaVersao` (ação explícita de gerar outra versão do mesmo estilo).
+     * Ler histórico, trocar de aba e fixar versão não passam por estas rotas:
+     * nenhuma delas chama o provedor de IA.
+     */
+    .obter('/api/resumos/estilos', () => resumos.estilos())
     .obter('/api/resumos/:videoId', ({ requisicao }) => resumos.historico(decodeURIComponent(requisicao.caminho.split('/').at(-1)!)))
+    .postar('/api/resumos/:videoId/selecao', ({ requisicao }) =>
+      resumos.selecionar(decodeURIComponent(requisicao.caminho.split('/')[3]!), (requisicao.corpo as { versaoId?: unknown } | undefined)?.versaoId))
+    .remover('/api/resumos/:videoId/selecao', ({ requisicao }) => resumos.limparSelecao(decodeURIComponent(requisicao.caminho.split('/')[3]!)))
     .postar('/api/biblioteca', async ({ requisicao }) => {
       // Ponto de escrita da biblioteca. Na F3 quem chama é o módulo de ingestão;
       // por enquanto permite criar um registro válido para provar persistência real.
@@ -550,7 +565,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
         // Sem resumo não é erro de servidor: é ausência declarada, e a F6 é
         // quem vai preencher. Devolver 404 aqui deixaria a interface confusa
         // entre "não existe" e "falhou".
-        return { videoId: id, estado: 'pendente' as const, texto: null, provedor: null, modelo: null, atualizadoEm: null };
+        return { videoId: id, estado: 'pendente' as const, texto: null, provedor: null, modelo: null, atualizadoEm: null, versaoId: null, estilo: null, fixada: false };
       }
       const transcricao = await repositorioTranscricoes.porVideo(id);
       return { ...resumo, desatualizado: transcricao ? revisaoTranscricao(transcricao) !== resumo.revisaoTranscricao : true };

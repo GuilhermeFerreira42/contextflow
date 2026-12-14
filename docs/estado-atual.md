@@ -4,7 +4,49 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Estado vigente — revisão documental sobre `8031902`
+## Estado vigente — estilos de resumo e leitura integral na Biblioteca
+
+**Base.** Branch de revisão `arena/db2acea9-contextflow`, criada sobre
+`c660124` ("docs: adiciona roteiro para agentes na raiz"), que é filho direto de
+`f652987` ("docs: especifica estilos de resumo e leitura integral na
+biblioteca") — conferido na API do GitHub (`compare/f652987...c660124`:
+1 commit à frente, 0 atrás). A árvore local contém a SPEC
+[`f6-presets-e-rolagem-resumos.md`](specs/f6-presets-e-rolagem-resumos.md).
+Sincronização entre máquinas ([SPEC própria](specs/sincronizacao-dois-dispositivos.md))
+está fora desta entrega.
+
+**Fatia 1 — identidade, migração e geração por estilo (concluída).**
+
+- Catálogo `resumos/estilos.ts`: Personalizado (comando das Configurações) e
+  oito presets com instrução própria e revisão; Parágrafo é o texto corrido.
+- Migração 007: `resumos_versoes` (imutável quando pronta), `resumos_selecoes`
+  e carga legada como Personalizado, sem inferir estilo pelo corpo e sem
+  cruzar vídeos de mesmo título. `resumos` segue como projeção legada.
+- Estimativa, identidade de reuso e snapshot passam a incluir estilo, revisão
+  do preset e da transcrição; `novaVersao` exige estimativa própria; cliente
+  sem estilo equivale a Personalizado; a mesma chave não cria dois trabalhos.
+- Rotas novas: `GET /api/resumos/estilos`, `POST/DELETE
+  /api/resumos/:videoId/selecao`; `GET /api/resumos/:videoId` devolve
+  `versoes`; `GET /api/biblioteca/:id/resumo` devolve `versaoId`, `estilo` e
+  `fixada`.
+
+**Validação da fatia 1** (Linux, Node v22.22.3, provedor HTTP controlado,
+dados descartáveis; navegador Chromium headless 141 fora do repositório):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 289 testes, 289 aprovados, 0 falhas (10 novos em `resumos-estilos.test.ts`) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:resumos` | 8/8 |
+| `npm run test:e2e:pos-f6` | 13/13 |
+
+**Limitações registradas.** Provedor controlado: nenhum modelo ou serviço
+real foi chamado. A reversão da migração 007 é recusada quando há versão nova
+ou seleção (restaure o backup anterior). A carga legada não é fixada: a versão
+exibida é preservada pela mesma ordenação de leitura de antes.
+
+## Histórico — estado vigente anterior (revisão documental sobre `8031902`)
 
 A branch `contextflow_node` inclui a configuração visual de cookies
 do YouTube (`21b6347`) e o tratamento de formato indisponível (`8031902`).
