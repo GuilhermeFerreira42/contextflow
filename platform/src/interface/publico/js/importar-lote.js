@@ -10,10 +10,17 @@ export function lembrarExpansao(painel, nome) {
   });
 }
 
-export function enfileirarTexto(api, texto) {
+/**
+ * Enfileira uma lista de links colados.
+ *
+ * `opcoes` é o que o envio acrescenta ao corpo: a geração automática com o
+ * estilo escolhido (`{ resumirAoImportar: true, estilo }`) ou nada, quando a
+ * importação segue apenas com ingestão.
+ */
+export function enfileirarTexto(api, texto, opcoes = {}) {
   return api('/api/ingestao/lote', {
     method: 'POST',
-    body: JSON.stringify({ texto, chaveRequisicao: crypto.randomUUID() }),
+    body: JSON.stringify({ texto, chaveRequisicao: crypto.randomUUID(), ...opcoes }),
   });
 }
 

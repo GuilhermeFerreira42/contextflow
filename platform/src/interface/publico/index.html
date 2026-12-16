@@ -186,7 +186,14 @@
                 <div class="grupo-lote-bloco" role="group" aria-label="Ações sobre os vídeos selecionados">
                   <span class="grupo-rotulo">Vídeos</span>
                   <button id="reimportar-selecao" type="button" class="botao-secundario" disabled>Reimportar</button>
-                  <button id="gerar-resumos-selecao" type="button" class="botao-secundario" disabled>Gerar resumos</button>
+                  <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
+                       a ação principal confirma com o estilo padrão; a seta
+                       abre o catálogo e permite uma escolha pontual para a
+                       seleção inteira. -->
+                  <div class="botao-dividido" role="group" aria-label="Gerar resumos da seleção">
+                    <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled>Gerar resumos</button>
+                    <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                  </div>
                   <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled>Remover</button>
                 </div>
 
@@ -503,9 +510,18 @@
             <label class="ia-linha-inteira">Chave do provedor<input id="ia-chave" type="password" autocomplete="new-password" maxlength="4096" placeholder="Em branco mantém a chave salva; opcional em proxy sem autenticação" /></label>
             <label class="filtro-checkbox ia-linha-inteira"><input id="ia-remover-chave" type="checkbox" /> Remover a chave deste endpoint ao salvar</label>
             <p id="ia-protecao" class="painel-nota ia-linha-inteira"></p>
+            <!-- Estilo padrão global (SPEC f6-estilo-padrao-e-selecao-resumos).
+                 Só esta tela altera o padrão; a escolha é salva no motor na hora.
+                 O catálogo vem de GET /api/resumos/estilos. -->
+            <label class="ia-linha-inteira">Estilo padrão de resumo
+              <select id="ia-estilo-padrao"></select>
+              <small id="ia-estilo-nota">Usado quando nenhuma escolha pontual é feita. O comando abaixo só se aplica ao estilo Personalizado.</small>
+            </label>
+            <p id="ia-estilo-erro" class="ia-linha-inteira resultado-validacao" role="alert" hidden></p>
+            <button type="button" class="botao-secundario ia-linha-inteira" id="ia-estilo-tentar" hidden>Tentar de novo</button>
             <label>Versão do prompt<input id="ia-versao" value="v1" required maxlength="40" /></label>
             <label>Contexto (tokens)<input id="ia-contexto" type="number" min="2048" max="1000000" value="16384" required /></label>
-            <label class="ia-linha-inteira">Prompt<textarea id="ia-prompt" rows="5" required maxlength="20000" placeholder="Escreva suas instruções personalizadas para o resumo."></textarea><small>A transcrição é incluída automaticamente. Use {transcricao} para escolher sua posição. Após configurar o provedor, o comando é salvo automaticamente.</small></label>
+            <label class="ia-linha-inteira">Prompt<textarea id="ia-prompt" rows="5" required maxlength="20000" placeholder="Escreva suas instruções personalizadas para o resumo."></textarea><small>Comando do estilo Personalizado: os outros estilos usam as instruções próprias do catálogo. A transcrição é incluída automaticamente. Use {transcricao} para escolher sua posição. Após configurar o provedor, o comando é salvo automaticamente.</small></label>
             <label>Saída máxima (tokens)<input id="ia-saida" type="number" min="128" max="1000000" value="1024" required /><small>Até 1.000.000, conforme o modelo. O contexto precisa comportar a saída, o prompt e a entrada.</small></label>
             <label>Gerações simultâneas<input id="ia-concorrencia" type="number" min="1" max="4" value="2" required /></label>
             <label>Tempo limite por chamada (segundos)<input id="ia-timeout" type="number" min="1" max="300" value="90" required /></label>
@@ -600,9 +616,13 @@
                   Abrir no YouTube
                   <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>
                 </a>
-                <button type="button" class="botao-secundario" id="painel-resumir">
-                  Gerar resumo
-                </button>
+                <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
+                     a ação principal usa o estilo padrão; a seta abre o
+                     catálogo para uma escolha pontual deste vídeo. -->
+                <div class="botao-dividido" role="group" aria-label="Gerar resumo deste vídeo">
+                  <button type="button" class="botao-secundario botao-dividido-principal" id="painel-resumir">Gerar resumo</button>
+                  <button type="button" class="botao-secundario botao-dividido-seta" id="painel-resumir-estilo"><span class="visualmente-oculto">Escolher estilo para gerar resumo</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                </div>
                 <button type="button" class="botao-secundario" id="painel-historico">Histórico de resumos</button>
                 <button type="button" class="botao-secundario" id="painel-copiar-resumo">Copiar resumo</button>
                 <p id="painel-copia-status" role="status"></p>
@@ -698,11 +718,27 @@
             </select>
           </label>
 
-          <label class="filtro-checkbox">
-            <input type="checkbox" id="adicionar-resumir" />
-            <span>Gerar resumo com IA ao importar</span>
-            <span class="nota-fase" id="adicionar-resumir-nota">A IA é chamada após obter a transcrição e pode gerar cobrança.</span>
-          </label>
+          <!-- Geração automática ao importar (SPEC f6-estilo-padrao-e-selecao-resumos).
+               Vale para vídeo, playlist e para a lista recolhível abaixo: um
+               estilo para todos os itens elegíveis. Começa desmarcada; o aviso
+               de cobrança fica visível antes do envio. -->
+          <div class="adicionar-resumo">
+            <label class="filtro-checkbox">
+              <input type="checkbox" id="adicionar-resumir" />
+              <span>Gerar resumo com IA ao importar</span>
+              <span class="nota-fase" id="adicionar-resumir-nota">Pode gerar cobrança</span>
+            </label>
+            <p class="painel-nota" id="adicionar-resumir-aviso">A IA é chamada depois de obter a transcrição e pode gerar cobrança no seu provedor. Desmarcado, a importação segue apenas com ingestão.</p>
+            <div class="adicionar-estilo" id="adicionar-estilo-bloco" hidden>
+              <label class="filtro-select">
+                <span>Estilo do resumo</span>
+                <select id="adicionar-estilo"></select>
+              </label>
+              <p class="painel-nota" id="adicionar-estilo-nota"></p>
+              <p class="resultado-validacao" id="adicionar-estilo-erro" role="alert" hidden></p>
+              <button type="button" class="botao-secundario" id="adicionar-estilo-tentar" hidden>Tentar de novo</button>
+            </div>
+          </div>
 
           <p class="resultado-validacao" id="adicionar-resultado" role="status" aria-live="polite"></p>
 
@@ -718,7 +754,7 @@
               <span>Lista ou texto com links de vídeos do YouTube</span>
               <textarea id="urls-lote-biblioteca" rows="4" required placeholder="Cole aqui os links, com ou sem títulos"></textarea>
             </label>
-            <p class="painel-nota">Os vídeos entram na Biblioteca principal.</p>
+            <p class="painel-nota">Os vídeos entram na Biblioteca principal. Com a geração marcada acima, o mesmo estilo vale para todos os itens com transcrição.</p>
             <p class="resultado-validacao" id="resultado-lote-biblioteca" role="status" aria-live="polite"></p>
             <button type="submit" class="botao-secundario">Adicionar à fila</button>
           </form>
@@ -729,6 +765,7 @@
     <dialog id="dialogo-resumos" class="dialogo-resumos" aria-labelledby="resumos-titulo">
       <h2 id="resumos-titulo">Gerar resumos</h2>
       <p id="resumos-estilo" class="painel-nota"></p>
+      <p id="resumos-resumo" class="painel-nota"></p>
       <p id="resumos-custo" role="status" aria-live="polite"></p>
       <ul id="resumos-itens"></ul>
       <p id="resumos-aviso" class="painel-nota"></p>
