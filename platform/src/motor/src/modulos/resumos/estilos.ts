@@ -83,6 +83,28 @@ export function obterEstilo(id: unknown): EstiloResumo {
   return estilo;
 }
 
+/**
+ * Preferência GRAVADA de estilo padrão (SPEC f6-estilo-padrao-e-selecao-resumos).
+ * Ausência em configuração antiga, valor não textual ou ID que deixou de
+ * existir no catálogo resolvem para Personalizado — nunca para uma aproximação.
+ */
+export function estiloPadraoSalvo(id: unknown): string {
+  return typeof id === 'string' && ESTILOS.some(e => e.id === id) ? id : ESTILO_PADRAO;
+}
+
+/**
+ * Payload EXPLÍCITO: ID fora do catálogo é recusado, com mensagem
+ * compreensível, antes de qualquer enfileiramento. `obterEstilo` continua
+ * sendo o resolvedor dos contratos de estimativa/geração: ausência é
+ * Personalizado, mas valor inválido é erro.
+ */
+export function validarEstilo(id: unknown): string {
+  if (typeof id !== 'string' || !ESTILOS.some(e => e.id === id)) {
+    throw new ErroValidacao('Estilo de resumo inválido. Escolha um estilo do catálogo.');
+  }
+  return id;
+}
+
 export function rotuloEstilo(id: string): string {
   return ESTILOS.find(e => e.id === id)?.rotulo ?? id;
 }

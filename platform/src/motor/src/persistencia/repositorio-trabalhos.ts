@@ -53,12 +53,21 @@ export class RepositorioTrabalhos {
       COALESCE(SUM(estado='concluido' AND json_extract(resultado,'$.transcricao.estado')='indisponivel'),0) semLegenda FROM trabalhos WHERE pai_id=?`).get(id) as unknown as TrabalhoDetalhado['contadores'];
         const resultado = r.resultado ? JSON.parse(r.resultado) : null;
         const escopo = JSON.parse(r.escopo);
+        /*
+         * Resumos automáticos pedidos na importação: o do próprio trabalho e
+         * os dos itens de playlist/lote. Só os IDs — o cartão de
+         * acompanhamento usa isto para seguir as gerações depois de um F5,
+         * sem precisar listar os itens de cada pai.
+         */
+        const resumosAutomaticos = (this.banco.db.prepare(`SELECT json_extract(resultado,'$.resumoAutomatico.trabalhoId') AS id
+      FROM trabalhos WHERE (id=? OR pai_id=?) AND resultado IS NOT NULL
+        AND json_extract(resultado,'$.resumoAutomatico.trabalhoId') IS NOT NULL ORDER BY criado_em, id`).all(id, id) as unknown as { id: string }[]).map(l => l.id);
         return { id: r.id, tipo: r.tipo, estado: r.estado, progresso: r.progresso, tentativas: r.tentativas,
             erro: r.erro, criadoEm: r.criado_em, atualizadoEm: r.atualizado_em, fase: r.fase,
             titulo: resultado?.video?.titulo ?? escopo.titulo ?? escopo.url ?? 'Lote de vídeos',
             paiId: r.pai_id, videoId: resultado?.video?.id ?? resultado?.videoId ?? escopo.videoId ?? null, resultado,
             cancelamentoSolicitado: Boolean(r.cancelamento), erroCodigo: r.erro_codigo,
-            iniciadoEm: r.iniciado_em, finalizadoEm: r.finalizado_em, contadores: { ...filhos } };
+            iniciadoEm: r.iniciado_em, finalizadoEm: r.finalizado_em, contadores: { ...filhos }, resumosAutomaticos };
     }
     pagina(op: {
         estado?: string;
