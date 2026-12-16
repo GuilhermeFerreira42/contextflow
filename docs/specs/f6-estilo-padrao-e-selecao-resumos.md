@@ -2,6 +2,8 @@
 
 Aprovada pelo proprietário em 16/12/2026. Base funcional `contextflow_node` em `4c1d302`. Implementação delegada à Arena. Esta SPEC substitui a regra de geração em Personalizado fixo descrita em [Estilos e leitura integral](f6-presets-e-rolagem-resumos.md) para as interfaces atualizadas. O [fluxo de resumo após importação](f6-resumo-apos-importacao.md) continua sendo a base para fila e acompanhamento.
 
+**Estado (16/12/2026)** — implementada em três fatias na branch `arena/db2acea9-contextflow` (`dd762c8`, `5ad6e4f`, `c4425de`), sobre `eb14dd9`. Validação técnica registrada em `docs/estado-atual.md`; aceite do proprietário pendente.
+
 ## Comportamento
 
 | Tela | Controle | Resultado |

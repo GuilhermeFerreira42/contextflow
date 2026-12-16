@@ -57,6 +57,26 @@ A prévia em lote `previaPorVideo` (sem uso pelas rotas atuais) resolve a mesma
 versão que `porVideo`: a fixada, se existir. Ler, trocar de aba, abrir
 histórico e fixar versão não passam pelo provedor.
 
+**Estilo padrão e escolha na geração (SPEC `f6-estilo-padrao-e-selecao-resumos`).**
+A preferência global é o ID estável `estiloPadrao` dentro da configuração não
+secreta de resumos (`ia/config.json`), validado contra o catálogo no módulo
+`resumos`; ausência, valor que deixou de existir ou cliente antigo resolve para
+Personalizado, e ID explícito inválido é recusado antes de enfileirar. `GET
+/api/resumos/configuracao` devolve `estiloPadrao` e `GET /api/configuracoes`
+devolve `estiloPadraoResumo`. `POST /api/resumos/configuracao` aceita
+`{ somenteEstilo: true, estiloPadrao }` (exige configuração já salva); um
+salvamento completo sem o campo mantém o padrão guardado. Na importação, `POST
+/api/trabalhos` e `POST /api/ingestao/lote` aceitam `resumirAoImportar` e
+`estilo` no escopo. O módulo de trabalhos valida o ID antes de criar qualquer
+trabalho, congela configuração e estilo no aceite (`resumoAutomatico` no escopo
+do pai) e os repassa aos itens de lote na criação e aos de playlist na
+descoberta: mudar a preferência depois não altera itens já aceitos. Ao concluir
+cada item, `resumos.enfileirarAoImportar` devolve `{ trabalhoId }` ou
+`{ mensagem }`, gravado em `resultado.resumoAutomatico`; a identidade de reuso
+continua por vídeo, estilo e fonte. A interface faz uma leitura única de
+catálogo e preferência (`garantirEstilos`), não guarda falha em cache e bloqueia
+a ação dependente até uma nova leitura.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 
@@ -95,6 +115,8 @@ outro: a comunicação passa por contratos explícitos exportados pela API públ
 URL → validação/normalização → deduplicação → metadados (yt-dlp) → legenda (yt-dlp)
    → persistir → notificação de estado → UI
 Resumo: transcrição persistida (revisão) → job → provedor → Summary + custo/erro
+Importação com resumo: aceite (configuração e estilo congelados) → transcrição do item
+   → job de resumo → resultado do item registra `resumoAutomatico`
 ```
 
 - Sem legenda → estado `unavailable` explícito; **não** há Whisper compulsório.

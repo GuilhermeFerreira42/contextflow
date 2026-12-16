@@ -1,9 +1,41 @@
-# Retomada vigente — revisão documental sobre `8031902`
+# Retomada vigente — estilo padrão e escolha de resumo — 16/12/2026
+
+Base `contextflow_node` em `eb14dd9` (contém `4c1d302`), branch
+`arena/db2acea9-contextflow`. A [SPEC de estilo padrão e escolha de resumo](../../docs/specs/f6-estilo-padrao-e-selecao-resumos.md)
+foi implementada em três fatias: motor (`dd762c8`), interface (`5ad6e4f`) e
+validação Playwright (`c4425de`); a documentação foi atualizada em `7f0d873` e
+nos commits seguintes desta rodada.
+
+O que mudou: preferência global de estilo em Configurações; botão dividido na
+Biblioteca e no painel (ação principal com o padrão, seta com o catálogo);
+checkbox e seletor de estilo em "Adicionar link", válidos para vídeo, playlist e
+lista recolhível; erro recuperável quando catálogo ou preferência não carregam.
+
+Validação em Linux (Node v22.22.3, Chromium headless 141, provedor HTTP
+controlado, ingestão simulada): 298 testes aprovados, 57/57 CDP, Playwright 9/9
+em `test:e2e:estilo-padrao` e todas as suítes existentes aprovadas; typecheck,
+build e fumaça OK.
+
+Limitações: nenhum serviço real; o destino de coleção não vincula itens de
+playlist nem da lista recolhível (anterior, não alterado); `test:e2e:leitura`
+tem falha intermitente anterior a esta entrega. Detalhes no
+[estado canônico](../../docs/estado-atual.md).
+
+Evidências (fora do Git): `../estilo-padrao-f6/` — logs `fatia2-*.log` e
+capturas em `fatia2-evidencias/`.
+
+Próxima ação: aceite visual do proprietário. F7 e F8 não foram iniciadas.
+
+---
+
+# Histórico — revisão documental sobre `8031902`
 
 A branch tem configuração visual de cookies e tradução de erro de formato
 indisponível. A [SPEC de sincronização](../../docs/specs/sincronizacao-dois-dispositivos.md)
 é uma proposta para a Arena. O [estado canônico](../../docs/estado-atual.md)
 registra a base conferida e os limites da verificação documental.
+
+---
 
 # Histórico — filtro de itens com motor em execução — 24/11/2026
 

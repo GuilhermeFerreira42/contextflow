@@ -52,8 +52,9 @@ SPEC mínima  →  implementação  →  teste real  →  correção  →  commi
 **Teste real** (não simulado):
 
 1. Reproduzir pelo fluxo normal; para UI web, **navegador real**. O projeto usa
-   CDP direto (`testes/e2e/executar.mjs`) e Playwright para refinamentos e F6
-   (`testes/e2e/refinamentos-ui.mjs`, `testes/e2e/resumos-f6.mjs`). Distinguir
+   CDP direto (`testes/e2e/executar.mjs`) e Playwright para as suítes por tema
+   (`testes/e2e/refinamentos-ui.mjs`, `resumos-f6.mjs`, `estilos-resumo.mjs`,
+   `leitura-grade.mjs`, `estilo-padrao-selecao.mjs` e outras). Distinguir
    navegador real de provedor externo: um servidor HTTP controlado não homologa
    modelo/conta real de IA.
 2. Provar efeito colateral: arquivo em disco, persistência após reabrir, resposta HTTP.
@@ -92,6 +93,11 @@ Localização conferida no Windows em 21/11/2026: repositório em
 `Desktop/projeto/contextflow2`, continuidade em `Desktop/projeto/Continuidade de Projeto`.
 O original Python permanece em `Desktop/contextflow`, somente leitura; não está
 fisicamente ao lado do novo repositório após a reorganização do proprietário.
+
+Na branch `arena/db2acea9-contextflow`, a pasta `Continuidade de Projeto/` fica
+dentro da raiz do repositório. O `.gitignore` local mantém fora do Git logs,
+capturas e bancos, e versiona apenas os textos de leitura; as evidências da
+entrega de 16/12/2026 estão em `Continuidade de Projeto/estilo-padrao-f6/`.
 
 ## 6. Antipadrões proibidos
 

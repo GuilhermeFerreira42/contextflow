@@ -25,9 +25,12 @@ de conteúdo. A experiência de **alta densidade, formato planilha e leitura con
   conclusão; fallback Whisper é opcional e posterior, não obrigatório em V1.
 - **Resumos**: provedores e modelos configuráveis; processar texto sob solicitação ou
   lote, indicar custos estimados quando possível e limites/erros; preservar texto-fonte
-  e metadados; **não sobrescrever silenciosamente** dados existentes.
-- **Configurações**: provedor, modelo, prompt, chave/endpoint, pasta de dados,
-  preferências visuais; segredos protegidos, excluídos de logs/exportações.
+  e metadados; **não sobrescrever silenciosamente** dados existentes. Cada resumo é
+  gerado em um dos nove estilos estáveis (Personalizado, que usa o comando das
+  Configurações, e oito presets); a preferência global de estilo só muda em
+  Configurações e cada geração pode escolher outro estilo pontualmente.
+- **Configurações**: provedor, modelo, prompt, estilo padrão de resumo, chave/endpoint,
+  pasta de dados, preferências visuais; segredos protegidos, excluídos de logs/exportações.
 - **Visual**: tema grafite escuro com detalhes azuis; navegação principal Biblioteca,
   Importações e Configurações; leitura integrada à Biblioteca na linha e no painel
   sobreposto; atividade global discreta. Composição aprovada na SPEC F5-UI;
@@ -56,6 +59,7 @@ memória/RAG/chat em V1.
 | Chat/RAG | V2 | escopo |
 | Banco | SQLite via `node:sqlite` nativo; driver isolado em `persistencia/banco.ts` | decisão final medida e registrada na SPEC F2 |
 | ORM | Sem ORM; repositórios próprios sobre o adaptador SQLite | SPEC F2 e implementação vigente |
+| Estilos de resumo | Catálogo estável de nove estilos; Personalizado usa o comando das Configurações; só Configurações altera o padrão global; a escolha pontual vale para aquela geração ou envio | SPECs `f6-presets-e-rolagem-resumos` e `f6-estilo-padrao-e-selecao-resumos`, aprovadas pelo proprietário |
 
 ## Não inferir sem nova decisão
 

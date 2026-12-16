@@ -33,6 +33,10 @@ Atualização de 22/11/2026: o proprietário pediu comitar as dimensões e avan�
 próxima fatia. F6 autorizada, especificada e implementada; provas e limitações no
 estado atual. A proibição anterior de iniciar F6 foi superada por esse pedido.
 F7/F8 continuam sem implementação nesta rodada.
+Atualização de 16/12/2026: o proprietário aprovou a SPEC
+`specs/f6-estilo-padrao-e-selecao-resumos.md`; a Arena implementou as três fatias
+na branch `arena/db2acea9-contextflow` e registrou a validação técnica no estado
+atual. Aceite humano pendente; F7/F8 não foram iniciadas.
 
 1. `docs/00-comece-aqui.md` → escopo → decisões → `docs/estado-atual.md`.
 2. No repositório: conferir branch/HEAD e alterações locais; **não** sobrescrever
@@ -63,3 +67,8 @@ contextflow2/             → repositório Git deste projeto
 └── platform/             → tudo do executável Node.js + TypeScript
 Continuidade de Projeto/  → material operacional, FORA do Git (ao lado do repositório)
 ```
+
+Na branch `arena/db2acea9-contextflow`, a pasta `Continuidade de Projeto/` fica
+dentro da raiz do repositório. O `.gitignore` local mantém fora do Git logs,
+capturas e bancos, e versiona apenas os textos de leitura; as evidências desta
+entrega estão em `Continuidade de Projeto/estilo-padrao-f6/`.

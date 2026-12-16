@@ -20,6 +20,15 @@
 
 ## Status de execução (atualizado a cada fatia)
 
+**Estilo padrão e escolha na geração (base `eb14dd9`, Linux, 16/12/2026):** SPEC
+`specs/f6-estilo-padrao-e-selecao-resumos.md` implementada em três fatias
+(`dd762c8`, `5ad6e4f`, `c4425de`). 298 testes aprovados e nenhum ignorado, 57/57
+CDP, Playwright 9/9 no novo `test:e2e:estilo-padrao`, 12/12 leitura, 6/6 estilos,
+8/8 resumos, 13 cenários pós-F6 sem falhas, 15/15 estabilização, 9/9 refinamentos,
+4/4 miniatura, 3/3 capas e 4/4 visualização; typecheck, build e nove verificações
+de fumaça aprovados. Provedor HTTP controlado e ingestão simulada; nenhum serviço
+real. Evidências em `../Continuidade de Projeto/estilo-padrao-f6/`.
+
 **Visualização horizontal (base `51ba4a9`, Windows):** Playwright4/4 específicos,
 CDP57/57, refinamentos9/9 com5.000 vídeos, pós-F6 13/13, suíte238 (232 aprovados,
 seis ignorados), build/typecheck/fumaça aprovados. Controles imediatos, restauros,
@@ -142,6 +151,26 @@ identificada na árvore local. Homologação humana continua separada.
 | U16 | Sem erro de script no console em nenhuma tela | ✅ |
 | — | **Fidelidade visual aos mockups** | 🟨 **homologação humana pendente** |
 
+### Aceite da SPEC de estilo padrão e escolha na geração
+
+Cenários da SPEC `specs/f6-estilo-padrao-e-selecao-resumos.md`, executados por
+`npm run test:e2e:estilo-padrao` em Chromium real, com aplicação e SQLite
+descartáveis, provedor HTTP controlado e ingestão simulada. A suíte confere
+interface, trabalhos e instruções recebidas pelo provedor.
+
+| # | Cenário da SPEC | Status |
+|---|---|---|
+| E1 | Configuração inicial e persistência | ✅ aprovado |
+| E2 | Biblioteca: ação principal e seta | ✅ aprovado |
+| E3 | Painel e atalhos das abas | ✅ aprovado |
+| E4 | Importação individual | ✅ aprovado |
+| E5 | Playlist e lote do formulário recolhível | ✅ aprovado; destino de coleção preservado na janela, mas itens não vinculados à coleção (limitação anterior, registrada) |
+| E6 | Versões e reuso | ✅ aprovado |
+| E7 | Falha e recuperação | ✅ aprovado |
+| E8 | Acessibilidade e regressão | ✅ aprovado (teclado, janela estreita 390×844, leitura com rolagem no Ampliado) |
+| — | Exceções JavaScript na página | ✅ nenhuma |
+| — | **Aceite visual do proprietário** | ⬜ **pendente** |
+
 ### O que a F3 mudou nesta matriz
 
 A1, A2 e A3 têm implementação, testes controlados e prova real anterior no
@@ -154,10 +183,13 @@ precisa de teste unitário, de integração ou E2E em **navegador real**.
 Registrar por linha: `executado / aprovado / falhou / ignorado / não executado`, e manter
 **homologação humana separada** da verificação técnica.
 
-> **Ferramenta de E2E:** o projeto usa **CDP direto** (`testes/e2e/executar.mjs`),
-> falando com o Chrome/Chromium/Edge já instalado na máquina — **sem Playwright**.
-> Isso é deliberado: o ambiente de desenvolvimento não tinha CDN acessível para
-> baixar navegador, e depender do download de um browser headless de ~150 MB
-> tornaria o teste frágil. O protocolo CDP cobre o que precisamos (DOM, clique,
-> digitação, navegação, captura). Se no futuro Playwright for adotado, precisa
-> de decisão registrada, porque muda a instalação.
+> **Ferramentas de E2E:** a suíte principal usa **CDP direto**
+> (`testes/e2e/executar.mjs`, `npm run test:e2e`, 57 cenários), falando com o
+> Chrome/Chromium/Edge já instalado na máquina. Essa escolha é deliberada: o
+> ambiente de desenvolvimento original não tinha CDN acessível para baixar
+> navegador, e depender do download de um browser headless de ~150 MB tornaria o
+> teste frágil. Além dela, **Playwright** é dependência de desenvolvimento
+> (`1.56.1`, desde 21/11/2026, a pedido explícito do proprietário) e roda as
+> suítes `npm run test:e2e:<nome>`: refinamentos, resumos, estilos, leitura,
+> pos-f6, miniatura, capas, visualizacao, estabilizacao e estilo-padrao. Todas
+> precisam de um Chromium acessível (`CHROME_BIN`). Não há dependência de produção.

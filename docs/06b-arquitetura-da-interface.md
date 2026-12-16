@@ -11,9 +11,12 @@ voltou. A F6 conecta geração individual/no lote à fila persistente, com estim
 e confirmação antes de chamar IA. `resumos.js` coordena formulário em Configurações,
 estimativa e histórico; Biblioteca e painel oferecem gerar, ler e copiar.
 Segredos nunca são armazenados no navegador nem devolvidos pela API.
-A geração manual funciona pela confirmação de estimativa. Em **Adicionar
-link**, a [opção por vídeo](specs/f6-resumo-apos-importacao.md) autoriza
-enfileirar um resumo após a importação com transcrição disponível.
+A geração manual funciona pela confirmação de estimativa, sempre com um estilo
+explícito: o padrão global ou a escolha pontual (SPEC
+`f6-estilo-padrao-e-selecao-resumos.md`). Em **Adicionar link**, a
+[opção de resumo ao importar](specs/f6-resumo-apos-importacao.md) — hoje válida
+para vídeo, playlist e lista recolhível — autoriza enfileirar um resumo depois da
+importação, com transcrição disponível, no estilo escolhido no envio.
 
 Sem framework, sem bundler, sem etapa de build no frontend: **JS puro em
 módulos ES** servido pelo próprio motor, com CSS próprio. O motivo é o mesmo
@@ -33,7 +36,15 @@ platform/src/interface/publico/
     ├── biblioteca.js           tabela virtualizada, seleção, lote, colunas
     ├── painel-leitura.js       painel sobreposto de leitura
     ├── arvore-organizacao.js   árvore lateral (Explorer)
-    └── adicionar-link.js       janela de importação rápida
+    ├── adicionar-link.js       janela de importação rápida
+    ├── importar-lote.js        envio de lista de links colados
+    ├── resumos.js              confirmação de estimativa, histórico, estilo padrão
+    ├── menu-estilo.js          menu da seta do botão dividido
+    ├── trabalhos.js            tabela de Importações e itens de trabalho
+    ├── acompanhamento.js       cartão de acompanhamento da fila
+    ├── markdown.js             renderizador seguro de Markdown
+    ├── preferencias-leitura.js preferências de fonte e leitura
+    └── redimensionamento-colunas.js  divisórias de largura das colunas
 ```
 
 ## Telas
@@ -168,9 +179,10 @@ contêiner rolante — o `top: 0` de um filho `sticky` é medido a partir da cai
 de conteúdo do contêiner.
 
 Trocar de aba, abrir o histórico, copiar e fixar são ações de leitura ou
-seleção: **nenhuma chama o provedor de IA**. "Gerar neste estilo" abre a
-estimativa existente com estilo e vídeo explícitos e só enfileira depois da
-confirmação; "Gerar outra versão" pede uma estimativa própria. Estado pendente
+seleção: **nenhuma chama o provedor de IA**. A ação da aba ("Gerar resumo em
+[estilo]" quando não há versão pronta) abre a estimativa existente com estilo e
+vídeo explícitos e só enfileira depois da confirmação; "Gerar outra versão" pede
+uma estimativa própria. Estado pendente
 ou com erro aparece **acima** do texto anterior, nunca no lugar dele; enquanto
 há geração em andamento o painel relê o histórico (leitura) e descarta
 respostas de outro vídeo. "Exibir na Biblioteca" fixa a versão aberta
@@ -181,6 +193,32 @@ data, modelo e marca de transcrição atualizada, e "Abrir esta versão" exibe a
 versão escolhida sem alterar a fixação. O Markdown continua no renderizador
 seguro compartilhado, agora em um contêiner próprio (`.resumo-corpo`), porque o
 renderizador limpa o alvo ao começar.
+
+### Estilo padrão e escolha pontual (SPEC `f6-estilo-padrao-e-selecao-resumos`)
+
+`resumos.js` faz **uma** leitura de catálogo e preferência (`garantirEstilos`:
+`GET /api/resumos/estilos` + `GET /api/resumos/configuracao`) e a compartilha com
+Configurações, Adicionar link, Biblioteca e painel. Sucesso fica em cache; falha
+não — quem depende dela mostra erro recuperável e só age depois de nova leitura.
+
+- **Configurações**: `#ia-estilo-padrao` salva no motor na hora
+  (`{ somenteEstilo: true, estiloPadrao }`); salvar a configuração inteira em
+  seguida não troca a preferência.
+- **Biblioteca e painel**: botão dividido (`.botao-dividido`) com dois botões de
+  verdade e nomes acessíveis próprios. A ação principal confirma com o padrão; a
+  seta abre `menu-estilo.js`, que marca o padrão, navega por setas, `Home` e
+  `End`, fecha com `Tab` ou `Escape` (o foco volta à seta) e devolve a escolha
+  pontual para a mesma confirmação. O menu vive no `body`, em posição fixa
+  calculada a cada abertura e redimensionamento, sem transição.
+- **Aba vazia do painel**: o botão diz "Gerar resumo em [estilo]" e abre a
+  confirmação com aquele estilo; "Gerar outra versão" continua sendo só a ação
+  da aba.
+- **Confirmação**: mostra estilo, contagem (selecionados, elegíveis,
+  reaproveitados, inelegíveis) e estimativa; o que é exibido é o que é enviado.
+- **Adicionar link**: `#adicionar-resumir` começa desmarcado, com aviso de
+  cobrança; marcado, `#adicionar-estilo-bloco` mostra o padrão vigente e aceita
+  troca. O mesmo estilo vale para vídeo, playlist e lista recolhível; sem leitura
+  válida, o envio com resumo fica bloqueado.
 
 ## Árvore lateral
 
@@ -227,7 +265,10 @@ não entram no banco. A F8 é quem trata preferências persistidas de verdade.
 
 `testes/e2e/` depende de IDs e classes estáveis. A lista completa está na SPEC
 (`specs/f5-ui-reformulacao.md` §7). Antes de renomear qualquer coisa, rode
-`npm run test:e2e` — os 56 cenários são a rede de proteção.
+`npm run test:e2e` — os 57 cenários são a rede de proteção — e as suítes
+Playwright que usam os mesmos controles, em especial
+`npm run test:e2e:estilo-padrao`, `npm run test:e2e:estilos` e
+`npm run test:e2e:leitura`.
 
 ## Acessibilidade
 
@@ -237,4 +278,8 @@ não entram no banco. A F8 é quem trata preferências persistidas de verdade.
 - A tabela expõe `aria-rowcount`, `aria-rowindex` e `aria-sort` nas colunas
   ordenáveis.
 - Estados vazios e carregamento usam `role="status"` / `aria-live="polite"`.
-- `prefers-reduced-motion` desliga animações.
+- O botão dividido expõe dois nomes acessíveis: a ação principal e "Escolher
+  estilo…". O menu é `role="menu"` com `role="menuitem"` e foco visível; com o
+  menu aberto, `Escape` fecha só o menu e devolve o foco à seta.
+- `prefers-reduced-motion` desliga animações; o menu de estilos não tem transição
+  de posição.
