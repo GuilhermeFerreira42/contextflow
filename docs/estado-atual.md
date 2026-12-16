@@ -4,6 +4,12 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Próxima entrega — estilo padrão e escolha na geração
+
+Em 16/12/2026, o proprietário aprovou a preferência global e a escolha pontual de estilo na Biblioteca, no painel do vídeo e em Adicionar link. A integração das três fatias anteriores chegou a `contextflow_node` em `4c1d302`.
+
+A [SPEC para a Arena](specs/f6-estilo-padrao-e-selecao-resumos.md) define o comportamento e os testes Playwright obrigatórios. O trabalho desta sessão é documental. Implementação e testes de navegador pendentes na Arena.
+
 ## Estado vigente — estilos de resumo e leitura integral na Biblioteca
 
 **Base.** Branch de revisão `arena/db2acea9-contextflow`, criada sobre
