@@ -20,6 +20,15 @@
 
 ## Status de execução (atualizado a cada fatia)
 
+**Revisão da Biblioteca e de Importações (base `e4dd546`, Linux, 17/12/2026):** SPEC
+`specs/f6-revisao-biblioteca-importacoes.md` implementada em `6c99999` (motor),
+`a516f77` (proteção do estilo padrão), `1d285f3` (interface) e `81447a9`
+(testes). 322 testes aprovados e nenhum ignorado, 57/57 CDP, Playwright 10/10 no
+novo `test:e2e:revisao` e todas as suítes existentes aprovadas; typecheck, build
+e nove verificações de fumaça aprovados. Provedor HTTP controlado e ingestão
+simulada; nenhum serviço real. Evidências em
+`../Continuidade de Projeto/revisao-biblioteca-f6/`.
+
 **Estilo padrão e escolha na geração (base `eb14dd9`, Linux, 16/12/2026):** SPEC
 `specs/f6-estilo-padrao-e-selecao-resumos.md` implementada em três fatias
 (`dd762c8`, `5ad6e4f`, `c4425de`). 298 testes aprovados e nenhum ignorado, 57/57
@@ -171,6 +180,27 @@ interface, trabalhos e instruções recebidas pelo provedor.
 | — | Exceções JavaScript na página | ✅ nenhuma |
 | — | **Aceite visual do proprietário** | ⬜ **pendente** |
 
+### Aceite da SPEC de revisão da Biblioteca e de Importações
+
+Cenários da SPEC `specs/f6-revisao-biblioteca-importacoes.md`, executados por
+`npm run test:e2e:revisao` em Chromium real, com aplicação e SQLite
+descartáveis, provedor HTTP controlado e ingestão simulada.
+
+| # | Cenário da SPEC | Status |
+|---|---|---|
+| R1 | Filtro de resumo: Todos, Com resumo, Sem resumo (pendente e falha contam); combina com outro filtro; vale para o conjunto inteiro | ✅ aprovado |
+| R2 | Limpar filtros ao lado de Filtros: painel fechado, recorte da barra lateral e busca; seleção preservada | ✅ aprovado |
+| R3 | Coluna de seleção não ordena | ✅ aprovado |
+| R4 | Ordenação nos sete cabeçalhos, nas duas direções, sobre mais de uma página; indicador visível; vazias no fim | ✅ aprovado |
+| R5 | Abrir na Biblioteca: vídeo individual, item de playlist e item de lote; com filtro que esconderia o vídeo; sem resumo | ✅ aprovado |
+| R6 | Estilo padrão: salvar, recarregar, reiniciar o motor; clique principal em lote e no painel; seta pontual; estilo recebido pelo provedor | ✅ aprovado |
+| R7 | Confirmação, histórico e versão fixada preservados | ✅ aprovado |
+| R8 | Adicionar link começa no padrão vigente (vídeo, playlist e lote) | ✅ aprovado |
+| R9 | Motor sem `estiloPadrao`: erro recuperável, nada enfileirado | ✅ aprovado |
+| R10 | Só a leitura de estilos mais recente escreve no cache | ✅ aprovado |
+| — | Exceções JavaScript na página | ✅ nenhuma |
+| — | **Aceite do proprietário** | ⬜ **pendente** |
+
 ### O que a F3 mudou nesta matriz
 
 A1, A2 e A3 têm implementação, testes controlados e prova real anterior no
@@ -191,5 +221,6 @@ Registrar por linha: `executado / aprovado / falhou / ignorado / não executado`
 > teste frágil. Além dela, **Playwright** é dependência de desenvolvimento
 > (`1.56.1`, desde 21/11/2026, a pedido explícito do proprietário) e roda as
 > suítes `npm run test:e2e:<nome>`: refinamentos, resumos, estilos, leitura,
-> pos-f6, miniatura, capas, visualizacao, estabilizacao e estilo-padrao. Todas
-> precisam de um Chromium acessível (`CHROME_BIN`). Não há dependência de produção.
+> pos-f6, miniatura, capas, visualizacao, estabilizacao, estilo-padrao e
+> revisao. Todas precisam de um Chromium acessível (`CHROME_BIN`). Não há
+> dependência de produção.

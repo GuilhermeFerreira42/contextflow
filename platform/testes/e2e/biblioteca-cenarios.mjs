@@ -110,12 +110,12 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   registrar('F5: remoção confirmada apaga vídeo, resumos e segmentos em cascade',removeu&&(await fetch(base+'/api/biblioteca/massa-00001')).status===404&&
     app.banco.db.prepare("SELECT COUNT(*) n FROM transcricoes WHERE video_id='massa-00001'").get().n===0&&app.banco.db.prepare("SELECT COUNT(*) n FROM resumos WHERE video_id='massa-00001'").get().n===0);
 
-  await avaliar(`document.querySelector('#filtro-resumo').checked=true;document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
+  await avaliar(`document.querySelector('#filtro-resumo').value='com';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
   registrar('F5: filtro de resumo usa badge persistido sem perdê-lo na reimportação',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='1'`) && await avaliar(`document.querySelector('#corpo-biblioteca tr[data-id] td:last-child').textContent==='Pronto'`));
   await avaliar(`document.querySelector('#limpar-filtros').click()`);
   assert.ok(await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='5003'`));
   // limpa o estado de filtro deixado pelo cenário de resumo acima
-  await avaliar(`document.querySelector('#filtro-resumo').checked=false;document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
+  await avaliar(`document.querySelector('#filtro-resumo').value='';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
   await avaliar(`document.querySelector('#filtro-playlist').value='PLteste';document.querySelector('#filtro-playlist').dispatchEvent(new Event('change'))`);
   registrar('F5: classificação por playlist usa os itens importados na F4',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='2'`));
   await avaliar(`document.querySelector('#limpar-filtros').click()`);
@@ -187,7 +187,7 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   await esperar(`document.querySelector('#biblioteca-viewport').dataset.total!=='0'`);
   // Filtra por "com resumo": só cinco vídeos, e o único com resumo longo é o
   // que tem botão. Sem isso o teste dependeria de qual faixa a janela desenhou.
-  await avaliar(`document.querySelector('#filtro-resumo').checked=true;document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
+  await avaliar(`document.querySelector('#filtro-resumo').value='com';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
   await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='5'`);
   await dormir(900);
   const temVerResumo=await avaliar(`!![...document.querySelectorAll('.ver-mais')].find(b=>!b.hidden)`);

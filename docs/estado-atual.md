@@ -4,7 +4,105 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Entrega — estilo padrão e escolha na geração (implementada; aceite humano pendente)
+## Entrega — revisão da Biblioteca e de Importações (implementada; aceite humano pendente)
+
+Em 17/12/2026, o proprietário pediu cinco correções pontuais sobre a entrega de
+16/12/2026 (base `e4dd546`, já integrada em `contextflow_node` pelo PR #2). A
+[SPEC](specs/f6-revisao-biblioteca-importacoes.md) foi implementada na branch
+`arena/db2acea9-contextflow`: `1e6bd10` (SPEC), `6c99999` (motor), `a516f77`
+(proteção do estilo padrão), `1d285f3` (interface), `81447a9` (testes) e
+`3468453` (documentação). A branch foi enviada ao GitHub e integrada em
+`contextflow_node` pelo PR #3. F7, F8 e sincronização continuam fora do escopo.
+
+**Item 1 — estilo padrão não era salvo na prévia ao vivo.** Com processo limpo
+sobre `e4dd546`, salvar Tópicos, recarregar e clicar em **Gerar resumo** usa
+`bullets` nos três pontos (salvo, exibido, enviado). Na prévia ao vivo a
+gravação era recusada ("Provedor de resumos inválido.") e o fluxo seguia em
+Personalizado sem avisar. Causa confirmada: o motor da prévia tinha sido
+iniciado em 14/12, antes da entrega, e seguia em memória com o código anterior
+(`GET /api/resumos/configuracao` sem `estiloPadrao`, `POST` sem
+`somenteEstilo`), enquanto a interface, servida do disco, já era a nova. Depois
+de reiniciar a instância — mesma pasta de dados, mesmo proxy, mesmo provedor de
+demonstração — a mesma gravação é aceita e persistida. Correção (`a516f77`):
+sem `estiloPadrao` na leitura, a interface mostra erro recuperável que pede o
+reinício do aplicativo e bloqueia a ação dependente; só a leitura mais recente
+de catálogo e preferência escreve no cache; salvar só aceita estilo que existe
+no catálogo.
+
+**Item 2 — filtro de resumo** (`6c99999`, `1d285f3`). A caixa "Com resumo" virou
+seletor: Todos, Com resumo, Sem resumo. "Sem resumo" é todo vídeo sem versão
+pronta em nenhum estilo e sem linha legada pronta; pendente, em geração e com
+falha contam como sem resumo. O filtro vale para o conjunto inteiro (total antes
+da paginação) e combina com os demais.
+
+**Item 3 — Limpar filtros** (`1d285f3`). O botão fica ao lado de "Filtros" e
+aparece com qualquer filtro ativo: painel, recorte da barra lateral com o
+painel fechado, ou busca preenchida. O clique limpa filtros, recorte e busca,
+devolve a lista completa e mantém a seleção de vídeos.
+
+**Item 4 — ordenação** (`6c99999`, `1d285f3`). Os sete cabeçalhos de dados
+ordenam (Vídeo, Canal, Duração, Adicionado, Estado, Conteúdo do resumo e
+Situação do resumo); a coluna de seleção continua só selecionando. A direção
+aparece em um triângulo desenhado por CSS e em `aria-sort`. A ordenação vale
+para todos os resultados filtrados antes da paginação (cursor sobre o valor
+ordenado, desempate por data e ID). "Conteúdo do resumo" ordena pelo texto
+visível da versão exibida (fixada, senão a pronta mais recente, senão a
+legada), com células vazias no fim nas duas direções; "Situação do resumo"
+ordena pelo rótulo exibido (Pronto, Gerando, Falhou, Sem resumo).
+
+**Item 5 — Abrir na Biblioteca** (`6c99999`, `1d285f3`). Em Importações, a ação
+entra nas ações do vídeo individual e de cada item de playlist ou lote que já
+está na Biblioteca, com ou sem resumo. O motor informa `videoIdBiblioteca` em
+`GET /api/trabalhos/:id` e em `/itens`; a interface abre o painel por esse ID,
+sem limpar filtros nem busca e sem rolar a lista.
+
+**Validação** (Linux, Node v22.22.3, provedor HTTP controlado, dados
+descartáveis; Chromium headless 141 fora do repositório; 17/12/2026, sobre o
+código de `81447a9`):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 322 testes, 322 aprovados, 0 falhas, 0 ignorados (5 em `texto-visivel.test.ts`, 19 em `biblioteca-revisao.test.ts`) |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
+| `npm run test:e2e:revisao` | 10/10 (novo) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 8/8 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+
+`npm run test:e2e:revisao` (`platform/testes/e2e/revisao-biblioteca.mjs`) sobe
+aplicação e SQLite descartáveis, provedor HTTP controlado e ingestão simulada;
+cobre os cinco itens, confirmação/histórico/versão fixada, Adicionar link
+começando no padrão e a leitura de estilos mais recente. Na prévia ao vivo
+reiniciada, uma conferência somente leitura em Chromium real encontrou os sete
+cabeçalhos ordenáveis, o seletor de resumo (11 com resumo e 2 sem, de 13
+vídeos), "Limpar filtros" visível só com filtro e "Abrir na Biblioteca" nos 25
+trabalhos, sem erro de página.
+
+Evidências fora do Git: `Continuidade de Projeto/revisao-biblioteca-f6/` (logs
+`00-resumo-validacao.log`, `01`–`06` e `e2e-*.log`; capturas em `evidencias/`).
+
+**Limitações registradas.**
+
+- Provedor controlado e ingestão simulada: nenhum modelo, serviço ou YouTube real foi chamado. A aceitação do comportamento é do proprietário.
+- Medido apenas no Chromium 141. `typecheck` não cobre `src/interface/publico` (fora do `tsconfig.json`): erros de JavaScript da interface só aparecem no `node --check` e nos E2E.
+- A causa do item 1 é da instância que estava no ar (processo antigo), não do motor de `e4dd546`: o mesmo commit, com processo limpo, grava e usa a preferência. O que o código de `e4dd546` fazia de errado era aceitar a ausência de `estiloPadrao` em silêncio; isso foi fechado em `a516f77`.
+- `test:e2e:leitura` tem uma falha intermitente anterior a esta entrega ("Falha de leitura…", `137 !== 136` em `platform/testes/e2e/leitura-grade.mjs:350`); passou 12/12 nesta rodada.
+- Em janela estreita (390×844), o cartão "Acompanhamento" cobre os botões inferiores do painel até ser fechado (registrado antes, não alterado).
+- Rótulo do botão de envio em "Adicionar link": não acompanha a detecção pela URL (comportamento anterior, não alterado).
+
+**Próximo passo.** Aceite do proprietário. Não há outra implementação autorizada nesta branch.
+
+## Entrega anterior — estilo padrão e escolha na geração (16/12/2026; aceite humano pendente)
 
 Em 16/12/2026, o proprietário aprovou a preferência global e a escolha pontual de estilo na Biblioteca, no painel do vídeo e em Adicionar link. A [SPEC](specs/f6-estilo-padrao-e-selecao-resumos.md) foi implementada na branch `arena/db2acea9-contextflow`, sobre `contextflow_node` em `eb14dd9` (que contém `4c1d302`). Validação técnica concluída em 16/12/2026; o aceite visual do proprietário é posterior.
 
@@ -60,7 +158,7 @@ Evidências fora do Git: `Continuidade de Projeto/estilo-padrao-f6/` (logs `fati
 - Rótulo do botão de envio em "Adicionar link": acompanha a troca manual de tipo, mas não a detecção pela URL, e volta a "Adicionar" depois de um erro (comportamento anterior, não alterado).
 - Menu e seletores foram medidos no Chromium 141; outros navegadores não foram testados.
 
-**Próximo passo.** Aceite visual do proprietário. Não há outra implementação autorizada nesta branch.
+**Próximo passo (na época).** Aceite visual do proprietário. Registro superado pela entrega de 17/12/2026, no topo deste arquivo.
 
 ## Base anterior — estilos de resumo e leitura integral na Biblioteca
 

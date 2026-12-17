@@ -15,7 +15,7 @@ import {
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 
-export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos }) {
+export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros }) {
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
@@ -143,7 +143,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function lerPreferencias() {
     try {
       const salvo = JSON.parse(sessionStorage.getItem('contextflow.biblioteca.ordem') ?? 'null');
-      if (['criado_em', 'titulo', 'canal', 'duracao', 'estado'].includes(salvo?.campo) && ['asc', 'desc'].includes(salvo?.direcao)) {
+      if (['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado'].includes(salvo?.campo) && ['asc', 'desc'].includes(salvo?.direcao)) {
         ordenacao = salvo.campo;
         direcao = salvo.direcao;
       }
@@ -288,7 +288,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const valor = $('#' + id).value.trim();
       if (valor) p.set(parametro, valor);
     }
-    if ($('#filtro-resumo').checked) p.set('temResumo', '1');
+    // Seletor de três estados: Todos (sem parâmetro), Com resumo, Sem resumo.
+    const resumo = $('#filtro-resumo').value;
+    if (resumo) p.set('temResumo', resumo === 'com' ? '1' : '0');
     if (intervaloData) {
       p.set('importadoDe', intervaloData.inicio);
       p.set('importadoAte', intervaloData.fim);
@@ -1232,7 +1234,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         th.setAttribute('aria-sort', ativo ? (direcao === 'asc' ? 'ascending' : 'descending') : 'none');
         th.classList.toggle('ordenado', ativo);
         th.dataset.ordenacaoDirecao = ativo ? direcao : '';
-        th.querySelector('.seta-ordenacao').textContent = ativo ? (direcao === 'asc' ? '↑' : '↓') : '';
+        // A direção é desenhada por CSS (triângulo), sem depender de glifo da fonte.
       }
       renderizar();
       viewport.scrollTop = posicao;
@@ -1254,10 +1256,29 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
+  /**
+   * Há filtro ativo? Painel, seletor de resumo, recorte de data da barra
+   * lateral e busca preenchida contam. É o que torna visível o botão
+   * "Limpar filtros" ao lado de Filtros — inclusive com o painel fechado.
+   */
   function temFiltroAtivo() {
     return ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao'].some(id => $('#' + id).value)
-      || $('#filtro-resumo').checked
+      || $('#filtro-resumo').value !== ''
+      || $('#busca').value.trim() !== ''
       || intervaloData !== null;
+  }
+
+  /**
+   * Limpa painel, recorte da barra lateral e busca; a lista volta a ser a
+   * completa. A seleção de vídeos é preservada (tem o próprio "Limpar").
+   */
+  function limparFiltros() {
+    $('#busca').value = '';
+    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-resumo']) $('#' + id).value = '';
+    intervaloData = null;
+    // A barra lateral perde a marcação do nó que recortava a lista.
+    aoLimparFiltros?.();
+    void carregar({ reset: true });
   }
 
   /**
@@ -1328,9 +1349,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         atualizarResumoFiltros();
       });
     }
-    if ($('#filtro-resumo')?.checked) {
-      criar('Com resumo', () => {
-        $('#filtro-resumo').checked = false;
+    const resumo = $('#filtro-resumo')?.value;
+    if (resumo) {
+      criar(resumo === 'com' ? 'Com resumo' : 'Sem resumo', () => {
+        $('#filtro-resumo').value = '';
         void carregar({ reset: true });
         atualizarResumoFiltros();
       });
@@ -1366,12 +1388,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if ($('#filtro-canal').value) n++;
     if ($('#filtro-playlist').value) n++;
     if ($('#filtro-colecao').value) n++;
-    if ($('#filtro-resumo').checked) n++;
+    if ($('#filtro-resumo').value) n++;
     if (intervaloData) n++;
     const selo = $('#filtros-ativos');
     selo.hidden = n === 0;
     selo.textContent = String(n);
     $('#abrir-filtros').classList.toggle('botao-filtros', true);
+    // O contador do botão Filtros descreve o painel e a barra lateral; a
+    // busca não entra nele, mas conta para o botão "Limpar filtros".
+    $('#limpar-filtros').hidden = !temFiltroAtivo();
     desenharChips();
   }
 
@@ -1707,15 +1732,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       $('#' + id).addEventListener('change', () => void carregar({ reset: true }));
     }
 
-    $('#limpar-filtros').addEventListener('click', () => {
-      $('#busca').value = '';
-      for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) $('#' + id).value = '';
-      $('#filtro-resumo').checked = false;
-      // O recorte da árvore também é filtro: limpar filtros precisa zerá-lo,
-      // senão o botão deixaria a lista parcial sem explicação visível.
-      intervaloData = null;
-      void carregar({ reset: true });
-    });
+    $('#limpar-filtros').addEventListener('click', limparFiltros);
 
     // Painel de filtros (antes era sempre visível)
     $('#abrir-filtros').addEventListener('click', () => {
@@ -2024,13 +2041,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       intervaloData = inicio && fim ? { inicio, fim } : null;
       void carregar({ reset: true });
     },
-    limparFiltros() {
-      $('#busca').value = '';
-      for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) $('#' + id).value = '';
-      $('#filtro-resumo').checked = false;
-      intervaloData = null;
-      void carregar({ reset: true });
-    },
+    limparFiltros,
     get estado() {
       return { total, itens, selecionados: [...selecionados], modo };
     },

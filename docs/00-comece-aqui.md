@@ -8,6 +8,10 @@ com provedores HTTP controlados no Windows**; homologação com provedor real pe
 **Em 16/12/2026:** estilos de resumo e leitura integral na Biblioteca, e estilo
 padrão com escolha na geração, implementados e testados em Linux com provedor HTTP
 controlado e ingestão simulada; aceite humano pendente.
+**Em 17/12/2026:** revisão da Biblioteca e de Importações (filtro de resumo, Limpar
+filtros, ordenação em todos os cabeçalhos, Abrir na Biblioteca e proteção do estilo
+padrão), implementada e testada em Linux com provedor HTTP controlado e ingestão
+simulada; aceite humano pendente.
 Base documental: pacote `ContextFlow_Pacote_Execucao_V1` (2026-11-18). Estado vivo em
 `docs/estado-atual.md`.
 
@@ -92,7 +96,8 @@ Continuidade de Projeto/  → materiais operacionais FORA do Git
 As SPECs de cada fatia estão em `docs/specs/` (`f1-esqueleto.md`,
 `f2-persistencia.md`, `f3-ingestao.md`, `f4-trabalhos.md`). Leia só a que interessa à sua fatia.
 As SPECs de F6 estão em `docs/specs/f6-*.md`; a mais recente é
-`f6-estilo-padrao-e-selecao-resumos.md`, implementada em 16/12/2026.
+`f6-revisao-biblioteca-importacoes.md`, implementada em 17/12/2026 (a anterior,
+`f6-estilo-padrao-e-selecao-resumos.md`, em 16/12/2026).
 
 ## Regra de execução
 

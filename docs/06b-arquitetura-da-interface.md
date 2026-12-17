@@ -220,6 +220,27 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   troca. O mesmo estilo vale para vídeo, playlist e lista recolhível; sem leitura
   válida, o envio com resumo fica bloqueado.
 
+### Revisão da Biblioteca e de Importações (SPEC `f6-revisao-biblioteca-importacoes`)
+
+- **Filtro de resumo**: `#filtro-resumo` é um `<select>` (Todos, Com resumo, Sem
+  resumo) que envia `temResumo=1|0`; "Com resumo" e "Sem resumo" aparecem como
+  filtros ativos (chips).
+- **Limpar filtros**: `#limpar-filtros` fica ao lado de `#abrir-filtros`, começa
+  oculto e aparece sempre que `temFiltroAtivo()` é verdadeiro — painel, recorte
+  da barra lateral (com o painel fechado) ou busca preenchida. `limparFiltros()`
+  zera busca, selects, resumo e intervalo de datas, chama `aoLimparFiltros`
+  (que limpa a marcação da árvore) e recarrega a lista; a seleção de vídeos
+  fica.
+- **Ordenação**: os sete cabeçalhos de dados são `th[data-ordenacao]` com um
+  `button` e um `span.seta-ordenacao` (triângulo desenhado por CSS,
+  `aria-hidden`); a direção fica em `aria-sort` e em `data-ordenacao-direcao`. A
+  coluna de seleção não tem `data-ordenacao`.
+- **Abrir na Biblioteca**: `trabalhos.js` mostra
+  `button.botao-abrir-biblioteca[data-acao="biblioteca"][data-video-id]` nas
+  ações do trabalho e dentro de `.item-filho-lado` quando o item traz
+  `videoIdBiblioteca`. `aplicacao.js` (`abrirNaBiblioteca`) troca para a
+  Biblioteca, abre o painel pelo ID e espera a lista, sem limpar filtros.
+
 ## Árvore lateral
 
 Quatro grupos, cada um alimentado por uma rota própria:
@@ -267,8 +288,8 @@ não entram no banco. A F8 é quem trata preferências persistidas de verdade.
 (`specs/f5-ui-reformulacao.md` §7). Antes de renomear qualquer coisa, rode
 `npm run test:e2e` — os 57 cenários são a rede de proteção — e as suítes
 Playwright que usam os mesmos controles, em especial
-`npm run test:e2e:estilo-padrao`, `npm run test:e2e:estilos` e
-`npm run test:e2e:leitura`.
+`npm run test:e2e:estilo-padrao`, `npm run test:e2e:estilos`,
+`npm run test:e2e:leitura` e `npm run test:e2e:revisao`.
 
 ## Acessibilidade
 

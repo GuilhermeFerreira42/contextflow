@@ -37,6 +37,11 @@ Atualização de 16/12/2026: o proprietário aprovou a SPEC
 `specs/f6-estilo-padrao-e-selecao-resumos.md`; a Arena implementou as três fatias
 na branch `arena/db2acea9-contextflow` e registrou a validação técnica no estado
 atual. Aceite humano pendente; F7/F8 não foram iniciadas.
+Atualização de 17/12/2026: o proprietário pediu cinco correções pontuais na
+Biblioteca e em Importações; a Arena escreveu a SPEC
+`specs/f6-revisao-biblioteca-importacoes.md`, implementou as fatias na branch
+`arena/db2acea9-contextflow` e registrou a validação técnica no estado atual.
+Aceite humano pendente; F7/F8 não foram iniciadas.
 
 1. `docs/00-comece-aqui.md` → escopo → decisões → `docs/estado-atual.md`.
 2. No repositório: conferir branch/HEAD e alterações locais; **não** sobrescrever
@@ -71,4 +76,5 @@ Continuidade de Projeto/  → material operacional, FORA do Git (ao lado do repo
 Na branch `arena/db2acea9-contextflow`, a pasta `Continuidade de Projeto/` fica
 dentro da raiz do repositório. O `.gitignore` local mantém fora do Git logs,
 capturas e bancos, e versiona apenas os textos de leitura; as evidências desta
-entrega estão em `Continuidade de Projeto/estilo-padrao-f6/`.
+entrega de 16/12/2026 estão em `Continuidade de Projeto/estilo-padrao-f6/` e as da
+revisão de 17/12/2026 em `Continuidade de Projeto/revisao-biblioteca-f6/`.

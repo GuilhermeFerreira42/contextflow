@@ -1,4 +1,45 @@
-# Retomada vigente — estilo padrão e escolha de resumo — 16/12/2026
+# Retomada vigente — revisão da Biblioteca e de Importações — 17/12/2026
+
+Base `contextflow_node` em `a49a506` (contém `e4dd546`), branch
+`arena/db2acea9-contextflow`, integrada em `contextflow_node` pelo PR #3. A
+[SPEC da revisão](../../docs/specs/f6-revisao-biblioteca-importacoes.md) foi
+implementada em quatro fatias de código: motor (`6c99999`), proteção do estilo
+padrão (`a516f77`), interface (`1d285f3`) e testes (`81447a9`); a SPEC está em
+`1e6bd10` e a documentação em `3468453`.
+
+O que mudou: seletor de resumo (Todos, Com resumo, Sem resumo) que vale para o
+conjunto inteiro; "Limpar filtros" ao lado de "Filtros", visível com qualquer
+filtro ativo e sem perder a seleção; ordenação nos sete cabeçalhos de dados, com
+indicador desenhado por CSS; "Abrir na Biblioteca" nas ações de Importações; e,
+quando o motor não informa o estilo padrão, erro recuperável em vez de gerar em
+Personalizado sem avisar.
+
+Causa do item 1 (estilo padrão não salvo na prévia ao vivo), confirmada: o motor
+da prévia tinha sido iniciado em 14/12, antes da entrega de 16/12, e seguia com
+o código anterior em memória. Depois de reiniciar a instância, a mesma gravação
+é aceita e persistida.
+
+Validação em Linux (Node v22.22.3, Chromium headless 141, provedor HTTP
+controlado, ingestão simulada), sobre o código de `81447a9`: 322 testes
+aprovados e nenhum ignorado, 57/57 CDP, Playwright 10/10 em
+`test:e2e:revisao` e todas as suítes existentes aprovadas; typecheck, build e
+fumaça OK.
+
+Limitações: nenhum serviço real; medido só no Chromium 141; `typecheck` não
+cobre o JavaScript da interface; `test:e2e:leitura` tem falha intermitente
+anterior a esta entrega. Detalhes no
+[estado canônico](../../docs/estado-atual.md).
+
+Evidências (fora do Git): `../revisao-biblioteca-f6/` — resumo em
+`00-resumo-validacao.log`, logs `01`–`06` e `e2e-*.log`, capturas em
+`evidencias/`. Registro de leitura:
+`revisao-biblioteca-f6-81447a9/LEIA-ME.md`.
+
+Próxima ação: aceite do proprietário. F7 e F8 não foram iniciadas.
+
+---
+
+# Histórico — estilo padrão e escolha de resumo — 16/12/2026
 
 Base `contextflow_node` em `eb14dd9` (contém `4c1d302`), branch
 `arena/db2acea9-contextflow`. A [SPEC de estilo padrão e escolha de resumo](../../docs/specs/f6-estilo-padrao-e-selecao-resumos.md)

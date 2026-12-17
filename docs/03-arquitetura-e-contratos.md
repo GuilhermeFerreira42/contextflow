@@ -77,6 +77,23 @@ continua por vídeo, estilo e fonte. A interface faz uma leitura única de
 catálogo e preferência (`garantirEstilos`), não guarda falha em cache e bloqueia
 a ação dependente até uma nova leitura.
 
+**Revisão da Biblioteca e de Importações (SPEC `f6-revisao-biblioteca-importacoes`).**
+`GET /api/biblioteca` aceita `temResumo=1|0` — versão pronta em `resumos_versoes`
+ou linha legada pronta sem versão; pendente, em geração e com falha contam como
+sem resumo — e `ordenacao` por `criado_em`, `titulo`, `canal`, `duracao`,
+`estado`, `resumo` ou `resumo_estado`, com `ordenacaoDirecao` `asc`/`desc`
+(padrão `desc` para `criado_em`; `asc` nos demais) e `limite` de 1 a 500 (padrão
+50). O filtro vale para o conjunto inteiro e o cursor acompanha o valor
+ordenado, com desempate `criado_em DESC, id ASC`. Em `resumo`, a chave é o texto
+visível da versão exibida (`cf_texto_visivel(sqlTextoResumoExibido('videos.id'))
+COLLATE NOCASE`, na mesma prioridade da leitura: fixada, pronta mais recente,
+legada) e células vazias ficam no fim nas duas direções; em `resumo_estado`, a
+chave é o rótulo `Pronto`, `Gerando`, `Falhou` ou `Sem resumo`. `GET
+/api/trabalhos/:id` e `GET /api/trabalhos/:id/itens` devolvem `videoIdBiblioteca`
+(ID do vídeo na Biblioteca, ou `null`), o que habilita "Abrir na Biblioteca" sem
+consultar a lista. `GET /api/resumos/configuracao` sempre devolve `estiloPadrao`;
+a interface trata a ausência como falha recuperável.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

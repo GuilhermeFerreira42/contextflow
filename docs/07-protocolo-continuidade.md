@@ -54,7 +54,8 @@ SPEC mínima  →  implementação  →  teste real  →  correção  →  commi
 1. Reproduzir pelo fluxo normal; para UI web, **navegador real**. O projeto usa
    CDP direto (`testes/e2e/executar.mjs`) e Playwright para as suítes por tema
    (`testes/e2e/refinamentos-ui.mjs`, `resumos-f6.mjs`, `estilos-resumo.mjs`,
-   `leitura-grade.mjs`, `estilo-padrao-selecao.mjs` e outras). Distinguir
+   `leitura-grade.mjs`, `estilo-padrao-selecao.mjs`, `revisao-biblioteca.mjs` e
+   outras). Distinguir
    navegador real de provedor externo: um servidor HTTP controlado não homologa
    modelo/conta real de IA.
 2. Provar efeito colateral: arquivo em disco, persistência após reabrir, resposta HTTP.
@@ -97,7 +98,8 @@ fisicamente ao lado do novo repositório após a reorganização do proprietári
 Na branch `arena/db2acea9-contextflow`, a pasta `Continuidade de Projeto/` fica
 dentro da raiz do repositório. O `.gitignore` local mantém fora do Git logs,
 capturas e bancos, e versiona apenas os textos de leitura; as evidências da
-entrega de 16/12/2026 estão em `Continuidade de Projeto/estilo-padrao-f6/`.
+entrega de 16/12/2026 estão em `Continuidade de Projeto/estilo-padrao-f6/` e as da
+revisão de 17/12/2026 em `Continuidade de Projeto/revisao-biblioteca-f6/`.
 
 ## 6. Antipadrões proibidos
 

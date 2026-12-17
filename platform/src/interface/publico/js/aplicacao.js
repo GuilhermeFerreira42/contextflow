@@ -104,8 +104,9 @@ function mostrarTela(nome) {
   history.replaceState(null, '', `#${nome}`);
 
   // Cada tela busca o que precisa ao ser aberta: a Biblioteca reflete a última
-  // importação sem exigir recarregar a página.
-  if (nome === 'biblioteca') void carregarBiblioteca();
+  // importação sem exigir recarregar a página. A promise é devolvida para
+  // quem precisa esperar a lista (ex.: "Abrir na Biblioteca").
+  if (nome === 'biblioteca') return carregarBiblioteca();
   if (nome === 'importacoes') {
     void carregarDiagnostico();
     void carregarTrabalhos();
@@ -130,6 +131,8 @@ const bibliotecaUI = criarBiblioteca({
   api,
   aoEnfileirar: (id) => estado.pendentes.add(id),
   aoAbrirPainel: (videoId) => painelUI?.abrir(videoId),
+  // "Limpar filtros" também tira a marcação do nó da barra lateral.
+  aoLimparFiltros: () => arvoreUI.limparSelecao(),
   // A Biblioteca informa o estilo: o padrão na ação principal, a escolha
   // pontual quando vem da seta.
   aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
@@ -696,9 +699,21 @@ function desenharAtividadeBiblioteca(ativos) {
  * Manter a costura aqui evita espalhar `trabalhosUI.carregar()` por toda parte
  * e deixa um único lugar para reações pós-carregamento.
  */
+/**
+ * "Abrir na Biblioteca" (Importações): troca de tela e abre o painel do vídeo
+ * pelo ID. Filtros, busca e ordenação anteriores não bloqueiam o acesso e
+ * não são limpos — a lista continua como o usuário a deixou.
+ */
+async function abrirNaBiblioteca(videoId) {
+  const lista = mostrarTela('biblioteca');
+  await painelUI.abrir(videoId);
+  await lista;
+}
+
 const trabalhosUI = criarTrabalhos({
   api,
   $,
+  aoAbrirNaBiblioteca: videoId => { void abrirNaBiblioteca(videoId); },
   idsAcompanhados: () => [...acompanhamentoUI.ids, ...acompanhamentoProvisorio.keys()],
   aoRemoverAcompanhado: id => {
     acompanhamentoUI.remover(id);

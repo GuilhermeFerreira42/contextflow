@@ -15,6 +15,11 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
    * Configurações, Adicionar link, Biblioteca e painel (SPEC
    * f6-estilo-padrao-e-selecao-resumos). Sucesso fica em cache; falha não:
    * quem depende dela mostra erro recuperável e só age depois de nova leitura.
+   *
+   * Motor sem `estiloPadrao` (processo iniciado antes desta entrega, ou ID que
+   * saiu do catálogo) é FALHA, não "Personalizado": resolver em silêncio faria
+   * a ação principal gerar em outro estilo do que o usuário escolheu. A ação
+   * dependente fica bloqueada até uma nova leitura.
    */
   let catalogo = null, estiloPadrao = null, leituraEstilos = null;
   const estiloPadraoEfetivo = () => (catalogo?.some(e => e.id === estiloPadrao) ? estiloPadrao : 'custom');
@@ -27,7 +32,14 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
         const [lista, atual] = await Promise.all([api('/api/resumos/estilos'), api('/api/resumos/configuracao')]);
         const estilos = lista?.estilos;
         if (!Array.isArray(estilos) || !estilos.length) throw new Error('O motor não devolveu o catálogo de estilos.');
-        const padrao = estilos.some(e => e.id === atual?.estiloPadrao) ? atual.estiloPadrao : 'custom';
+        const padrao = atual?.estiloPadrao;
+        if (typeof padrao !== 'string' || !estilos.some(e => e.id === padrao)) {
+          throw new Error('O motor não informou o estilo padrão. Reinicie o aplicativo e tente de novo.');
+        }
+        // Uma leitura em voo que foi substituída (troca de preferência, nova
+        // tentativa) não escreve no cache nem devolve o valor anterior: quem
+        // esperava por ela recebe a leitura mais recente.
+        if (leituraEstilos !== leitura) return garantirEstilos();
         catalogo = estilos; estiloPadrao = padrao;
         return { estilos, padrao };
       })();
@@ -99,7 +111,8 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     avisoConfig('Salvando estilo padrão…');
     gravacaoEstilo = api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify({ somenteEstilo: true, estiloPadrao: escolhido }) })
       .then(salva => {
-        estiloPadrao = salva.estiloPadrao ?? escolhido;
+        // O motor confirma o que gravou; um valor fora do catálogo não entra no cache.
+        estiloPadrao = catalogo?.some(e => e.id === salva.estiloPadrao) ? salva.estiloPadrao : escolhido;
         $('#ia-estilo-erro').hidden = true; $('#ia-estilo-tentar').hidden = true;
         avisoConfig(`Estilo padrão salvo: ${rotuloEstilo(estiloPadrao)}.`);
         aoSalvar?.();
@@ -269,7 +282,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
         await gravacaoEstilo;
         const salva = await api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify(dados) });
         preencherConfiguracao(salva);
-        if (catalogo && salva.estiloPadrao) estiloPadrao = salva.estiloPadrao;
+        if (catalogo?.some(e => e.id === salva.estiloPadrao)) estiloPadrao = salva.estiloPadrao;
         avisoConfig('Configuração de IA salva.'); aoSalvar?.(); return true;
       } catch (erro) { avisoConfig(erro.message); return false; }
       finally { $('#ia-chave').value = ''; bloquearFormulario(false); }

@@ -148,6 +148,12 @@ export interface TrabalhoDetalhado extends Trabalho {
   fase: string;
   paiId: string | null;
   videoId: string | null;
+  /**
+   * ID do vídeo deste trabalho que está na Biblioteca agora; `null` quando não
+   * está (ainda não importado, item que falhou ou vídeo removido). É o que
+   * habilita "Abrir na Biblioteca" — inclusive para vídeo sem resumo.
+   */
+  videoIdBiblioteca: string | null;
   cancelamentoSolicitado: boolean;
   erroCodigo: string | null;
   resultado: unknown;

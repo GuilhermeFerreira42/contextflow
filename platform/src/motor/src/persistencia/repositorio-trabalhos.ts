@@ -62,10 +62,24 @@ export class RepositorioTrabalhos {
         const resumosAutomaticos = (this.banco.db.prepare(`SELECT json_extract(resultado,'$.resumoAutomatico.trabalhoId') AS id
       FROM trabalhos WHERE (id=? OR pai_id=?) AND resultado IS NOT NULL
         AND json_extract(resultado,'$.resumoAutomatico.trabalhoId') IS NOT NULL ORDER BY criado_em, id`).all(id, id) as unknown as { id: string }[]).map(l => l.id);
+        /*
+         * O vídeo deste trabalho que está na Biblioteca AGORA. A ação "Abrir na
+         * Biblioteca" só aparece quando existe — o histórico guarda a importação
+         * mesmo depois de o vídeo ser removido, e um item pode ter falhado sem
+         * nunca criar vídeo. A procura é pelo ID do YouTube (chave natural do
+         * trabalho); sem ele, pelo ID interno já resolvido.
+         */
+        const videoIdResolvido = resultado?.video?.id ?? resultado?.videoId ?? escopo.videoId ?? null;
+        const videoBiblioteca = (r.youtube_id
+            ? this.banco.db.prepare('SELECT id FROM videos WHERE youtube_id=?').get(r.youtube_id)
+            : videoIdResolvido
+                ? this.banco.db.prepare('SELECT id FROM videos WHERE id=?').get(videoIdResolvido)
+                : undefined) as { id: string } | undefined;
         return { id: r.id, tipo: r.tipo, estado: r.estado, progresso: r.progresso, tentativas: r.tentativas,
             erro: r.erro, criadoEm: r.criado_em, atualizadoEm: r.atualizado_em, fase: r.fase,
             titulo: resultado?.video?.titulo ?? escopo.titulo ?? escopo.url ?? 'Lote de vídeos',
             paiId: r.pai_id, videoId: resultado?.video?.id ?? resultado?.videoId ?? escopo.videoId ?? null, resultado,
+            videoIdBiblioteca: videoBiblioteca?.id ?? null,
             cancelamentoSolicitado: Boolean(r.cancelamento), erroCodigo: r.erro_codigo,
             iniciadoEm: r.iniciado_em, finalizadoEm: r.finalizado_em, contadores: { ...filhos }, resumosAutomaticos };
     }
