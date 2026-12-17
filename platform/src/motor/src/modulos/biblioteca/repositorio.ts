@@ -23,8 +23,12 @@ export interface FiltroBiblioteca {
    */
   importadoDe?: string;
   importadoAte?: string;
-  /** F5: campo de ordenação. */
-  ordenacao?: 'criado_em' | 'titulo' | 'canal' | 'duracao' | 'estado';
+  /**
+   * Campo de ordenação. `resumo` ordena pelo texto da versão exibida (células
+   * vazias sempre por último) e `resumo_estado` pelo rótulo exibido na coluna
+   * "Situação do resumo".
+   */
+  ordenacao?: 'criado_em' | 'titulo' | 'canal' | 'duracao' | 'estado' | 'resumo' | 'resumo_estado';
   /** F5: direção da ordenação. */
   ordenacaoDirecao?: 'asc' | 'desc';
 }
@@ -46,7 +50,14 @@ export interface RepositorioBiblioteca {
   remover(id: IdVideo): Promise<void>;
 }
 
-export const CAMPOS_ORDENACAO = ['criado_em', 'titulo', 'canal', 'duracao', 'estado'] as const;
+export const CAMPOS_ORDENACAO = ['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado'] as const;
+
+/**
+ * Rótulo da coluna "Situação do resumo" — o mesmo que a grade mostra. Regra
+ * espelhada em SQL (`sqlSituacaoResumo`) e na interface (`biblioteca.js`).
+ */
+export const rotuloSituacaoResumo = (v: Pick<Video, 'temResumo' | 'estadoResumo'>): string =>
+  v.temResumo ? 'Pronto' : v.estadoResumo === 'processando' ? 'Gerando' : v.estadoResumo === 'erro' ? 'Falhou' : 'Sem resumo';
 export function ordemBiblioteca(filtro: FiltroBiblioteca) {
   const campo = filtro.ordenacao ?? 'criado_em';
   const direcao = filtro.ordenacaoDirecao ?? (campo === 'criado_em' ? 'desc' : 'asc');
@@ -66,6 +77,9 @@ export function compararVideos(a: Video, b: Video, filtro: FiltroBiblioteca): nu
     case 'canal': principal = compararTexto(a.canalNome ?? '', b.canalNome ?? ''); break;
     case 'duracao': principal = (a.duracaoSegundos ?? -1) - (b.duracaoSegundos ?? -1); break;
     case 'estado': principal = compararTexto(a.estado, b.estado); break;
+    case 'resumo_estado': principal = compararTexto(rotuloSituacaoResumo(a), rotuloSituacaoResumo(b)); break;
+    // O repositório em memória não guarda texto de resumo: a ordem fica pelo desempate estável.
+    case 'resumo': principal = 0; break;
     default: principal = a.criadoEm < b.criadoEm ? -1 : a.criadoEm > b.criadoEm ? 1 : 0;
   }
   if (principal) return principal * (direcao === 'asc' ? 1 : -1);

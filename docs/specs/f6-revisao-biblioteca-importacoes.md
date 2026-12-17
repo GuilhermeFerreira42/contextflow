@@ -71,6 +71,6 @@ Além da suíte nova: `typecheck`, `npm test`, `build`, `verificar`, `test:e2e` 
 ## Limites
 
 - Nenhum modelo, serviço ou YouTube real é chamado.
-- O texto ordenado em Conteúdo do resumo é o texto armazenado da versão exibida; marcações Markdown não são removidas antes de ordenar.
+- O texto ordenado em Conteúdo do resumo é o texto visível da versão exibida, sem os marcadores de Markdown mais comuns (título, lista, citação, ênfase, código, link). A conversão é um espelho do renderizador da grade, não o renderizador em si.
 - "Gerando" continua aparecendo só quando a geração está em execução; na fila, a situação exibida é "Sem resumo", como hoje.
 - A ação Abrir na Biblioteca não limpa filtros nem rola a lista até a linha.

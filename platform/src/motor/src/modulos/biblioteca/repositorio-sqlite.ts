@@ -8,6 +8,8 @@ import type { IdVideo, Video } from '@contextflow/compartilhado';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Driver } from '../../persistencia/banco.ts';
 import { ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { sqlEstadoResumo, sqlResumoPronto, sqlSituacaoResumo, sqlTextoResumoExibido } from '../../persistencia/resumo-exibido-sql.ts';
+import { textoVisivel } from './texto-visivel.ts';
 
 interface LinhaVideo {
   id: string;
@@ -47,18 +49,27 @@ function paraVideo(linha: LinhaVideo): Video {
   };
 }
 
+/*
+ * `tem_resumo` e `resumo_estado` são calculados da fonte (versões + linhas
+ * legadas), não da coluna projetada: o filtro "Sem resumo" e a coluna
+ * "Situação do resumo" precisam dizer a mesma coisa.
+ */
 const COLUNAS = `id, youtube_id, titulo, canal_id, canal_nome, duracao_segundos, url,
                  miniatura_url, publicado_em, estado, criado_em, atualizado_em,
-                 tem_resumo, colecao_ids,
-                 (SELECT estado FROM resumos r WHERE r.video_id=videos.id
-                  ORDER BY CASE r.estado WHEN 'pronto' THEN 0 WHEN 'processando' THEN 1 ELSE 2 END,
-                  r.atualizado_em DESC LIMIT 1) AS resumo_estado`;
+                 (${sqlResumoPronto('videos.id')}) AS tem_resumo, colecao_ids,
+                 ${sqlEstadoResumo('videos.id')} AS resumo_estado`;
 
 export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   private readonly db: Driver;
 
   constructor(db: Driver) {
     this.db = db;
+    /*
+     * Ordenar "Conteúdo do resumo" é ordenar pelo texto que o leitor vê, sem
+     * os marcadores de Markdown. A conversão roda em JS, registrada como função
+     * SQL determinística; `NULL` (célula vazia) continua `NULL`.
+     */
+    db.function('cf_texto_visivel', { deterministic: true }, valor => textoVisivel(valor === null || valor === undefined ? null : String(valor)));
   }
 
   async inserir(video: Video): Promise<void> { this.inserirSincrono(video); }
@@ -171,8 +182,8 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
       params.push(`https://www.youtube.com/playlist?list=${filtro.playlistId}`);
     }
     if (filtro.temResumo !== undefined) {
-      condicoes.push('tem_resumo = ?');
-      params.push(filtro.temResumo ? 1 : 0);
+      // "Sem resumo" = nenhuma versão pronta em nenhum estilo (pendente ou com falha não contam).
+      condicoes.push(`${filtro.temResumo ? '' : 'NOT '}(${sqlResumoPronto('videos.id')})`);
     }
     if (filtro.importadoDe) {
       condicoes.push('criado_em >= ?');
@@ -185,26 +196,35 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
 
     const total = Number(this.db.prepare(`SELECT COUNT(*) n FROM videos ${condicoes.length ? 'WHERE '+condicoes.join(' AND ') : ''}`).get(...params as never[])!.n);
     const { campo, direcao } = ordemBiblioteca(filtro);
-    const expressoes = { criado_em: 'criado_em', titulo: 'titulo COLLATE NOCASE',
-      canal: "COALESCE(canal_nome,'') COLLATE NOCASE", duracao: 'COALESCE(duracao_segundos,-1)', estado: 'estado COLLATE NOCASE' };
+    const expressoes: Record<string, string> = { criado_em: 'criado_em', titulo: 'titulo COLLATE NOCASE',
+      canal: "COALESCE(canal_nome,'') COLLATE NOCASE", duracao: 'COALESCE(duracao_segundos,-1)', estado: 'estado COLLATE NOCASE',
+      resumo: `cf_texto_visivel(${sqlTextoResumoExibido('videos.id')}) COLLATE NOCASE`,
+      resumo_estado: `(${sqlSituacaoResumo('videos.id')}) COLLATE NOCASE` };
     const expressao = expressoes[campo];
     if (!expressao) throw new ErroDominio('validacao', 'Ordenação inválida.', 422);
+    // Só "Conteúdo do resumo" tem célula vazia: ela vai para o fim nas duas direções.
+    const semTexto = campo === 'resumo' ? `(${expressao} IS NULL OR ${expressao} = '')` : null;
     const direcaoSql = direcao === 'asc' ? 'ASC' : 'DESC';
     const comparador = direcao === 'asc' ? '>' : '<';
     if (cursor) {
-      const referencia = this.db.prepare(`SELECT id,criado_em,${expressao} AS valor FROM videos WHERE id=?`).get(cursor) as
-        {id:string;criado_em:string;valor:string|number}|undefined;
+      const referencia = this.db.prepare(`SELECT id,criado_em,${expressao} AS valor${semTexto ? `,${semTexto} AS sem_texto` : ''} FROM videos WHERE id=?`).get(cursor) as
+        {id:string;criado_em:string;valor:string|number|null;sem_texto?:number}|undefined;
       if (!referencia) throw new ErroDominio('cursor_invalido', 'Cursor inválido. Recarregue a consulta.', 422);
       if (campo === 'criado_em') {
         condicoes.push(`(criado_em ${comparador} ? OR (criado_em=? AND id>?))`);
         params.push(referencia.criado_em,referencia.criado_em,referencia.id);
+      } else if (semTexto) {
+        // Ordem: (sem texto) ASC, valor na direção, criado_em DESC, id ASC. "Depois do cursor"
+        // em "sem texto" é sempre maior (vazio só vem depois de preenchido).
+        condicoes.push(`((${semTexto}) > ? OR ((${semTexto}) = ? AND ((${expressao}) ${comparador} ? OR ((${expressao}) IS ? AND (criado_em<? OR (criado_em=? AND id>?))))))`);
+        params.push(referencia.sem_texto,referencia.sem_texto,referencia.valor,referencia.valor,referencia.criado_em,referencia.criado_em,referencia.id);
       } else {
         condicoes.push(`((${expressao}) ${comparador} ? OR ((${expressao})=? AND (criado_em<? OR (criado_em=? AND id>?))))`);
         params.push(referencia.valor,referencia.valor,referencia.criado_em,referencia.criado_em,referencia.id);
       }
     }
     const onde = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
-    const ordenacao = `${expressao} ${direcaoSql}, ${campo === 'criado_em' ? '' : 'criado_em DESC, '}id ASC`;
+    const ordenacao = `${semTexto ? `${semTexto} ASC, ` : ''}${expressao} ${direcaoSql}, ${campo === 'criado_em' ? '' : 'criado_em DESC, '}id ASC`;
 
     // Pede limite+1 para saber se existe próxima página sem consulta extra.
     const linhas = this.db
