@@ -31,8 +31,9 @@ npm run verificar      # fumaça: sobe o motor, checa endpoints, derruba
 
 As suítes Playwright por tema ficam em `npm run test:e2e:<nome>`:
 `refinamentos`, `resumos`, `estilos`, `leitura`, `pos-f6`, `miniatura`, `capas`,
-`visualizacao`, `estabilizacao` e `estilo-padrao` (esta última cobre a SPEC
-`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`). Todas precisam de um
+`visualizacao`, `estabilizacao`, `estilo-padrao` (SPEC
+`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`) e `revisao` (SPEC
+`docs/specs/f6-revisao-biblioteca-importacoes.md`). Todas precisam de um
 Chromium acessível em `CHROME_BIN`; `CONTEXTFLOW_EVIDENCIAS` aponta a pasta de
 capturas.
 

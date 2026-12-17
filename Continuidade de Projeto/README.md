@@ -7,6 +7,14 @@ foi implementada e validada tecnicamente em 16/12/2026 (branch
 está pendente. Os logs e capturas desta entrega ficam em `estilo-padrao-f6/`,
 fora do Git.
 
+Em 17/12/2026, o proprietário pediu cinco correções pontuais na Biblioteca e em
+Importações. A [SPEC da revisão](../docs/specs/f6-revisao-biblioteca-importacoes.md)
+foi implementada e validada tecnicamente em 17/12/2026 (branch
+`arena/db2acea9-contextflow`, quatro fatias de código); o aceite do proprietário
+está pendente. Os logs e capturas ficam em `revisao-biblioteca-f6/`, fora do
+Git, e o registro de leitura em
+`Continuidade de Projeto/revisao-biblioteca-f6-81447a9/LEIA-ME.md`.
+
 Comece pelo [estado atual](../docs/estado-atual.md) para retomar o
 desenvolvimento. As [notas de continuidade](Continuidade%20de%20Projeto/LEIA-ME.md)
 guardam o histórico de entregas e validações.

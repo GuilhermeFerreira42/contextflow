@@ -11,8 +11,9 @@ de conteúdo. A experiência de **alta densidade, formato planilha e leitura con
 
 - **Biblioteca**: tabela densa/virtualizada, miniatura, título, canal, duração, data,
   estado, status de resumo, classificação por canal e playlist; pesquisa, filtros,
-  ordenação, seleção múltipla e ações em lote consistentes. Coleções podem morar dentro
-  da Biblioteca, sem aba própria no nível superior.
+  ordenação em todos os cabeçalhos de dados, seleção múltipla e ações em lote
+  consistentes. Coleções podem morar dentro da Biblioteca, sem aba própria no
+  nível superior.
 - **Leitura**: lista tipo planilha com células amplas; modos Resumos, Transcrições e
   Ambos; expansão por linha com altura máxima sensata; ação "Abrir leitura completa",
   visor amplo e rolável, busca/cópia; preservar filtros, seleção, expansão e posição de
@@ -60,6 +61,7 @@ memória/RAG/chat em V1.
 | Banco | SQLite via `node:sqlite` nativo; driver isolado em `persistencia/banco.ts` | decisão final medida e registrada na SPEC F2 |
 | ORM | Sem ORM; repositórios próprios sobre o adaptador SQLite | SPEC F2 e implementação vigente |
 | Estilos de resumo | Catálogo estável de nove estilos; Personalizado usa o comando das Configurações; só Configurações altera o padrão global; a escolha pontual vale para aquela geração ou envio | SPECs `f6-presets-e-rolagem-resumos` e `f6-estilo-padrao-e-selecao-resumos`, aprovadas pelo proprietário |
+| Biblioteca e Importações | Filtro por situação do resumo (com ou sem versão pronta); ordenação em todos os cabeçalhos de dados; "Limpar filtros" ao lado de "Filtros", visível com qualquer filtro ativo; ação "Abrir na Biblioteca" para o item importado que já existe na Biblioteca | SPEC `f6-revisao-biblioteca-importacoes`, autorizada pelo proprietário |
 
 ## Não inferir sem nova decisão
 

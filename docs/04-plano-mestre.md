@@ -45,12 +45,18 @@ de avançar autorizou a F6. Entrega conforme SPEC final, com regressão e proved
 controlados; homologação externa e humana pendentes. F7 requer sua SPEC antes
 de implementação e não foi iniciada nesta rodada.
 
-**Atualização vigente (16/12/2026):** as SPECs
+**Atualização de 16/12/2026:** as SPECs
 `specs/f6-presets-e-rolagem-resumos.md` (três fatias, até `4c1d302`) e
 `specs/f6-estilo-padrao-e-selecao-resumos.md` (três fatias: `dd762c8`, `5ad6e4f`,
 `c4425de`) foram implementadas e validadas tecnicamente na branch
 `arena/db2acea9-contextflow`. O próximo passo é o aceite humano; F7 e F8 não
 foram iniciadas nesta entrega e exigem SPEC própria.
+
+**Atualização vigente (17/12/2026):** a SPEC
+`specs/f6-revisao-biblioteca-importacoes.md` foi implementada e validada
+tecnicamente na branch `arena/db2acea9-contextflow` (`1e6bd10`, `6c99999`,
+`a516f77`, `1d285f3`, `81447a9`), ainda não enviada ao GitHub. O próximo passo é
+o aceite humano; F7 e F8 não foram iniciadas e exigem SPEC própria.
 
 ### Ajuste de escopo registrado na F3
 
