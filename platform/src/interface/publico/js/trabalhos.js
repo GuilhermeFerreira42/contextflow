@@ -143,7 +143,7 @@ function nomeTrabalho(trabalho) {
  * `aoConcluir` é o gancho que a Biblioteca usa para se atualizar sozinha
  * quando um trabalho termina (item 4 do pedido: sem sair da tela).
  */
-export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanhados, aoRemoverAcompanhado } = {}) {
+export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanhados, aoRemoverAcompanhado, aoAbrirNaBiblioteca } = {}) {
   const estado = {
     itens: [],
     porId: new Map(),
@@ -372,6 +372,27 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     }, glifo);
   }
 
+  /**
+   * "Abrir na Biblioteca": só existe quando o motor informa que o vídeo deste
+   * trabalho está na Biblioteca agora (`videoIdBiblioteca`) — vídeo individual
+   * e cada item de playlist/lote, com ou sem resumo. A ação entrega o ID do
+   * vídeo; quem recebe decide como abrir (a lista não é alterada aqui).
+   */
+  function botaoAbrirBiblioteca(trabalho) {
+    const videoId = trabalho.videoIdBiblioteca;
+    if (!videoId || typeof aoAbrirNaBiblioteca !== 'function') return null;
+    const nome = nomeTrabalho(trabalho).texto;
+    return el('button', {
+      type: 'button',
+      classe: 'botao-secundario botao-abrir-biblioteca',
+      dataset: { acao: 'biblioteca', videoId },
+      title: `Abrir na Biblioteca: ${nome}`,
+      'aria-label': `Abrir na Biblioteca: ${nome}`,
+      texto: 'Abrir na Biblioteca',
+      onclick: () => aoAbrirNaBiblioteca(videoId),
+    });
+  }
+
   function linha(trabalho) {
     const nome = nomeTrabalho(trabalho);
     // `classe: 'trabalho'` NÃO é decoração: é o seletor que os E2E e o CSS
@@ -458,6 +479,8 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     if (TERMINAIS.includes(trabalho.estado)) {
       acoes.append(botaoAcao('remover', trabalho, (ev) => remover(trabalho, ev.currentTarget)));
     }
+    const abrirBiblioteca = botaoAbrirBiblioteca(trabalho);
+    if (abrirBiblioteca) acoes.append(abrirBiblioteca);
     tr.append(el('td', { dataset: { coluna: 'acoes' } }, acoes));
     return tr;
   }
@@ -524,11 +547,12 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     const nome = nomeTrabalho(filho).texto;
     const semLegenda = filho.estado === 'concluido' && filho.resultado?.transcricao?.estado === 'indisponivel';
     const meta = [FASES[filho.fase] ?? filho.fase, semLegenda ? 'Sem legenda' : null, filho.erro].filter(Boolean).join(' · ');
+    // Estado e ação no mesmo lado: o item continua com duas colunas.
     return el('div', { classe: 'item-filho', dataset: { id: filho.id } },
       el('div', {},
         el('strong', { classe: 'trabalho-titulo', texto: nome }),
         el('p', { classe: 'trabalho-meta', texto: meta })),
-      selo(filho));
+      el('div', { classe: 'item-filho-lado' }, selo(filho), botaoAbrirBiblioteca(filho)));
   }
 
   async function carregarFilhos(trabalho, detalhe, acrescentar = false) {

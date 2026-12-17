@@ -112,6 +112,13 @@
                 <span class="filtros-ativos" id="filtros-ativos" hidden></span>
               </button>
 
+              <!--
+                Limpar filtros: ao lado de Filtros, visível sempre que houver
+                filtro ativo — do painel, da barra lateral (com o painel
+                fechado) ou da busca. A seleção de vídeos tem o próprio Limpar.
+              -->
+              <button type="button" class="botao-secundario" id="limpar-filtros" hidden>Limpar filtros</button>
+
               <button type="button" class="botao-primario botao-adicionar" id="abrir-adicionar-link">
                 <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Adicionar link
               </button>
@@ -150,11 +157,14 @@
               <span>Coleção</span>
               <select id="filtro-colecao"><option value="">Todas</option></select>
             </label>
-            <label class="filtro-checkbox">
-              <input id="filtro-resumo" type="checkbox" />
-              <span>Com resumo</span>
+            <label class="filtro-select">
+              <span>Resumo</span>
+              <select id="filtro-resumo">
+                <option value="">Todos</option>
+                <option value="com">Com resumo</option>
+                <option value="sem">Sem resumo</option>
+              </select>
             </label>
-            <button id="limpar-filtros" type="button" class="botao-secundario">Limpar filtros</button>
           </div>
 
           <!-- Barra de ferramentas: seleção, colunas, modo -->
@@ -297,25 +307,29 @@
                     />
                   </th>
                   <th scope="col" data-ordenacao="titulo" data-coluna="titulo">
-                    <button type="button">Vídeo <span class="seta-ordenacao"></span></button>
+                    <button type="button">Vídeo <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <th scope="col" data-ordenacao="canal" data-coluna="canal">
-                    <button type="button">Canal <span class="seta-ordenacao"></span></button>
+                    <button type="button">Canal <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <th scope="col" data-ordenacao="duracao" data-coluna="duracao">
-                    <button type="button">Duração <span class="seta-ordenacao"></span></button>
+                    <button type="button">Duração <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <th scope="col" data-ordenacao="criado_em" data-coluna="adicionado">
-                    <button type="button">Adicionado <span class="seta-ordenacao"></span></button>
+                    <button type="button">Adicionado <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <th scope="col" data-ordenacao="estado" data-coluna="estado">
-                    <button type="button">Estado <span class="seta-ordenacao"></span></button>
+                    <button type="button">Estado <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
-                  <th scope="col" data-coluna="resumo">Conteúdo do resumo</th>
+                  <th scope="col" data-ordenacao="resumo" data-coluna="resumo">
+                    <button type="button">Conteúdo do resumo <span class="seta-ordenacao" aria-hidden="true"></span></button>
+                  </th>
                   <!-- A célula mostra o ESTADO do resumo (Pronto / Gerando /
                        Sem resumo / Falhou). O cabeçalho dizia só "Resumo", o
                        que fazia a coluna parecer repetir a anterior. -->
-                  <th scope="col" data-coluna="resumo-estado">Situação do resumo</th>
+                  <th scope="col" data-ordenacao="resumo_estado" data-coluna="resumo-estado">
+                    <button type="button">Situação do resumo <span class="seta-ordenacao" aria-hidden="true"></span></button>
+                  </th>
                 </tr>
               </thead>
               <tbody id="corpo-biblioteca"></tbody>
