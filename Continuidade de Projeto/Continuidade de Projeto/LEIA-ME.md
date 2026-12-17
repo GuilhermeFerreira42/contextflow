@@ -1,11 +1,11 @@
 # Retomada vigente — revisão da Biblioteca e de Importações — 17/12/2026
 
 Base `contextflow_node` em `a49a506` (contém `e4dd546`), branch
-`arena/db2acea9-contextflow`, ainda não enviada ao GitHub. A
+`arena/db2acea9-contextflow`, integrada em `contextflow_node` pelo PR #3. A
 [SPEC da revisão](../../docs/specs/f6-revisao-biblioteca-importacoes.md) foi
 implementada em quatro fatias de código: motor (`6c99999`), proteção do estilo
 padrão (`a516f77`), interface (`1d285f3`) e testes (`81447a9`); a SPEC está em
-`1e6bd10` e a documentação no commit que contém esta nota.
+`1e6bd10` e a documentação em `3468453`.
 
 O que mudou: seletor de resumo (Todos, Com resumo, Sem resumo) que vale para o
 conjunto inteiro; "Limpar filtros" ao lado de "Filtros", visível com qualquer

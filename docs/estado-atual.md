@@ -10,9 +10,9 @@ Em 17/12/2026, o proprietário pediu cinco correções pontuais sobre a entrega 
 16/12/2026 (base `e4dd546`, já integrada em `contextflow_node` pelo PR #2). A
 [SPEC](specs/f6-revisao-biblioteca-importacoes.md) foi implementada na branch
 `arena/db2acea9-contextflow`: `1e6bd10` (SPEC), `6c99999` (motor), `a516f77`
-(proteção do estilo padrão), `1d285f3` (interface) e `81447a9` (testes); a
-documentação foi atualizada no commit que contém esta seção. Nada foi enviado ao
-GitHub. F7, F8 e sincronização continuam fora do escopo.
+(proteção do estilo padrão), `1d285f3` (interface), `81447a9` (testes) e
+`3468453` (documentação). A branch foi enviada ao GitHub e integrada em
+`contextflow_node` pelo PR #3. F7, F8 e sincronização continuam fora do escopo.
 
 **Item 1 — estilo padrão não era salvo na prévia ao vivo.** Com processo limpo
 sobre `e4dd546`, salvar Tópicos, recarregar e clicar em **Gerar resumo** usa

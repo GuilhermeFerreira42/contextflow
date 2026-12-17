@@ -1,7 +1,7 @@
 # Revisão da Biblioteca e de Importações — registro da rodada
 
-**Data:** 17/12/2026 · **Branch:** `arena/db2acea9-contextflow` (não enviada ao
-GitHub) · **Base:** `e4dd546` (entrega de 16/12/2026, integrada em
+**Data:** 17/12/2026 · **Branch:** `arena/db2acea9-contextflow` (integrada em
+`contextflow_node` pelo PR #3) · **Base:** `e4dd546` (entrega de 16/12/2026, integrada em
 `contextflow_node` pelo PR #2, `a49a506`) · **SPEC:**
 `docs/specs/f6-revisao-biblioteca-importacoes.md` (`1e6bd10`).
 **F7 e F8:** não iniciadas.

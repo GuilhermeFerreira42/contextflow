@@ -1,6 +1,6 @@
 # SPEC — Revisão da Biblioteca e de Importações
 
-**Status** — autorizada pelo proprietário em 17/12/2026, por pedido direto. Base: branch `arena/db2acea9-contextflow` em `e4dd546` (entrega de estilo padrão e escolha de resumo), já integrada em `contextflow_node` pelo PR #2. A implementação acontece na própria branch de revisão. F7, F8 e sincronização continuam fora do escopo. Implementada em 17/12/2026 (`1e6bd10`, `6c99999`, `a516f77`, `1d285f3`, `81447a9`); aceite humano pendente.
+**Status** — autorizada pelo proprietário em 17/12/2026, por pedido direto. Base: branch `arena/db2acea9-contextflow` em `e4dd546` (entrega de estilo padrão e escolha de resumo), já integrada em `contextflow_node` pelo PR #2. A implementação acontece na própria branch de revisão. F7, F8 e sincronização continuam fora do escopo. Implementada em 17/12/2026 (`1e6bd10`, `6c99999`, `a516f77`, `1d285f3`, `81447a9`, `3468453`) e integrada em `contextflow_node` pelo PR #3; aceite humano pendente.
 
 ## 0. Estilo padrão de resumo
 
