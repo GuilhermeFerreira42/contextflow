@@ -8,15 +8,116 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   let contexto = { estilo: undefined, novaVersao: false };
   let configurada = false, timerPrompt, revisao = 0, outrosAlterados = false;
   let gravacaoPrompt = Promise.resolve();
+  let gravacaoEstilo = Promise.resolve();
+
+  /*
+   * Catálogo e preferência de estilo padrão: UMA leitura, compartilhada por
+   * Configurações, Adicionar link, Biblioteca e painel (SPEC
+   * f6-estilo-padrao-e-selecao-resumos). Sucesso fica em cache; falha não:
+   * quem depende dela mostra erro recuperável e só age depois de nova leitura.
+   */
+  let catalogo = null, estiloPadrao = null, leituraEstilos = null;
+  const estiloPadraoEfetivo = () => (catalogo?.some(e => e.id === estiloPadrao) ? estiloPadrao : 'custom');
+  const rotuloEstilo = id => catalogo?.find(e => e.id === id)?.rotulo ?? id;
+
+  async function garantirEstilos(opcoes = {}) {
+    if (catalogo && estiloPadrao && !opcoes.forcar) return { estilos: catalogo, padrao: estiloPadrao };
+    if (!leituraEstilos || opcoes.forcar) {
+      const leitura = (async () => {
+        const [lista, atual] = await Promise.all([api('/api/resumos/estilos'), api('/api/resumos/configuracao')]);
+        const estilos = lista?.estilos;
+        if (!Array.isArray(estilos) || !estilos.length) throw new Error('O motor não devolveu o catálogo de estilos.');
+        const padrao = estilos.some(e => e.id === atual?.estiloPadrao) ? atual.estiloPadrao : 'custom';
+        catalogo = estilos; estiloPadrao = padrao;
+        return { estilos, padrao };
+      })();
+      leituraEstilos = leitura;
+      leitura.catch(() => {
+        // Só a leitura mais recente decide: uma leitura antiga que falhou não
+        // invalida o que uma nova já respondeu.
+        if (leituraEstilos !== leitura) return;
+        catalogo = null; estiloPadrao = null; leituraEstilos = null;
+      });
+    }
+    return leituraEstilos;
+  }
+
   const normalizarPrompt = texto => texto.trim() && !texto.includes('{transcricao}')
     ? texto.trim() + '\n\nTranscrição:\n{transcricao}' : texto.trim();
   const campos = { provedor: 'ia-provedor', modelo: 'ia-modelo', baseUrl: 'ia-endpoint', prompt: 'ia-prompt',
     versaoPrompt: 'ia-versao', contexto: 'ia-contexto', maxSaida: 'ia-saida', concorrencia: 'ia-concorrencia',
     timeoutSegundos: 'ia-timeout', precoEntrada: 'ia-preco-entrada', precoSaida: 'ia-preco-saida' };
   const avisoConfig = texto => { $('#ia-resultado').textContent = texto; };
+
+  /* ------------------------------------------- estilo padrão (Configurações) */
+
+  function aplicarEstadoEstilos() {
+    const seletor = $('#ia-estilo-padrao');
+    if (!seletor) return;
+    seletor.disabled = !configurada || !catalogo;
+    $('#ia-estilo-nota').textContent = !catalogo ? 'Catálogo indisponível. Tente de novo para escolher o estilo padrão.'
+      : !configurada ? 'Salve o provedor e o modelo para escolher o estilo padrão.'
+        : 'Usado quando nenhuma escolha pontual é feita. O comando abaixo só se aplica ao estilo Personalizado.';
+  }
+
+  function preencherEstilos() {
+    const seletor = $('#ia-estilo-padrao');
+    seletor.replaceChildren(...catalogo.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; }));
+    seletor.value = estiloPadraoEfetivo();
+    $('#ia-estilo-erro').hidden = true; $('#ia-estilo-tentar').hidden = true;
+    aplicarEstadoEstilos();
+  }
+
+  function mostrarErroEstilos(texto) {
+    const erro = $('#ia-estilo-erro');
+    erro.textContent = texto; erro.dataset.tipo = 'erro'; erro.hidden = false;
+    $('#ia-estilo-tentar').hidden = false;
+    const seletor = $('#ia-estilo-padrao');
+    seletor.replaceChildren(new Option('Estilos indisponíveis', ''));
+    aplicarEstadoEstilos();
+  }
+
+  async function carregarEstilos() {
+    try { await garantirEstilos({ forcar: true }); preencherEstilos(); }
+    catch (erro) { mostrarErroEstilos(`Não foi possível carregar os estilos de resumo: ${erro.message}`); }
+    // A lista de preferências mostra o rótulo do padrão: atualiza com o catálogo.
+    aoSalvar?.();
+  }
+
+  /**
+   * Só Configurações altera o padrão global. A troca é salva na hora; o valor
+   * escolhido já vale para o formulário inteiro, para que um "Salvar
+   * configuração de IA" em seguida não devolva a preferência anterior.
+   */
+  function salvarEstiloPadrao() {
+    const seletor = $('#ia-estilo-padrao');
+    const escolhido = seletor.value;
+    if (!catalogo?.some(e => e.id === escolhido)) return;
+    const anterior = estiloPadrao;
+    estiloPadrao = escolhido;
+    seletor.disabled = true;
+    avisoConfig('Salvando estilo padrão…');
+    gravacaoEstilo = api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify({ somenteEstilo: true, estiloPadrao: escolhido }) })
+      .then(salva => {
+        estiloPadrao = salva.estiloPadrao ?? escolhido;
+        $('#ia-estilo-erro').hidden = true; $('#ia-estilo-tentar').hidden = true;
+        avisoConfig(`Estilo padrão salvo: ${rotuloEstilo(estiloPadrao)}.`);
+        aoSalvar?.();
+      })
+      .catch(erro => {
+        // Recusado ou sem resposta: a preferência não é conhecida, o seletor
+        // volta ao estado bloqueado e só uma nova leitura libera a escolha.
+        estiloPadrao = anterior; catalogo = null; estiloPadrao = null; leituraEstilos = null;
+        mostrarErroEstilos(`Não foi possível salvar o estilo padrão: ${erro.message}`);
+        avisoConfig('Estilo padrão não salvo.');
+      })
+      .finally(() => aplicarEstadoEstilos());
+  }
+
   const bloquearFormulario = bloqueado => {
     $('#formulario-ia').setAttribute('aria-busy', String(bloqueado));
     $('#formulario-ia').querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = bloqueado; });
+    if (!bloqueado) aplicarEstadoEstilos();
   };
   function preencherConfiguracao(atual) {
     configurada = Boolean(atual.configuracao);
@@ -39,12 +140,13 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       preencherConfiguracao(atual); avisoConfig('Configuração carregada.');
     } catch (erro) { avisoConfig(erro.message); }
     finally { bloquearFormulario(false); }
+    await carregarEstilos();
   }
 
   /**
-   * Abre a estimativa. `opcoes.estilo` é a aba escolhida no painel (ausente =
-   * Personalizado, como no lote manual e no cliente antigo); `novaVersao` é a
-   * ação explícita de gerar outra versão do mesmo estilo.
+   * Abre a estimativa. `opcoes.estilo` é a escolha explícita de quem pediu
+   * (ausente = Personalizado, como no cliente antigo); `novaVersao` é a ação
+   * explícita de gerar outra versão do mesmo estilo.
    */
   async function abrir(videoIds, opcoes = {}) {
     ids = [...videoIds]; estimativa = null;
@@ -52,7 +154,8 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     const atual = ++pedido;
     const entrada = { videoIds: ids, ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}) };
     $('#resumos-custo').textContent = 'Calculando estimativa…';
-    $('#resumos-estilo').textContent = contexto.estilo ? `Estilo: ${contexto.estilo}${contexto.novaVersao ? ' · outra versão' : ''}` : '';
+    $('#resumos-estilo').textContent = '';
+    $('#resumos-resumo').textContent = '';
     $('#resumos-itens').replaceChildren(); $('#resumos-aviso').textContent = ''; $('#resumos-erro').textContent = '';
     $('#resumos-confirmar').disabled = true;
     if (!dialogo.open) dialogo.showModal();
@@ -63,6 +166,15 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       // Estilo e vídeo explícitos na confirmação: o que foi estimado é o que será gerado.
       $('#resumos-estilo').textContent = `Estilo: ${resposta.rotuloEstilo ?? resposta.estilo ?? 'Personalizado'}${resposta.novaVersao ? ' · outra versão' : ''}`
         + (ids.length === 1 ? ' · 1 vídeo' : ` · ${ids.length} vídeos`);
+      // Contagem conferível: selecionados, elegíveis, reaproveitados e inelegíveis.
+      const elegiveis = resposta.itens.filter(i => i.elegivel).length;
+      const prontos = resposta.itens.filter(i => i.elegivel && i.existente).length;
+      const inelegiveis = resposta.itens.length - elegiveis;
+      const plural = (n, um, muitos) => (n === 1 ? um : muitos);
+      $('#resumos-resumo').textContent = `${resposta.itens.length} ${plural(resposta.itens.length, 'vídeo selecionado', 'vídeos selecionados')} · `
+        + `${elegiveis} ${plural(elegiveis, 'elegível', 'elegíveis')} · `
+        + `${prontos} ${plural(prontos, 'resumo já pronto reaproveitado', 'resumos já prontos reaproveitados')} · `
+        + `${inelegiveis} ${plural(inelegiveis, 'inelegível', 'inelegíveis')}`;
       $('#resumos-custo').textContent = resposta.totalCusto === null
         ? 'Custo não calculado: os preços do modelo não foram informados.'
         : `Custo estimado conservador: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 6 }).format(resposta.totalCusto)}.`;
@@ -147,12 +259,18 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       bloquearFormulario(true); avisoConfig('Salvando…');
       const dados = Object.fromEntries(Object.entries(campos).map(([nome, id]) => [nome, $('#' + id).value]));
       dados.apiKey = $('#ia-chave').value; dados.removerChave = $('#ia-remover-chave').checked;
+      // Preferência efetiva EXPLÍCITA quando conhecida. Sem leitura do
+      // catálogo, o campo é omitido: o motor mantém o que está salvo.
+      if (catalogo && estiloPadrao) dados.estiloPadrao = estiloPadraoEfetivo();
       // Compatível também com motores anteriores, que exigem o marcador.
       if (dados.prompt.trim() && !dados.prompt.includes('{transcricao}')) dados.prompt = dados.prompt.trim() + '\n\nTranscrição:\n{transcricao}';
       try {
         await gravacaoPrompt;
+        await gravacaoEstilo;
         const salva = await api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify(dados) });
-        preencherConfiguracao(salva); avisoConfig('Configuração de IA salva.'); aoSalvar?.(); return true;
+        preencherConfiguracao(salva);
+        if (catalogo && salva.estiloPadrao) estiloPadrao = salva.estiloPadrao;
+        avisoConfig('Configuração de IA salva.'); aoSalvar?.(); return true;
       } catch (erro) { avisoConfig(erro.message); return false; }
       finally { $('#ia-chave').value = ''; bloquearFormulario(false); }
   }
@@ -160,6 +278,8 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   function ligar() {
     bloquearFormulario(true);
     $('#formulario-ia').addEventListener('input', e => {
+      // O seletor de estilo é salvo na hora, no próprio `change`.
+      if (e.target.id === 'ia-estilo-padrao') return;
       if (e.target.id === 'ia-prompt' && configurada) {
         revisao++; clearTimeout(timerPrompt);
         avisoConfig('Comando alterado. Salvamento automático em andamento…');
@@ -170,6 +290,8 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       }
     });
     $('#ia-prompt').addEventListener('blur', () => { if (timerPrompt) salvarPrompt(); });
+    $('#ia-estilo-padrao').addEventListener('change', salvarEstiloPadrao);
+    $('#ia-estilo-tentar').addEventListener('click', () => void carregarEstilos());
     $('#formulario-ia').addEventListener('submit', async e => {
       e.preventDefault(); await salvarConfiguracao();
     });
@@ -215,5 +337,9 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     });
     $('#historico-resumos-fechar').addEventListener('click', () => historico.close());
   }
-  return { ligar, abrir, abrirHistorico, carregarConfiguracao };
+  return {
+    ligar, abrir, abrirHistorico, carregarConfiguracao, garantirEstilos, rotuloEstilo,
+    get catalogo() { return catalogo; },
+    get estiloPadrao() { return estiloPadraoEfetivo(); },
+  };
 }

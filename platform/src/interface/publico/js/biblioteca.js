@@ -13,9 +13,12 @@ import {
   FONTE_RESUMO, lerFonteResumo, mesclarVisual, salvarFonteResumo,
 } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
+import { criarMenuEstilo } from './menu-estilo.js';
 
-export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir }) {
+export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos }) {
   const $ = seletor => document.querySelector(seletor);
+  // Menu da seta do botão dividido; criado em `ligar`.
+  let menuEstilos = null;
 
   const viewport = $('#biblioteca-viewport');
   const corpo = $('#corpo-biblioteca');
@@ -332,11 +335,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
     // era metade da poluição da barra.
     const grupoLote = $('#grupo-lote');
     if (grupoLote) grupoLote.hidden = n === 0;
+    // Sem seleção a seta some junto com o grupo: um menu aberto não pode
+    // ficar órfão apontando para um controle invisível.
+    if (n === 0) menuEstilos?.fechar();
     for (const id of ['limpar-selecao', 'reimportar-selecao', 'remover-selecao']) $('#' + id).disabled = !n || ocupado;
     $('#adicionar-colecao').disabled = !n || ocupado || !$('#colecao-destino').value;
     $('#desvincular-colecao').disabled = !n || ocupado || !$('#filtro-colecao').value;
     $('#selecionar-visiveis').disabled = ocupado || !itens.length;
     $('#gerar-resumos-selecao').disabled = !n || ocupado;
+    $('#gerar-resumos-estilo').disabled = !n || ocupado;
     const visiveis = visiveisCalculados ?? linhasVisiveis();
     const marcados = visiveis.filter(l => selecionados.has(l.dataset.id)).length;
     $('#selecao-visivel').checked = !!visiveis.length && marcados === visiveis.length;
@@ -1630,8 +1637,33 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir })
 
   // ------------------------------------------------------------- eventos
 
+  /*
+   * Botão dividido "Gerar resumos" (SPEC f6-estilo-padrao-e-selecao-resumos).
+   * A ação principal confirma com o estilo padrão; a seta abre o catálogo e
+   * devolve a escolha pontual. As duas passam por `estilos.garantir()`: sem
+   * catálogo e preferência legidos, nada é confirmado — o menu mostra o erro
+   * e "Tentar de novo". Aplica a toda a seleção, inclusive itens fora do
+   * filtro, como já faz a grade.
+   */
+  async function resumirComPadrao() {
+    try {
+      const { padrao } = await estilos.garantir();
+      aoResumir?.([...selecionados], { estilo: padrao });
+    } catch {
+      // Erro recuperável: o menu reabre, mostra o motivo e oferece nova leitura.
+      menuEstilos.abrir();
+    }
+  }
+
   function ligar() {
-    $('#gerar-resumos-selecao').addEventListener('click', () => aoResumir?.([...selecionados]));
+    menuEstilos = criarMenuEstilo({
+      gatilho: $('#gerar-resumos-estilo'),
+      garantirEstilos: () => estilos.garantir(),
+      aoEscolher: id => aoResumir?.([...selecionados], { estilo: id }),
+      id: 'menu-estilo-biblioteca',
+      rotulo: 'Estilos de resumo para a seleção',
+    });
+    $('#gerar-resumos-selecao').addEventListener('click', () => { void resumirComPadrao(); });
     lerPreferencias();
     montarColunas();
     montarAltura();

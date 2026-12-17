@@ -154,6 +154,11 @@ export interface TrabalhoDetalhado extends Trabalho {
   iniciadoEm: string | null;
   finalizadoEm: string | null;
   contadores: { total: number; concluidos: number; falhos: number; cancelados: number; semLegenda: number };
+  /**
+   * IDs dos trabalhos de resumo criados pela importação deste trabalho e dos
+   * seus itens. Leitura: acompanhar essas gerações não gera nem repete nada.
+   */
+  resumosAutomaticos?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -166,6 +171,8 @@ export interface Preferencias {
   provedorResumo: string | null;
   modeloResumo: string | null;
   promptResumo: string | null;
+  /** ID estável do estilo padrão de resumo; Personalizado quando não há preferência. */
+  estiloPadraoResumo?: string | null;
 }
 
 // ---------------------------------------------------------------------------

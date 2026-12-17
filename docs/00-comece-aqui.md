@@ -5,6 +5,9 @@ com YouTube real** (19/11/2026; aceite humano e ressalvas no estado atual).
 **F4 e F5 implementadas e testadas**; **F5-UI (reformulação da interface)
 implementada e testada, homologação humana pendente**; **F6 implementada e testada
 com provedores HTTP controlados no Windows**; homologação com provedor real pendente.
+**Em 16/12/2026:** estilos de resumo e leitura integral na Biblioteca, e estilo
+padrão com escolha na geração, implementados e testados em Linux com provedor HTTP
+controlado e ingestão simulada; aceite humano pendente.
 Base documental: pacote `ContextFlow_Pacote_Execucao_V1` (2026-11-18). Estado vivo em
 `docs/estado-atual.md`.
 
@@ -88,6 +91,8 @@ Continuidade de Projeto/  → materiais operacionais FORA do Git
 
 As SPECs de cada fatia estão em `docs/specs/` (`f1-esqueleto.md`,
 `f2-persistencia.md`, `f3-ingestao.md`, `f4-trabalhos.md`). Leia só a que interessa à sua fatia.
+As SPECs de F6 estão em `docs/specs/f6-*.md`; a mais recente é
+`f6-estilo-padrao-e-selecao-resumos.md`, implementada em 16/12/2026.
 
 ## Regra de execução
 

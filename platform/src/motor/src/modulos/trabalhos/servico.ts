@@ -11,6 +11,7 @@ import { ErroDominio, ErroValidacao } from '../../nucleo/erros.ts';
 import { normalizarUrlVideo, type ResultadoIngestao } from '../ingestao/servico.ts';
 import type { ExecutorYtdlp } from '../../integracoes/ytdlp.ts';
 import type { ConfigResumo } from '../resumos/configuracao.ts';
+import type { PedidoResumoImportacao } from '../resumos/servico.ts';
 import { RepositorioTrabalhos, type RegistroTrabalho } from '../../persistencia/repositorio-trabalhos.ts';
 export interface ServicoTrabalhos {
     criar(tipo: TipoTrabalho, escopo: Record<string, unknown>): Promise<Trabalho>;
@@ -20,7 +21,11 @@ export interface ServicoTrabalhos {
     repetir(id: string, chaveRequisicao: string): Promise<Trabalho>;
 }
 export interface EscopoImportacao {
-    resumoAutomatico?: ConfigResumo;
+    /**
+     * Pedido de resumo automático congelado no aceite. Trabalho antigo guarda
+     * aqui a própria configuração (Personalizado); a leitura aceita os dois.
+     */
+    resumoAutomatico?: PedidoResumoImportacao | ConfigResumo;
     url?: string;
     urls?: string[];
     idiomas?: string[];
@@ -59,7 +64,8 @@ export class FilaTrabalhos implements ServicoTrabalhos {
     readonly #criarResumo?: (entrada: Record<string, unknown>) => Promise<Trabalho>;
     readonly #processarResumo?: (r: RegistroTrabalho, sinal: AbortSignal) => Promise<void>;
     readonly #falharResumo?: (r: RegistroTrabalho, erro: unknown) => void;
-    readonly #configurarResumoAoImportar?: () => Promise<ConfigResumo>;
+    readonly #configurarResumoAoImportar?: (estilo: unknown) => Promise<PedidoResumoImportacao>;
+    readonly #validarEstilo?: (id: unknown) => string;
     readonly #dono = randomUUID();
     readonly #ativos = new Map<string, {
         controle: AbortController;
@@ -76,7 +82,9 @@ export class FilaTrabalhos implements ServicoTrabalhos {
         criarResumo?: (entrada: Record<string, unknown>) => Promise<Trabalho>;
         processarResumo?: (r: RegistroTrabalho, sinal: AbortSignal) => Promise<void>;
         falharResumo?: (r: RegistroTrabalho, erro: unknown) => void;
-        configurarResumoAoImportar?: () => Promise<ConfigResumo>;
+        configurarResumoAoImportar?: (estilo: unknown) => Promise<PedidoResumoImportacao>;
+        /** Validador injetado do catálogo: ID explícito inválido é recusado antes de enfileirar. */
+        validarEstilo?: (id: unknown) => string;
         registrarErro?: (erro: unknown) => void;
     }) {
         this.repositorio = op.repositorio;
@@ -88,6 +96,7 @@ export class FilaTrabalhos implements ServicoTrabalhos {
         this.#processarResumo = op.processarResumo;
         this.#falharResumo = op.falharResumo;
         this.#configurarResumoAoImportar = op.configurarResumoAoImportar;
+        this.#validarEstilo = op.validarEstilo;
         if (!Number.isInteger(this.#concorrencia) || this.#concorrencia < 1)
             throw new ErroValidacao('Concorrência deve ser um inteiro positivo.');
     }
@@ -127,15 +136,28 @@ export class FilaTrabalhos implements ServicoTrabalhos {
         if (entrada.resumirAoImportar !== undefined && typeof entrada.resumirAoImportar !== 'boolean')
             throw new ErroValidacao('Informe se deseja gerar resumo ao importar.');
         const resumir = entrada.resumirAoImportar === true;
-        if (resumir && (tipo !== 'importar-video' || !this.#configurarResumoAoImportar))
-            throw new ErroValidacao('O resumo automático está disponível para um vídeo por importação.');
-        const configResumo = resumir ? await this.#configurarResumoAoImportar!() : undefined;
-        const identidade = resumir ? { tipo, escopo, resumirAoImportar: true } : { tipo, escopo };
+        // Estilo ausente = Personalizado (cliente antigo). Quando vem, é
+        // validado contra o catálogo ANTES de criar qualquer trabalho, mesmo
+        // que a importação vá seguir apenas com ingestão.
+        const estiloPedido = entrada.estilo === undefined || entrada.estilo === null
+            ? undefined
+            : this.#validarEstilo?.(entrada.estilo) ?? entrada.estilo;
+        if (resumir && !this.#configurarResumoAoImportar)
+            throw new ErroValidacao('A geração de resumo ao importar não está disponível neste aplicativo.');
+        // Configuração e estilo são congelados no aceite: valem para os itens
+        // descobertos depois e não mudam se a preferência ou o comando mudarem
+        // enquanto o pai espera. A chave de requisição continua decidindo a
+        // deduplicação: mesmo conteúdo devolve o mesmo trabalho; conteúdo
+        // diferente com a mesma chave é conflito.
+        const pedidoResumo = resumir ? await this.#configurarResumoAoImportar!(estiloPedido) : undefined;
+        const identidade = resumir
+            ? { tipo, escopo, resumirAoImportar: true, ...(estiloPedido === undefined ? {} : { estilo: estiloPedido }) }
+            : { tipo, escopo };
         const id = this.repositorio.requisicao(String(entrada.chaveRequisicao ?? ''), 'criar', identidade, () => {
-            const pai = this.repositorio.inserir(tipo, { ...escopo, resumoAutomatico: configResumo }, youtubeId);
+            const pai = this.repositorio.inserir(tipo, { ...escopo, resumoAutomatico: pedidoResumo }, youtubeId);
             if (tipo === 'importar-lote')
                 for (const [posicao, url] of escopo.urls!.entries())
-                    this.repositorio.inserir('importar-video', { url, idiomas, posicao }, normalizarUrlVideo(url).youtubeId, pai);
+                    this.repositorio.inserir('importar-video', { url, idiomas, posicao, resumoAutomatico: pedidoResumo }, normalizarUrlVideo(url).youtubeId, pai);
             return pai;
         });
         return this.repositorio.detalhe(id);
@@ -257,6 +279,8 @@ export class FilaTrabalhos implements ServicoTrabalhos {
                         return this.repositorio.inserir('importar-video', {
                         ...(item.youtubeId ? { url: `https://www.youtube.com/watch?v=${item.youtubeId}` } : { indisponivel: true }),
                         idiomas: escopo.idiomas, posicao: item.posicao, titulo: item.titulo,
+                        // O aceite do pai cobre os itens descobertos agora.
+                        resumoAutomatico: escopo.resumoAutomatico,
                     }, item.youtubeId, r.id);
                     });
                 }, sinal);

@@ -9,8 +9,15 @@
  */
 import { lerLeitura, salvarLeitura } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
+import { criarMenuEstilo } from './menu-estilo.js';
 
-export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
+/**
+ * `estilos` é a leitura única de catálogo + preferência (SPEC
+ * f6-estilo-padrao-e-selecao-resumos): `estilos.garantir()` devolve
+ * `{ estilos, padrao }` ou falha. Sem ela, as ações que dependem de estilo
+ * ficam bloqueadas até uma nova leitura.
+ */
+export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: estilosUI }) {
   const $ = seletor => document.querySelector(seletor);
   const painel = $('#painel-leitura');
 
@@ -22,8 +29,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
   let segmentosAtuais = [];
 
   // Resumo por estilo (SPEC f6-presets-e-rolagem-resumos).
-  let estilos = null;          // catálogo em uso
-  let catalogoConfirmado = false; // veio do motor (uma falha transitória não fica em cache)
+  let estilos = null;          // catálogo em uso; `null` quando a leitura falhou
+  let menuEstilos = null;      // menu da seta do botão dividido; criado em `ligar`
   let revisaoVersoes = 0;     // sobe a cada fixação/desafixação feita aqui
   let versoes = [];            // versões do vídeo aberto, mais recente primeiro
   let aba = 'custom';          // estilo aberto
@@ -176,14 +183,27 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     }));
   }
 
-  async function carregarEstilos() {
-    if (catalogoConfirmado) return estilos;
-    try { estilos = (await api('/api/resumos/estilos')).estilos; catalogoConfirmado = true; }
-    catch {
-      // Motor sem a rota (anterior à migração 7): só Personalizado, como antes.
-      estilos = [{ id: 'custom', rotulo: 'Personalizado', descricao: 'Usa o comando salvo em Configurações.', revisao: '1', instrucoes: null, padrao: true }];
-    }
-    return estilos;
+  /**
+   * Catálogo ou preferência indisponíveis: erro recuperável no lugar das abas.
+   * As ações por estilo ficam bloqueadas; "Tentar de novo" refaz a leitura.
+   * O histórico geral e a transcrição seguem disponíveis.
+   */
+  function mostrarErroCatalogo(erro, video, geracao) {
+    const caixa = document.createElement('div');
+    caixa.className = 'painel-catalogo-erro';
+    const texto = document.createElement('p');
+    texto.className = 'aviso';
+    texto.textContent = `Não foi possível carregar os estilos de resumo: ${erro.message}`;
+    const tentar = document.createElement('button');
+    tentar.type = 'button';
+    tentar.className = 'botao-secundario';
+    tentar.textContent = 'Tentar de novo';
+    tentar.addEventListener('click', () => { void renderizarResumo(video, geracao); });
+    caixa.append(texto, tentar);
+    $('#painel-resumo').replaceChildren(caixa);
+    mostrarSelo('painel-resumo-estado', 'erro', 'Falha');
+    for (const id of ['painel-gerar-estilo', 'painel-historico-estilo', 'painel-exibir-biblioteca']) $('#' + id).disabled = true;
+    $('#painel-desafixar').hidden = true;
   }
 
   function dataHora(iso) {
@@ -298,7 +318,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     } else if (!recente || recente.estado === 'pronto') {
       const texto = document.createElement('span');
       texto.className = 'aviso';
-      texto.textContent = `Nenhum resumo no estilo ${estilo?.rotulo ?? aba}. Use "Gerar neste estilo" para conferir a estimativa.`;
+      const rotulo = estilo?.rotulo ?? aba;
+      texto.textContent = `Nenhum resumo no estilo ${rotulo}. Use "Gerar resumo em ${rotulo}" para conferir a estimativa.`;
       alvo.append(texto);
       mostrarSelo('painel-resumo-estado', 'sem', 'Sem resumo');
     }
@@ -306,7 +327,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     const gerar = $('#painel-gerar-estilo');
     gerar.disabled = Boolean(emAndamento);
     gerar.textContent = emAndamento ? 'Geração em andamento…'
-      : !pronta ? 'Gerar neste estilo'
+      : !pronta ? `Gerar resumo em ${estilo?.rotulo ?? aba}`
         : pronta.desatualizado ? 'Gerar para a transcrição atual' : 'Gerar outra versão';
     const exibir = $('#painel-exibir-biblioteca');
     const fixada = Boolean(exibida?.selecionada);
@@ -326,13 +347,21 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     $('#painel-copia-status').textContent = '';
     try {
       const [catalogo, grade, hist] = await Promise.all([
-        carregarEstilos(),
+        estilosUI.garantir().then(lido => ({ estilos: lido.estilos }), erro => ({ erro })),
         api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`),
         api(`/api/resumos/${encodeURIComponent(video.id)}`),
       ]);
       if (geracao !== pedido) return;
-      estilos = catalogo;
       versoes = normalizarVersoes(hist);
+      if (catalogo.erro) {
+        estilos = null;
+        aba = 'custom';
+        versaoEscolhida = null;
+        mostrarErroCatalogo(catalogo.erro, video, geracao);
+        agendarVersoes(geracao);
+        return;
+      }
+      estilos = catalogo.estilos;
       // Abre na aba do resumo mostrado na grade; sem resumo, em Personalizado.
       const estiloGrade = grade?.estilo ?? 'custom';
       aba = estilos.some(e => e.id === estiloGrade) ? estiloGrade : 'custom';
@@ -378,8 +407,11 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
       const novas = normalizarVersoes(hist);
       if (assinatura(novas) !== assinatura(versoes)) {
         versoes = novas;
-        desenharAbas();
-        desenharResumo();
+        // Sem catálogo em uso (leitura que falhou), não há abas para desenhar.
+        if (estilos) {
+          desenharAbas();
+          desenharResumo();
+        }
       }
     } catch { /* falha de leitura não fecha o painel; a próxima rodada tenta de novo */ }
     agendarVersoes(geracao);
@@ -505,6 +537,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     if (!videoId) return;
     const geracao = ++pedido;
     focoAnterior = document.activeElement;
+    menuEstilos?.fechar();
     clearTimeout(timerVersoes);
     timerVersoes = null;
     versoes = [];
@@ -539,6 +572,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
 
   function fechar() {
     pedido++;
+    menuEstilos?.fechar();
     clearTimeout(timerVersoes);
     timerVersoes = null;
     versoes = [];
@@ -565,8 +599,32 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar }) {
     if (corrido) corrido.checked = leitura.textoCorrido;
   }
 
+  /*
+   * Botão dividido "Gerar resumo" (SPEC f6-estilo-padrao-e-selecao-resumos).
+   * A ação principal usa o estilo padrão; a seta abre o catálogo para uma
+   * escolha pontual. "Gerar outra versão" continua sendo só a ação da aba.
+   * Sem catálogo e preferência legidos, nada é confirmado: o menu mostra o
+   * erro e "Tentar de novo".
+   */
+  async function resumirComPadrao() {
+    if (!videoAtual) return;
+    try {
+      const { padrao } = await estilosUI.garantir();
+      aoResumir?.(videoAtual.id, { estilo: padrao });
+    } catch {
+      menuEstilos.abrir();
+    }
+  }
+
   function ligar() {
-    $('#painel-resumir').addEventListener('click', () => { if (videoAtual) aoResumir?.(videoAtual.id); });
+    menuEstilos = criarMenuEstilo({
+      gatilho: $('#painel-resumir-estilo'),
+      garantirEstilos: () => estilosUI.garantir(),
+      aoEscolher: id => { if (videoAtual) aoResumir?.(videoAtual.id, { estilo: id }); },
+      id: 'menu-estilo-painel',
+      rotulo: 'Estilos de resumo para este vídeo',
+    });
+    $('#painel-resumir').addEventListener('click', () => { void resumirComPadrao(); });
     $('#painel-historico').addEventListener('click', () => { if (videoAtual) aoHistorico?.(videoAtual.id); });
     $('#painel-copiar-resumo').addEventListener('click', async () => {
       // Copia o texto completo da versão aberta na aba, em texto puro.

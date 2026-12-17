@@ -26,6 +26,7 @@ import { FilaTrabalhos, validarIdiomas } from './modulos/trabalhos/servico.ts';
 import { RepositorioTrabalhos } from './persistencia/repositorio-trabalhos.ts';
 import { ServicoResumos, revisaoTranscricao } from './modulos/resumos/servico.ts';
 import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.ts';
+import { ESTILO_PADRAO, obterEstilo } from './modulos/resumos/estilos.ts';
 import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
@@ -126,7 +127,10 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     registrarErro: () => registrador.erro('Falha ao processar a fila.'),
     processarResumo: (r, sinal) => resumos.processar(r, sinal),
     falharResumo: (r, erro) => resumos.marcarErro(r, erro),
-    configurarResumoAoImportar: () => resumos.configurarAoImportar(),
+    // O aceite da importação congela configuração e estilo no escopo do pai.
+    // O validador injetado mantém o catálogo dentro do módulo de resumos.
+    configurarResumoAoImportar: estilo => resumos.configurarAoImportar(estilo),
+    validarEstilo: id => obterEstilo(id).id,
     criarResumo: async entrada => {
       const lote = await resumos.gerar({ ...entrada, videoIds: entrada.videoIds ?? [entrada.videoId] });
       if (!lote.trabalhos[0]) throw new ErroDominio('resumo_existente', 'Este resumo já está pronto e foi preservado.', 409);
@@ -285,7 +289,8 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     })
     .obter('/api/configuracoes', async () => {
       const ia = await configuracaoResumos.obter();
-      return { ...preferenciasPadrao(config), provedorResumo: ia?.provedor ?? null, modeloResumo: ia?.modelo ?? null, promptResumo: ia?.prompt ?? null };
+      return { ...preferenciasPadrao(config), provedorResumo: ia?.provedor ?? null, modeloResumo: ia?.modelo ?? null, promptResumo: ia?.prompt ?? null,
+        estiloPadraoResumo: ia?.estiloPadrao ?? ESTILO_PADRAO };
     })
     .obter('/api/configuracoes/youtube', () => configuracaoYoutube.publica())
     .postar('/api/configuracoes/youtube', async ({ requisicao }) => {

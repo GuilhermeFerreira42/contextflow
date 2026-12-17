@@ -7,7 +7,7 @@ import { CLAUSULA_LEGADO_SEM_VERSAO } from '../../persistencia/repositorio-resum
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
 import { ConfiguracaoResumos, type ConfigResumo } from './configuracao.ts';
 import { ClienteProvedor, dividirTexto, tokensConservadores, type UsoIA } from './provedores.ts';
-import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo, type EstiloResumo } from './estilos.ts';
+import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo } from './estilos.ts';
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const revisaoTranscricao = (t: Transcricao) => hash({ idioma: t.idioma, origem: t.origem, segmentos: t.segmentos });
@@ -25,6 +25,18 @@ interface ItemEstimativa {
   videoId: string; titulo: string; elegivel: boolean; motivo: string | null; existente: boolean;
   tokensEntrada: number; tokensSaida: number; partes: number; chamadasMaximas: number; custoEstimado: number | null;
 }
+/**
+ * Estilo aceito: identidade, revisão e instruções. No pedido manual vem do
+ * catálogo; na importação vem do snapshot gravado no aceite — por isso o
+ * serviço não exige que o estilo ainda exista no catálogo para cumpri-lo.
+ */
+export interface EstiloAceito { id: string; revisao: string; instrucoes: string | null }
+/**
+ * Pedido de resumo automático aceito na importação (SPEC
+ * f6-estilo-padrao-e-selecao-resumos). Configuração e estilo ficam congelados
+ * no escopo do trabalho pai e valem para os itens descobertos depois.
+ */
+export interface PedidoResumoImportacao { config: ConfigResumo; estilo: EstiloAceito }
 const fonte = (s: Snapshot) => s.transcricao.segmentos.map(t => `[${(t.inicioMs / 1000).toFixed(1)}s] ${t.texto}`).join('\n');
 const prompt = (s: Snapshot, texto: string) => s.instrucoes.replace(/\{(transcricao|titulo|canal|duracao)\}/g,
   (_, nome: string) => ({ transcricao: texto, titulo: s.video.titulo, canal: s.video.canalNome ?? '', duracao: String(s.video.duracaoSegundos ?? '') })[nome]!);
@@ -59,7 +71,7 @@ export class ServicoResumos {
   #existente(s: Snapshot) {
     return this.#banco.db.prepare(`SELECT 1 FROM resumos WHERE video_id=? AND provedor=? AND modelo=? AND versao_prompt=? AND revisao_transcricao=? AND estado='pronto'`).get(...chaveResumo(s));
   }
-  #snapshotDaFonte(c: ConfigResumo, video: Video, t: Transcricao, estilo: EstiloResumo) {
+  #snapshotDaFonte(c: ConfigResumo, video: Video, t: Transcricao, estilo: EstiloAceito) {
     const revisao = revisaoTranscricao(t);
     const metadados = { id: video.id, titulo: video.titulo, canalNome: video.canalNome, duracaoSegundos: video.duracaoSegundos };
     /*
@@ -67,6 +79,9 @@ export class ServicoResumos {
      * um resumo pronto feito com o mesmo comando continua sendo reutilizado
      * depois da migração. Um preset usa o prefixo `preset:` — o `versaoPrompt`
      * do Personalizado não aceita dois-pontos, então os dois nunca colidem.
+     * A identidade é por vídeo, estilo e fonte: o hash das instruções entra
+     * nela, então um pedido aceito com outro texto não reaproveita o resumo
+     * de um texto diferente.
      */
     const versao = estilo.instrucoes === null
       ? `${c.versaoPrompt}:${hash({ provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, prompt: c.prompt, contexto: c.contexto, maxSaida: c.maxSaida, metadados }).slice(0, 16)}`
@@ -95,19 +110,35 @@ export class ServicoResumos {
       .run(s.versaoId, s.video.id, s.estilo, s.versao, s.revisao, s.config.provedor, s.config.modelo, id, agora, agora);
     return id;
   }
-  async configurarAoImportar(): Promise<ConfigResumo> {
+  /**
+   * Valida as opções de IA exigidas e congela o pedido no aceite da
+   * importação. Estilo ausente = Personalizado (cliente antigo); ID explícito
+   * inválido é recusado aqui, antes de o trabalho ser criado. Provedor sem
+   * configuração ou sem chave também barra o aceite — a interface mostra o
+   * motivo e deixa importar sem resumo.
+   */
+  async configurarAoImportar(estiloPedido?: unknown): Promise<PedidoResumoImportacao> {
+    const estilo = obterEstilo(estiloPedido);
     const c = await this.#config();
     if (['openai', 'anthropic'].includes(c.provedor) && !await this.configuracao.chave(c)) {
       throw new ErroDominio('chave_ausente', 'Configure a chave do provedor ou desmarque a geração ao importar.', 412);
     }
-    return c;
+    return { config: c, estilo: { id: estilo.id, revisao: estilo.revisao, instrucoes: estilo.instrucoes } };
   }
-  /** Chamado dentro da transação que conclui a importação. O lote automático usa Personalizado. */
-  enfileirarAoImportar(c: ConfigResumo, video: Video, t: Transcricao | null): { trabalhoId?: string; mensagem?: string } {
+  /**
+   * Chamado dentro da transação que conclui a importação, com o que foi
+   * aceito — não com a configuração atual. Trabalho persistido antes desta
+   * entrega guardava a própria configuração em `resumoAutomatico`: continua
+   * valendo como Personalizado.
+   */
+  enfileirarAoImportar(pedido: PedidoResumoImportacao | ConfigResumo, video: Video, t: Transcricao | null): { trabalhoId?: string; mensagem?: string } {
     if (!t || t.estado !== 'pronta' || !t.segmentos.length) return { mensagem: 'Resumo não gerado: vídeo sem transcrição disponível.' };
+    const aceito: PedidoResumoImportacao = 'config' in pedido
+      ? pedido
+      : { config: pedido, estilo: { id: ESTILO_PADRAO, revisao: pedido.versaoPrompt, instrucoes: null } };
     let s: Snapshot;
     try {
-      s = this.#snapshotDaFonte(c, video, t, obterEstilo(ESTILO_PADRAO)).snapshot;
+      s = this.#snapshotDaFonte(aceito.config, video, t, aceito.estilo).snapshot;
     } catch (e) {
       if (!(e instanceof ErroDominio)) throw e;
       return { mensagem: e.message };

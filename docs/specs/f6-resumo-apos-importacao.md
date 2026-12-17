@@ -1,5 +1,7 @@
 # F6 — Resumo na importação e acompanhamento após recarga
 
+**Atualização (16/12/2026)** — a base de fila e acompanhamento continua válida. O checkbox e a escolha de estilo valem agora para vídeo, playlist e lista recolhível, conforme [Estilo padrão e escolha de resumo na geração](f6-estilo-padrao-e-selecao-resumos.md).
+
 - O checkbox do modal autoriza uma geração de IA para um vídeo e avisa sobre
   cobrança. Começa desmarcado. Playlists continuam disponíveis para importação.
 - A fila captura a configuração de resumo ao aceitar o pedido, sem guardar

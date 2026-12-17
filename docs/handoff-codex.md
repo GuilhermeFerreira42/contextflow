@@ -2,9 +2,11 @@
 
 > **Retomada vigente:** o texto abaixo é histórico da transferência inicial.
 > F4, F5, F5-UI e F6 já foram implementadas; não repetir a tarefa inicial como se
-> estivessem ausentes. Começar pelo estado vigente de 23/11/2026 em
+> estivessem ausentes. Começar pelo estado vigente de 16/12/2026 em
 > `docs/estado-atual.md`. F5-UI aguarda homologação humana; F6 tem validação
-> controlada, sem geração em provedor real. A pasta operacional é irmã do repositório,
+> controlada, sem geração em provedor real. A SPEC
+> `specs/f6-estilo-padrao-e-selecao-resumos.md` foi implementada e validada
+> tecnicamente em 16/12/2026, com aceite humano pendente. A pasta operacional é irmã do repositório,
 > atualmente em `Desktop/projeto/Continuidade de Projeto`.
 
 > **Atualização de 19/11/2026:** este é o handoff original, já executado nesta

@@ -2,6 +2,8 @@
 
 **Status** — proposta preparada para revisão e implementação pela Arena. Base conferida em `contextflow_node` no commit `de05094`. Referência de produto: HTML do Sumarizador fornecido pelo proprietário e capturas do painel e da Biblioteca. O ContextFlow usa a fila, os provedores e o renderizador de Markdown existentes.
 
+**Atualização (16/12/2026)** — implementada em três fatias na branch `arena/db2acea9-contextflow` (até `4c1d302`). A regra de geração em Personalizado fixo para o lote manual e para a geração automática ao importar foi substituída por [Estilo padrão e escolha de resumo na geração](f6-estilo-padrao-e-selecao-resumos.md), e o rótulo da ação da aba vazia passou a ser "Gerar resumo em [estilo]".
+
 ## 1. Escopo
 
 - Adicionar abas de estilo no topo da área de resumo do painel do vídeo.

@@ -141,9 +141,9 @@ try {
     assert.equal(await trabalhosResumo(), 1);
   });
 
-  await teste('Gerar neste estilo: estimativa com estilo e vídeo explícitos; nada é enfileirado antes da confirmação', async () => {
+  await teste('Gerar resumo em Tópicos: estimativa com estilo e vídeo explícitos; nada é enfileirado antes da confirmação', async () => {
     const chamadas = modo.chamadas, trabalhos = await trabalhosResumo();
-    assert.match(await page.locator('#painel-gerar-estilo').innerText(), /Gerar neste estilo/);
+    assert.match(await page.locator('#painel-gerar-estilo').innerText(), /Gerar resumo em Tópicos/);
     await page.locator('#painel-gerar-estilo').click();
     await page.locator('#dialogo-resumos[open]').waitFor();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);

@@ -4,13 +4,65 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Próxima entrega — estilo padrão e escolha na geração
+## Entrega — estilo padrão e escolha na geração (implementada; aceite humano pendente)
 
-Em 16/12/2026, o proprietário aprovou a preferência global e a escolha pontual de estilo na Biblioteca, no painel do vídeo e em Adicionar link. A integração das três fatias anteriores chegou a `contextflow_node` em `4c1d302`.
+Em 16/12/2026, o proprietário aprovou a preferência global e a escolha pontual de estilo na Biblioteca, no painel do vídeo e em Adicionar link. A [SPEC](specs/f6-estilo-padrao-e-selecao-resumos.md) foi implementada na branch `arena/db2acea9-contextflow`, sobre `contextflow_node` em `eb14dd9` (que contém `4c1d302`). Validação técnica concluída em 16/12/2026; o aceite visual do proprietário é posterior.
 
-A [SPEC para a Arena](specs/f6-estilo-padrao-e-selecao-resumos.md) define o comportamento e os testes Playwright obrigatórios. O trabalho desta sessão é documental. Implementação e testes de navegador pendentes na Arena.
+**Fatia 1 — motor (`dd762c8`).**
 
-## Estado vigente — estilos de resumo e leitura integral na Biblioteca
+- Preferência global `estiloPadrao` nas configurações existentes, validada contra o catálogo; ausência, valor salvo que deixou de existir ou cliente antigo resolve para Personalizado; ID explícito inválido é recusado antes de enfileirar.
+- `GET /api/configuracoes` devolve `estiloPadraoResumo`; salvar a configuração inteira sem o campo mantém o padrão guardado.
+- Importação com resumo aceita `estilo`; configuração e estilo são congelados no aceite e valem para os itens descobertos depois (playlist e lote). O resultado de cada item registra `resumoAutomatico` com o trabalho do resumo ou o motivo (sem transcrição, falha, cancelamento).
+- Reuso por vídeo, estilo e fonte; outra versão é geração distinta; histórico, resultados prontos e versão fixada preservados.
+- 9 testes de integração em `estilo-padrao-importacao.test.ts`.
+
+**Fatia 2 — interface (`5ad6e4f`).**
+
+- Configurações: seletor "Estilo padrão de resumo", salvo no motor na hora; o comando editável continua só no estilo Personalizado.
+- Biblioteca e painel: botão dividido, com nomes acessíveis próprios. A ação principal confirma com o padrão; a seta abre o catálogo com o padrão identificado e a escolha pontual abre a mesma confirmação. Aplica a toda a seleção, inclusive fora do filtro.
+- Aba vazia do painel: "Gerar resumo em [estilo]"; "Gerar outra versão" continua explícito. A confirmação mostra estilo, contagem (selecionados, elegíveis, reaproveitados, inelegíveis) e estimativa.
+- "Adicionar link": "Gerar resumo com IA ao importar" começa desmarcada, com aviso de cobrança; marcado, mostra o padrão vigente e aceita troca, para vídeo, playlist e lista recolhível. Falha de leitura mostra erro e "Tentar de novo" e bloqueia o envio com resumo.
+- Sem catálogo e preferência legidos, as ações dependentes mostram erro recuperável e só agem depois de nova leitura (menu, painel e Configurações).
+- Menu novo (`menu-estilo.js`): setas, Home/End, Tab sai, Escape fecha e devolve o foco à seta; posição fixa calculada, cabe em janela estreita.
+
+**Fatia 3 — validação Playwright (`c4425de`).**
+
+- `npm run test:e2e:estilo-padrao` (`platform/testes/e2e/estilo-padrao-selecao.mjs`): aplicação e SQLite descartáveis, provedor HTTP controlado e ingestão simulada. Confere interface, trabalhos e instruções recebidas pelo provedor nos oito cenários da SPEC, e que não houve exceção JavaScript na página.
+
+**Validação** (Linux, Node v22.22.3, provedor HTTP controlado, dados descartáveis; Chromium headless 141 fora do repositório; 16/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 298 testes, 298 aprovados, 0 falhas, 0 ignorados (9 em `estilo-padrao-importacao.test.ts`) |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
+| `npm run test:e2e:estilo-padrao` | 9/9 (novo) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:resumos` | 8/8 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+Evidências fora do Git: `Continuidade de Projeto/estilo-padrao-f6/` (logs `fatia2-*.log` e capturas em `fatia2-evidencias/`).
+
+**Limitações registradas.**
+
+- Provedor controlado e ingestão simulada: nenhum modelo, serviço ou YouTube real foi chamado. A aceitação do comportamento é do proprietário.
+- Destino de coleção: verificado no fluxo individual (o vídeo entra na coleção). Em playlist, o destino escolhido é preservado na janela, mas os itens não são vinculados à coleção; na lista recolhível o destino não é aplicado. Comportamento anterior a esta entrega, não alterado.
+- `test:e2e:leitura` tem uma falha intermitente anterior a esta entrega ("Falha de leitura…", `137 !== 136` em `platform/testes/e2e/leitura-grade.mjs:350`): a altura é medida sem esperar a linha assentar. Reproduz na base `dd762c8` sem as mudanças desta entrega (2 de 4 execuções); nas execuções finais passou 12/12. A correção sugerida é usar `esperarEstabilidade(idDe(4))`, que já existe no arquivo.
+- Em janela estreita (390×844), o cartão "Acompanhamento" cobre os botões inferiores do painel até ser fechado (registrado antes, não alterado).
+- Rótulo do botão de envio em "Adicionar link": acompanha a troca manual de tipo, mas não a detecção pela URL, e volta a "Adicionar" depois de um erro (comportamento anterior, não alterado).
+- Menu e seletores foram medidos no Chromium 141; outros navegadores não foram testados.
+
+**Próximo passo.** Aceite visual do proprietário. Não há outra implementação autorizada nesta branch.
+
+## Base anterior — estilos de resumo e leitura integral na Biblioteca
 
 **Base.** Branch de revisão `arena/db2acea9-contextflow`, criada sobre
 `c660124` ("docs: adiciona roteiro para agentes na raiz"), que é filho direto de

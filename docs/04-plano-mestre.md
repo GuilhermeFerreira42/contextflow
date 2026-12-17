@@ -14,6 +14,7 @@ globais permanecem nos documentos canônicos.
 | **F5 — Biblioteca** | grid virtualizado, filtros/pesquisa, seleção, ações em lote | ✅ concluída + testada (`7b58f32`) |
 | **F5-UI — Reformulação da interface** | Biblioteca centrada, linhas com resumo, colunas, painel sobreposto, árvore lateral, Adicionar link | 🟨 **implementada e testada** (`9e7ce02`, `3db2e48`); homologação humana pendente. SPEC em `specs/f5-ui-reformulacao.md` |
 | **F6 — IA para resumos** | provedores/configuração, resumos persistidos, custos/erros, múltiplas seleções | 🟨 **implementada e testada no Windows**, sobre `9094137`, após autorização de avançar; SPEC final em `specs/f6-resumos.md`. Provedores HTTP controlados; conta/modelo real e aceite humano pendentes |
+| **F6 — Estilos, leitura integral e estilo padrão** | nove estilos com versões imutáveis, abas/histórico/fixação, leitura integral na grade, preferência global e escolha pontual de estilo | 🟨 **implementada e testada em 16/12/2026** (Linux; provedor HTTP controlado e ingestão simulada), sobre `contextflow_node` em `eb14dd9`; aceite humano pendente. SPECs em `specs/f6-presets-e-rolagem-resumos.md` e `specs/f6-estilo-padrao-e-selecao-resumos.md` |
 | **F7 — Leitura avançada** | resumos/transcrições/ambos, expansão, leitor completo, retorno sem perda de estado | F5–6; textos longos. **Nota:** a leitura na linha e o painel sobreposto já existem desde a F5-UI; a F7 acrescenta o que falta (ver SPEC) |
 | **F8 — Configuração e acabamento** | preferências, segurança, navegação, feedback consistente, texto de ajuda | F1–7; exportação só se aprovada na SPEC |
 | **F9 — End-to-end e entrega** | smoke, regressão, instalação Windows/Linux, roteiro de homologação V1 | todas; aceite do escopo |
@@ -43,6 +44,13 @@ implementado conforme `specs/f5-ui-dimensoes-grade.md`, sem antecipar F6.
 de avançar autorizou a F6. Entrega conforme SPEC final, com regressão e provedores
 controlados; homologação externa e humana pendentes. F7 requer sua SPEC antes
 de implementação e não foi iniciada nesta rodada.
+
+**Atualização vigente (16/12/2026):** as SPECs
+`specs/f6-presets-e-rolagem-resumos.md` (três fatias, até `4c1d302`) e
+`specs/f6-estilo-padrao-e-selecao-resumos.md` (três fatias: `dd762c8`, `5ad6e4f`,
+`c4425de`) foram implementadas e validadas tecnicamente na branch
+`arena/db2acea9-contextflow`. O próximo passo é o aceite humano; F7 e F8 não
+foram iniciadas nesta entrega e exigem SPEC própria.
 
 ### Ajuste de escopo registrado na F3
 

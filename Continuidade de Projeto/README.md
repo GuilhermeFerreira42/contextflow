@@ -2,7 +2,10 @@
 
 Em 16/12/2026, o proprietário aprovou o estilo padrão e a escolha de estilo
 ao gerar resumos. A [SPEC para a Arena](../docs/specs/f6-estilo-padrao-e-selecao-resumos.md)
-inclui a validação obrigatória em Playwright. Implementação pendente.
+foi implementada e validada tecnicamente em 16/12/2026 (branch
+`arena/db2acea9-contextflow`, fatias 1 a 3); o aceite visual do proprietário
+está pendente. Os logs e capturas desta entrega ficam em `estilo-padrao-f6/`,
+fora do Git.
 
 Comece pelo [estado atual](../docs/estado-atual.md) para retomar o
 desenvolvimento. As [notas de continuidade](Continuidade%20de%20Projeto/LEIA-ME.md)

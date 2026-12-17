@@ -1,19 +1,27 @@
 import { enfileirarTexto, lembrarExpansao } from './importar-lote.js';
 
-/** Adiciona à fila persistente existente; o diálogo espera apenas o aceite. */
-export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
+/**
+ * Adiciona à fila persistente existente; o diálogo espera apenas o aceite.
+ *
+ * `estilos.garantir()` é a leitura única do catálogo e da preferência de estilo
+ * padrão (SPEC f6-estilo-padrao-e-selecao-resumos). A geração automática vale
+ * para vídeo, playlist e para a lista recolhível: um estilo para todos os itens
+ * elegíveis, escolhido no aceite e enviado de forma explícita.
+ */
+export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
   const $ = seletor => document.querySelector(seletor);
   const fundo = $('#dialogo-adicionar');
   let focoAnterior = null;
   let colecoes = [];
   let sessao = 0;
+  // Estilos lidos para este envio: `null` até a leitura concluir.
+  let catalogo = null;
+  let leitura = Promise.resolve();
+
   function atualizarResumo() {
-    const opcao = $('#adicionar-resumir');
-    opcao.disabled = $('#adicionar-tipo').value !== 'importar-video';
-    if (opcao.disabled) opcao.checked = false;
-    $('#adicionar-resumir-nota').textContent = opcao.disabled
-      ? 'Disponível para um vídeo por vez.'
-      : 'A IA é chamada após obter a transcrição e pode gerar cobrança.';
+    const marcado = $('#adicionar-resumir').checked;
+    $('#adicionar-estilo-bloco').hidden = !marcado;
+    $('#adicionar-resumir-nota').textContent = marcado ? 'Resumo após a transcrição' : 'Pode gerar cobrança';
   }
 
   const PADRAO_VIDEO = /^https?:\/\/(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)[\w-]{6,}/i;
@@ -30,6 +38,64 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
     alvo.textContent = texto;
     if (tipo) alvo.dataset.tipo = tipo;
     else delete alvo.dataset.tipo;
+  }
+
+  /* ------------------------------------------------- estilo do resumo */
+
+  function limparEstilos() {
+    catalogo = null;
+    leitura = Promise.resolve();
+    const seletor = $('#adicionar-estilo');
+    seletor.replaceChildren();
+    $('#adicionar-estilo-nota').textContent = '';
+    $('#adicionar-estilo-erro').hidden = true;
+    $('#adicionar-estilo-tentar').hidden = true;
+  }
+
+  /**
+   * Carrega o padrão vigente quando a geração é marcada. Falha é recuperável:
+   * o seletor fica bloqueado, o motivo aparece e o envio com resumo só é
+   * liberado depois de uma nova leitura.
+   */
+  function carregarEstilos() {
+    const envio = sessao;
+    const seletor = $('#adicionar-estilo');
+    const erro = $('#adicionar-estilo-erro');
+    catalogo = null;
+    erro.hidden = true; $('#adicionar-estilo-tentar').hidden = true;
+    $('#adicionar-estilo-nota').textContent = 'Carregando estilos…';
+    seletor.disabled = true;
+    seletor.replaceChildren(new Option('Carregando…', ''));
+    leitura = (async () => {
+      try {
+        const { estilos: lista, padrao } = await estilos.garantir({ forcar: true });
+        if (envio !== sessao) return;
+        catalogo = lista;
+        seletor.replaceChildren(...lista.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; }));
+        seletor.value = lista.some(e => e.id === padrao) ? padrao : lista[0].id;
+        seletor.disabled = false;
+        $('#adicionar-estilo-nota').textContent = `Padrão atual: ${lista.find(e => e.id === seletor.value)?.rotulo ?? seletor.value}. A escolha vale só para este envio.`;
+      } catch (falha) {
+        if (envio !== sessao) return;
+        catalogo = null;
+        seletor.replaceChildren(new Option('Estilos indisponíveis', ''));
+        $('#adicionar-estilo-nota').textContent = '';
+        erro.textContent = `Não foi possível carregar o estilo de resumo: ${falha.message}`;
+        erro.dataset.tipo = 'erro'; erro.hidden = false;
+        $('#adicionar-estilo-tentar').hidden = false;
+      }
+    })();
+    return leitura;
+  }
+
+  /** Estilo explícito do envio; sem leitura válida, a ação dependente é bloqueada. */
+  async function estiloDoEnvio() {
+    if (!$('#adicionar-resumir').checked) return null;
+    await leitura;
+    if (!catalogo) throw new Error('O estilo de resumo não foi carregado. Tente de novo ou desmarque a geração de resumo.');
+    const id = $('#adicionar-estilo').value;
+    if (!catalogo.some(e => e.id === id)) throw new Error('Escolha um estilo de resumo válido.');
+    return id;
   }
 
   /**
@@ -62,7 +128,9 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
     $('#confirmar-adicionar').disabled = false;
     $('#adicionar-url').value = '';
     $('#adicionar-tipo').value = 'importar-video';
+    // A geração começa desmarcada; o estilo só é carregado quando habilitada.
     $('#adicionar-resumir').checked = false;
+    limparEstilos();
     atualizarResumo();
     $('#formulario-lote-biblioteca button').disabled = false;
     $('#resultado-lote-biblioteca').textContent = '';
@@ -127,19 +195,32 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
 
     const botao = $('#confirmar-adicionar');
     // Trava de clique repetido: `disabled` já impede, mas o guarda fecha a
-    // janela entre o submit e a resposta (duplo Enter, por exemplo).
+    // janela entre o submit e a resposta (duplo Enter, por exemplo). A trava
+    // entra ANTES da leitura do estilo: ela também é assíncrona.
     if (botao.dataset.estado === 'enviando') return;
     const envio = sessao;
     const colecaoId = $('#adicionar-colecao-destino').value;
-    const resumirAoImportar = tipo === 'importar-video' && $('#adicionar-resumir').checked;
     botao.disabled = true;
     estadoBotao('enviando', 'Enviando…');
     avisar('Enviando para a fila…', 'pendente');
+    let estilo;
+    try {
+      estilo = await estiloDoEnvio();
+    } catch (erro) {
+      if (envio !== sessao) return;
+      // Estilos indisponíveis ou escolha inválida: nada foi enviado; o
+      // usuário pode tentar de novo ou desmarcar a geração.
+      estadoBotao(null);
+      botao.disabled = false;
+      avisar(erro.message, 'erro');
+      return;
+    }
+    const resumirAoImportar = estilo !== null;
 
     try {
       const resposta = await api('/api/trabalhos', {
         method: 'POST',
-        body: JSON.stringify({ tipo, escopo: { url, chaveRequisicao: crypto.randomUUID(), ...(resumirAoImportar ? { resumirAoImportar } : {}) } }),
+        body: JSON.stringify({ tipo, escopo: { url, chaveRequisicao: crypto.randomUUID(), ...(resumirAoImportar ? { resumirAoImportar: true, estilo } : {}) } }),
       });
       const id = resposta?.id;
       if (!id) throw new Error('A fila não confirmou o trabalho.');
@@ -161,6 +242,8 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
     } catch (erro) {
       if (envio !== sessao) return;
       estadoBotao('erro');
+      // Opções de IA recusadas antes do aceite: o motivo aparece e o usuário
+      // pode desmarcar a geração e importar normalmente.
       avisar(`Não foi possível enfileirar: ${erro.message}`, 'erro');
     } finally {
       // Reabilita sempre: um erro de rede não pode deixar a janela travada.
@@ -177,11 +260,22 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
     const saida = $('#resultado-lote-biblioteca');
     const envio = sessao;
     const texto = campo.value;
+    // Mesma trava do formulário de vídeo: antes de qualquer espera.
     botao.disabled = true;
     saida.dataset.tipo = 'pendente';
     saida.textContent = 'Enviando para a fila…';
+    let estilo;
     try {
-      const trabalho = await enfileirarTexto(api, texto);
+      estilo = await estiloDoEnvio();
+    } catch (erro) {
+      if (envio !== sessao) return;
+      botao.disabled = false;
+      saida.dataset.tipo = 'erro';
+      saida.textContent = erro.message;
+      return;
+    }
+    try {
+      const trabalho = await enfileirarTexto(api, texto, estilo !== null ? { resumirAoImportar: true, estilo } : {});
       if (sessao === envio) {
         if (campo.value === texto) campo.value = '';
         fechar();
@@ -220,13 +314,19 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote }) {
     $('#adicionar-url').addEventListener('input', () => {
       const tipo = detectarTipo($('#adicionar-url').value.trim());
       if (tipo) $('#adicionar-tipo').value = tipo;
-      atualizarResumo();
     });
+
+    // A geração vale para vídeo, playlist e lista; o estilo só aparece marcado.
+    $('#adicionar-resumir').addEventListener('change', () => {
+      atualizarResumo();
+      if ($('#adicionar-resumir').checked) void carregarEstilos();
+      else limparEstilos();
+    });
+    $('#adicionar-estilo-tentar').addEventListener('click', () => { void carregarEstilos(); });
 
     // Espelha a opção no formulário clássico de Importações.
     $('#adicionar-tipo').addEventListener('change', () => {
       const tipo = $('#adicionar-tipo').value;
-      atualizarResumo();
       const texto = tipo === 'importar-playlist' ? 'Adicionar playlist' : 'Adicionar vídeo';
       $('#confirmar-adicionar').textContent = texto;
     });

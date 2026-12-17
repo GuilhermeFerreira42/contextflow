@@ -120,11 +120,20 @@ function telaDaUrl() {
 /* ---------------------------------------------------------- biblioteca ---- */
 
 let painelUI; // declarado depois de bibliotecaUI ficar disponível para os callbacks
+/*
+ * Leitura única de catálogo e preferência de estilo (SPEC
+ * f6-estilo-padrao-e-selecao-resumos). `resumosUI` é criado mais abaixo; o
+ * acesso é sempre em chamada, depois da inicialização.
+ */
+const estilosUI = { garantir: opcoes => resumosUI.garantirEstilos(opcoes) };
 const bibliotecaUI = criarBiblioteca({
   api,
   aoEnfileirar: (id) => estado.pendentes.add(id),
   aoAbrirPainel: (videoId) => painelUI?.abrir(videoId),
-  aoResumir: ids => resumosUI.abrir(ids),
+  // A Biblioteca informa o estilo: o padrão na ação principal, a escolha
+  // pontual quando vem da seta.
+  aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
+  estilos: estilosUI,
 });
 
 async function carregarBiblioteca() {
@@ -152,6 +161,7 @@ const painelUIReal = criarPainel({
   // Fixar ou desafixar uma versão muda o que a grade mostra: descartar a prévia
   // e redesenhar a linha.
   aoFixar: videoId => bibliotecaUI.invalidarResumos([videoId]),
+  estilos: estilosUI,
 });
 painelUI = painelUIReal;
 
@@ -210,6 +220,7 @@ function seguirImportacao(item) {
 
 const adicionarLinkUI = criarAdicionarLink({
   api,
+  estilos: estilosUI,
   aoAceitarLote: trabalho => {
     estado.pendentes.add(trabalho.id);
     acompanhamentoUI.acompanhar([trabalho.id]);
@@ -806,6 +817,7 @@ const ROTULOS_CONFIG = {
   provedorResumo: 'Provedor de resumo',
   modeloResumo: 'Modelo',
   promptResumo: 'Prompt',
+  estiloPadraoResumo: 'Estilo padrão de resumo',
 };
 
 async function carregarConfiguracoes() {
@@ -817,7 +829,11 @@ async function carregarConfiguracoes() {
       const dt = document.createElement('dt');
       dt.textContent = ROTULOS_CONFIG[chave] ?? chave;
       const dd = document.createElement('dd');
-      dd.textContent = valor === null || valor === '' ? 'Não definido' : String(valor);
+      // O motor guarda o ID estável; a lista mostra o rótulo do catálogo
+      // quando ele já foi lido (e o próprio ID, se ainda não foi).
+      dd.textContent = valor === null || valor === ''
+        ? 'Não definido'
+        : chave === 'estiloPadraoResumo' ? resumosUI.rotuloEstilo(String(valor)) : String(valor);
       linhas.push(dt, dd);
     }
     lista.replaceChildren(...linhas);
