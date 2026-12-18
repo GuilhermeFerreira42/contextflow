@@ -590,11 +590,23 @@ try {
     await page.waitForTimeout(300);
     assert.deepEqual(await cabecalhos(), antes, 'clicar no cabeçalho de seleção não muda a ordenação');
     assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^0 selecionados · ${TOTAL} resultados`));
-    // A caixa do cabeçalho continua selecionando as linhas visíveis.
-    await page.locator('#selecao-visivel').check();
-    const marcadas = await page.evaluate(() => document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada').length);
-    assert.ok(marcadas > 1, `linhas visíveis marcadas: ${marcadas}`);
+    // A caixa do cabeçalho tem o mesmo escopo do botão "Selecionar todos os
+    // resultados" (F7): os IDs vêm do servidor, então o estado muda de forma
+    // assíncrona — não dá para usar `check()`, que confere o estado no clique.
+    await page.locator('#selecao-visivel').click();
+    await page.waitForFunction(() => {
+      const c = document.querySelector('#selecao-visivel');
+      return c.checked && !c.indeterminate;
+    });
+    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^${TOTAL} selecionados · ${TOTAL} resultados`));
+    const marcadas = await page.evaluate(() => ({
+      selecionadas: document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada').length,
+      desenhadas: document.querySelectorAll('#corpo-biblioteca tr[data-id]').length,
+    }));
+    assert.ok(marcadas.selecionadas > 1, `linhas visíveis marcadas: ${marcadas.selecionadas}`);
+    assert.equal(marcadas.selecionadas, marcadas.desenhadas, 'todas as linhas desenhadas ficam marcadas');
     await page.locator('#limpar-selecao').click();
+    await page.waitForFunction(() => document.querySelector('#contador-selecao').textContent.startsWith('0 selecionados'));
   });
 
   await teste('Ordenação: todos os cabeçalhos, nas duas direções, sobre o conjunto inteiro (mais de uma página); indicador visível; vazias no fim', async () => {

@@ -85,9 +85,12 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   await avaliar(`document.querySelector('tr[data-id="massa-00000"] input').click();document.querySelector('#desvincular-colecao').click()`);
   registrar('F5: remover vínculo conserva vídeo na Biblioteca',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='2'`) && (await fetch(base+'/api/biblioteca/massa-00000')).status===200);
 
+  // F7: o botão passou a ter o escopo de todos os resultados da consulta atual
+  // — aqui, as duas linhas do filtro de coleção — e os IDs vêm do servidor, de
+  // modo que o contador muda de forma assíncrona.
   await avaliar(`document.querySelector('#selecionar-visiveis').click()`);
-  const visiveis=await avaliar(`document.querySelector('#contador-selecao').textContent`);
-  registrar('F5: selecionar tudo visível usa somente as duas linhas filtradas',visiveis.startsWith('2 selecionados'));
+  const visiveis=await esperar(`document.querySelector('#contador-selecao').textContent.startsWith('2 selecionados')`);
+  registrar('F5: selecionar tudo visível usa somente as duas linhas filtradas',visiveis);
   await avaliar(`document.querySelector('#reimportar-selecao').click()`);
   assert.ok(await esperar(`document.querySelector('#resultado-biblioteca').textContent.includes('2 IDs processados')`));
   let concluiu=false;
