@@ -1,5 +1,19 @@
 # Memória do ContextFlow Node
 
+## Skill de pré-homologação em vídeo
+
+O proprietário solicitou disponibilizar à Arena a
+[skill de vídeo Playwright](SKILL%28pre-homologacao-video-playwright%29.md),
+agora incluída no repositório e referenciada no `AGENTS.md` da raiz.
+O pedido atual autoriza o vídeo após implementar e validar os ajustes de
+seleção de todos os resultados, remoção do subtítulo e notificações, além de
+demonstrar os controles e filtros recentemente alterados. Esses ajustes são
+um pedido de execução à Arena; a publicação da skill não os implementa.
+Vídeo e evidências devem ser entregues como artefatos, sem entrar no Git;
+aceite humano permanece separado.
+
+## Histórico de entregas
+
 Em 18/12/2026, sobre a entrega da F6, o proprietário pediu três ajustes: ordem
 das colunas no painel Visualização, ordenação por título no cabeçalho "Vídeo" e
 filtro "Situação do resumo" no lugar do filtro "Resumo". A
