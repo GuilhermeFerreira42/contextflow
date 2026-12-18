@@ -771,6 +771,11 @@ try {
     await req('/api/biblioteca/lote', { acao: 'remover', ids: [videoIndividual], chaveRequisicao: randomUUID() });
     await page.locator('[data-aba="biblioteca"]').click();
     await page.locator('[data-aba="importacoes"]').click();
+    // A tabela é recarregada ao abrir a tela (ou no ciclo seguinte da fila, se
+    // já havia uma carga em andamento): a linha que já estava desenhada não pode
+    // ser lida antes de a lista nova chegar. O motor já responde sem o vídeo;
+    // aqui se espera o estado na tela.
+    await page.waitForFunction(id => !document.querySelector(`tr.trabalho[data-id="${id}"] [data-acao="biblioteca"]`), individual.id);
     await page.locator(`tr.trabalho[data-id="${individual.id}"]`).waitFor();
     assert.equal(await page.locator(`tr.trabalho[data-id="${individual.id}"] [data-acao="biblioteca"]`).count(), 0);
     await page.locator('[data-aba="biblioteca"]').click();
