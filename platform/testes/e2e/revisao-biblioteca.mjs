@@ -234,6 +234,10 @@ function semear() {
 }
 
 const porId = id => dados.find(d => d.id === id);
+/** Ids do filtro "Situação do resumo" (ids do catálogo do motor), com recorte opcional de canal. */
+const IDS_DA_SITUACAO = { Pronto: 'pronto', Gerando: 'gerando', Falhou: 'falhou', 'Sem resumo': 'sem-resumo' };
+const comSituacoes = (ids, canalId) => dados
+  .filter(d => (!ids.length || ids.includes(IDS_DA_SITUACAO[d.situacao])) && (!canalId || d.canalId === canalId)).map(d => d.id);
 // Preenchidos por `semear()` (o conjunto muda depois das importações simuladas).
 let TOTAL = 0, COM = [], SEM = [];
 
@@ -437,25 +441,45 @@ try {
 
   /* ------------------------------------------------------------- cenários */
 
-  await teste('Filtro de resumo: seletor Todos / Com resumo / Sem resumo — pendente e falha contam; combina com outro filtro; vale para o conjunto inteiro', async () => {
+  await teste('Situação do resumo: Todos mais as situações da coluna — pendente e falha contam; combina com outro filtro; vale para o conjunto inteiro', async () => {
     await irParaBiblioteca();
     assert.equal(await page.locator('#limpar-filtros').isHidden(), true, 'sem filtro, não há o que limpar');
     await page.locator('#abrir-filtros').click();
-    assert.deepEqual(await page.locator('#filtro-resumo option').allInnerTexts(), ['Todos', 'Com resumo', 'Sem resumo']);
-    assert.equal(await page.locator('#filtro-resumo').inputValue(), '');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#filtro-resumo').count(), 0, 'o filtro "Resumo" foi substituído');
+    assert.deepEqual(await page.locator('#filtro-situacoes-opcoes label').allInnerTexts(), ['Todos', 'Pronto', 'Gerando', 'Falhou', 'Sem resumo']);
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true, 'sem situação marcada, "Todos" está marcado');
+    /** Marca/desmarca uma situação e espera a lista recarregada com o conjunto resultante. */
+    const marcar = async (id, marcado = true) => {
+      const resposta = page.waitForResponse(r => r.url().includes('/api/biblioteca?') && r.status() === 200);
+      await page.locator(`#filtro-situacoes-opcoes input[value="${id}"]`).setChecked(marcado);
+      await resposta;
+      const ativas = await page.evaluate(() => [...document.querySelectorAll('#filtro-situacoes-opcoes input:checked:not([data-todos])')].map(c => c.value));
+      await esperarTotal(comSituacoes(ativas).length);
+    };
+    const selos = () => page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
 
-    // Sem resumo: pendente, com falha e sem geração entram; pronto não.
-    await page.locator('#filtro-resumo').selectOption('sem');
-    await esperarTotal(SEM.length);
+    // Gerando: a geração pendente/em andamento é uma situação, não "sem resumo".
+    await marcar('gerando');
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), false);
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando' }, comSituacoes(['gerando']).length)].sort(), comSituacoes(['gerando']).sort());
+    assert.ok((await selos()).every(t => t === 'Gerando'));
+    // Gerando + Falhou: a falha também é uma situação.
+    await marcar('falhou');
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando,falhou' }, comSituacoes(['gerando', 'falhou']).length)].sort(), comSituacoes(['gerando', 'falhou']).sort());
+
+    // Sem resumo: só quem nunca teve resumo. As três juntas são tudo o que não tem resumo pronto.
+    await marcar('sem-resumo');
+    assert.equal(comSituacoes(['gerando', 'falhou', 'sem-resumo']).length, SEM.length);
     assert.ok(SEM.length > 500, 'o conjunto filtrado tem mais de uma página');
-    const sem = await listarTudo({ temResumo: '0' }, SEM.length);
+    const sem = await listarTudo({ situacoes: 'gerando,falhou,sem-resumo' }, SEM.length);
     assert.deepEqual([...sem].sort(), SEM);
     for (const categoria of ['pendente', 'falha', 'nenhum']) {
-      for (const d of dados.filter(v => v.categoria === categoria)) assert.ok(sem.includes(d.id), `${categoria} ${d.id} entra em Sem resumo`);
+      for (const d of dados.filter(v => v.categoria === categoria)) assert.ok(sem.includes(d.id), `${categoria} ${d.id} entra`);
     }
     for (const id of COM) assert.ok(!sem.includes(id), `${id} tem resumo pronto`);
-    const situacoes = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
-    assert.ok(situacoes.length > 0 && situacoes.every(s => s !== 'Pronto'), 'nenhuma linha com resumo pronto');
+    const situacoes = await selos();
+    assert.ok(situacoes.length > 0 && situacoes.every(t => t !== 'Pronto'), 'nenhuma linha com resumo pronto');
     const situacoesDoConjunto = new Set(sem.map(id => porId(id).situacao));
     assert.deepEqual([...situacoesDoConjunto].sort(), ['Falhou', 'Gerando', 'Sem resumo']);
     // Mais de uma página: rolar até o fim carrega o conjunto inteiro, sem repetir.
@@ -463,25 +487,32 @@ try {
     assert.equal(new Set(sem).size, SEM.length);
 
     // Combinado com outro filtro.
-    const esperado = dados.filter(d => !d.temResumo && d.canalId === 'canal-0').map(d => d.id);
+    const esperado = comSituacoes(['gerando', 'falhou', 'sem-resumo'], 'canal-0');
     await page.locator('#filtro-canal').selectOption('canal-0');
     await esperarTotal(esperado.length);
-    assert.deepEqual([...await listarTudo({ temResumo: '0', canalId: 'canal-0' }, esperado.length)].sort(), [...esperado].sort());
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando,falhou,sem-resumo', canalId: 'canal-0' }, esperado.length)].sort(), [...esperado].sort());
     await page.locator('#filtro-canal').selectOption('');
+    await esperarTotal(SEM.length);
 
-    // Com resumo: versões prontas e linhas legadas prontas sem versão.
-    await page.locator('#filtro-resumo').selectOption('com');
-    await esperarTotal(COM.length);
-    assert.deepEqual([...await listarTudo({ temResumo: '1' }, COM.length)].sort(), COM);
+    // Pronto: versões prontas e linhas legadas prontas sem versão.
+    for (const id of ['gerando', 'falhou', 'sem-resumo']) await marcar(id, false);
+    await marcar('pronto');
+    assert.equal(COM.length, comSituacoes(['pronto']).length);
+    assert.deepEqual([...await listarTudo({ situacoes: 'pronto' }, COM.length)].sort(), COM);
     assert.ok(COM.some(id => porId(id).categoria === 'legado'), 'resumo pronto só na tabela legada também conta');
-    const prontos = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
-    assert.ok(prontos.length > 0 && prontos.every(s => s === 'Pronto'));
-    assert.match(await page.locator('#chips-filtros').innerText(), /Com resumo/);
+    const prontos = await selos();
+    assert.ok(prontos.length > 0 && prontos.every(t => t === 'Pronto'));
+    assert.deepEqual(await page.locator('#chips-filtros .chip-texto').allInnerTexts(), ['Situação do resumo: Pronto']);
 
-    // Todos.
-    await page.locator('#filtro-resumo').selectOption('');
+    // Todos: marcar "Todos" limpa as situações.
+    const resposta = page.waitForResponse(r => r.url().includes('/api/biblioteca?') && r.status() === 200);
+    await page.locator('#filtro-situacoes-todos').check();
+    await resposta;
     await esperarTotal(TOTAL);
-    await page.screenshot({ path: join(evidencia, 'revisao-01-filtro-resumo.png') });
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true);
+    assert.equal(await page.locator('#filtro-situacoes-opcoes input:checked:not([data-todos])').count(), 0);
+    assert.equal(await page.locator('#chips-filtros .chip-texto').count(), 0);
+    await page.screenshot({ path: join(evidencia, 'revisao-01-filtro-situacao-resumo.png') });
   });
 
   await teste('Limpar filtros: ao lado de Filtros com o painel fechado; limpa recorte da barra lateral e busca; preserva a seleção', async () => {
@@ -538,14 +569,16 @@ try {
 
     // Filtro do painel, fechado em seguida.
     await page.locator('#abrir-filtros').click();
-    await page.locator('#filtro-resumo').selectOption('com');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').setChecked(true);
     await esperarTotal(COM.length);
     await page.locator('#abrir-filtros').click();
     assert.equal(await page.locator('#painel-filtros').isHidden(), true);
     assert.equal(await page.locator('#limpar-filtros').isVisible(), true);
     await page.locator('#limpar-filtros').click();
     await esperarTotal(TOTAL);
-    assert.equal(await page.locator('#filtro-resumo').inputValue(), '');
+    assert.equal(await page.locator('#filtro-situacoes-opcoes input:checked:not([data-todos])').count(), 0);
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true, '"Todos" volta com Limpar filtros');
   });
 
   await teste('Coluna de seleção só seleciona: clicar no cabeçalho não ordena', async () => {
@@ -660,12 +693,14 @@ try {
     assert.ok(videoIndividual, 'o vídeo individual está na Biblioteca');
     assert.equal((await req(`/api/biblioteca/${videoIndividual}`)).temResumo, false, 'sem resumo');
 
-    // Filtro anterior que esconderia os vídeos: "Com resumo" + uma busca que não os encontra.
+    // Filtro anterior que esconderia os vídeos: situação "Pronto" + uma busca que não os encontra.
     await irParaBiblioteca();
     await page.locator('#abrir-filtros').click();
-    await page.locator('#filtro-resumo').selectOption('com');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').setChecked(true);
+    await esperarTotal(COM.length);
     await page.locator('#abrir-filtros').click();
-    const daBusca = dados.filter(d => d.temResumo && d.titulo.includes('Vídeo 01')).map(d => d.id);
+    const daBusca = comSituacoes(['pronto']).filter(id => porId(id).titulo.includes('Vídeo 01'));
     await page.locator('#busca').fill('Vídeo 01');
     await esperarTotal(daBusca.length);
     const totalFiltrado = String(daBusca.length);
@@ -686,7 +721,8 @@ try {
       await page.waitForFunction(t => document.querySelector('#painel-titulo').textContent.trim() === t, titulo);
       assert.equal(await page.evaluate(() => document.body.dataset.telaAtual), 'biblioteca');
       // Filtros e busca anteriores continuam como estavam; a lista segue filtrada.
-      assert.equal(await page.locator('#filtro-resumo').inputValue(), 'com');
+      assert.equal(await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').isChecked(), true);
+      assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), false);
       assert.equal(await page.locator('#busca').inputValue(), 'Vídeo 01');
       assert.equal(await page.locator('#biblioteca-viewport').getAttribute('data-total'), totalFiltrado);
       assert.equal(await page.locator(`#corpo-biblioteca tr[data-id="${videoId}"]`).count(), 0, 'o vídeo continua fora da lista');

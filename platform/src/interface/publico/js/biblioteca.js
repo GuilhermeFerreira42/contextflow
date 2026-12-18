@@ -309,10 +309,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const valor = $('#' + id).value.trim();
       if (valor) p.set(parametro, valor);
     }
-    // Seletor de três estados: Todos (sem parâmetro), Com resumo, Sem resumo.
-    const resumo = $('#filtro-resumo').value;
-    if (resumo) p.set('temResumo', resumo === 'com' ? '1' : '0');
-    // Situação do resumo: múltipla, ids do catálogo do motor.
+    // Situação do resumo: múltipla, ids do catálogo do motor. Sem situação
+    // marcada ("Todos"), a consulta não leva `situacoes`. O antigo parâmetro
+    // `temResumo` (filtro "Resumo") não é mais enviado pela interface.
     const situacoes = situacoesSelecionadas();
     if (situacoes.length) p.set('situacoes', situacoes.join(','));
     if (intervaloData) {
@@ -1337,13 +1336,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   /**
-   * Há filtro ativo? Painel, seletor de resumo, recorte de data da barra
+   * Há filtro ativo? Painel, situação do resumo, recorte de data da barra
    * lateral e busca preenchida contam. É o que torna visível o botão
    * "Limpar filtros" ao lado de Filtros — inclusive com o painel fechado.
    */
   function temFiltroAtivo() {
     return ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao'].some(id => $('#' + id).value)
-      || $('#filtro-resumo').value !== ''
       || situacoesSelecionadas().length > 0
       || $('#busca').value.trim() !== ''
       || intervaloData !== null;
@@ -1355,8 +1353,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    */
   function limparFiltros() {
     $('#busca').value = '';
-    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-resumo']) $('#' + id).value = '';
-    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]')) caixa.checked = false;
+    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) $('#' + id).value = '';
+    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:not([data-todos])')) caixa.checked = false;
+    sincronizarTodos();
     intervaloData = null;
     // A barra lateral perde a marcação do nó que recortava a lista.
     aoLimparFiltros?.();
@@ -1431,19 +1430,14 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         atualizarResumoFiltros();
       });
     }
-    const resumo = $('#filtro-resumo')?.value;
-    if (resumo) {
-      criar(resumo === 'com' ? 'Com resumo' : 'Sem resumo', () => {
-        $('#filtro-resumo').value = '';
-        void carregar({ reset: true });
-        atualizarResumoFiltros();
-      });
-    }
-    // Uma situação escolhida = um chip, removível sem mexer nas outras.
-    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked')) {
+    // Uma situação escolhida = um chip, removível sem mexer nas outras. O
+    // rótulo é o do filtro ("Situação do resumo"), para não se confundir com
+    // o chip "Estado" do vídeo.
+    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked:not([data-todos])')) {
       const rotulo = caixa.closest('label')?.textContent.trim() ?? caixa.value;
-      criar(`Situação: ${rotulo}`, () => {
+      criar(`Situação do resumo: ${rotulo}`, () => {
         caixa.checked = false;
+        sincronizarTodos();
         void carregar({ reset: true });
         atualizarResumoFiltros();
       });
@@ -1479,7 +1473,6 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if ($('#filtro-canal').value) n++;
     if ($('#filtro-playlist').value) n++;
     if ($('#filtro-colecao').value) n++;
-    if ($('#filtro-resumo').value) n++;
     // Uma situação marcada = um chip removível, e o contador acompanha os chips.
     n += situacoesSelecionadas().length;
     if (intervaloData) n++;
@@ -1510,42 +1503,56 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if ([...select.options].some(o => o.value === valor)) select.value = valor;
   }
 
-  /** Ids das situações marcadas no filtro múltiplo. */
+  /** Ids das situações marcadas no filtro múltiplo ("Todos" não é uma situação). */
   function situacoesSelecionadas() {
-    return [...document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked')].map(caixa => caixa.value);
+    return [...document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked:not([data-todos])')].map(caixa => caixa.value);
   }
 
   /**
-   * Monta o filtro de situação com o catálogo do motor. Uma nova leitura
-   * preserva o que estava marcado; sem catálogo, o filtro some da tela e o
-   * motivo fica visível, com nova tentativa.
+   * "Todos" é o estado sem situação marcada: fica marcado exatamente quando
+   * nenhuma situação está. Não é uma situação a mais nem um filtro paralelo —
+   * é a leitura do próprio conjunto marcado, e a consulta sem `situacoes`.
+   */
+  function sincronizarTodos() {
+    const todos = $('#filtro-situacoes-todos');
+    if (todos) todos.checked = situacoesSelecionadas().length === 0;
+  }
+
+  /**
+   * Monta o filtro de situação com o catálogo do motor: "Todos" (fixo no
+   * HTML) mais as situações que a coluna usa. Uma nova leitura preserva o que
+   * estava marcado; sem catálogo, as situações somem da tela e o motivo fica
+   * visível, com nova tentativa.
    */
   async function carregarSituacoes() {
     const caixa = $('#filtro-situacoes-opcoes');
     const erro = $('#filtro-situacoes-erro');
     const tentar = $('#filtro-situacoes-tentar');
     if (!caixa) return;
+    const todos = caixa.querySelector('[data-todos]')?.closest('label') ?? null;
     const marcadas = new Set(situacoesSelecionadas());
+    const opcoes = itens => itens.map(({ id, rotulo }) => {
+      const opcao = document.createElement('label');
+      opcao.className = 'filtro-checkbox';
+      const marcar = document.createElement('input');
+      marcar.type = 'checkbox';
+      marcar.value = id;
+      marcar.checked = marcadas.has(id);
+      opcao.append(marcar, document.createTextNode(rotulo));
+      return opcao;
+    });
     try {
       const { itens } = await api('/api/biblioteca/situacoes-resumo');
-      caixa.replaceChildren(...itens.map(({ id, rotulo }) => {
-        const opcao = document.createElement('label');
-        opcao.className = 'filtro-checkbox';
-        const marcar = document.createElement('input');
-        marcar.type = 'checkbox';
-        marcar.value = id;
-        marcar.checked = marcadas.has(id);
-        opcao.append(marcar, document.createTextNode(rotulo));
-        return opcao;
-      }));
+      caixa.replaceChildren(...[todos, ...opcoes(itens)].filter(Boolean));
       erro.hidden = true;
       tentar.hidden = true;
     } catch (falha) {
-      caixa.replaceChildren();
+      caixa.replaceChildren(...[todos].filter(Boolean));
       erro.textContent = `Não foi possível carregar as situações do resumo: ${falha.message}`;
       erro.hidden = false;
       tentar.hidden = false;
     }
+    sincronizarTodos();
   }
 
   async function carregarOpcoes() {
@@ -2017,11 +2024,27 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       debounce = setTimeout(() => void carregar({ reset: true }), 180);
     });
 
-    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-resumo']) {
+    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) {
       $('#' + id).addEventListener('change', () => void carregar({ reset: true }));
     }
-    // Situação do resumo: qualquer caixa marcada recarrega a lista.
-    $('#filtro-situacoes-opcoes').addEventListener('change', () => void carregar({ reset: true }));
+    // Situação do resumo: qualquer caixa marcada recarrega a lista. "Todos"
+    // desmarca as situações; marcar uma situação desmarca "Todos".
+    $('#filtro-situacoes').addEventListener('change', evento => {
+      const alvo = evento.target;
+      if (!(alvo instanceof HTMLInputElement)) return;
+      if (alvo.dataset.todos !== undefined) {
+        // "Todos" não se desfaz sozinho: só sai quando uma situação é marcada.
+        // Desmarcar a última situação devolve "Todos" (em `sincronizarTodos`).
+        const haviaSituacao = situacoesSelecionadas().length > 0;
+        alvo.checked = true;
+        for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:not([data-todos])')) caixa.checked = false;
+        sincronizarTodos();
+        if (haviaSituacao) void carregar({ reset: true });
+        return;
+      }
+      sincronizarTodos();
+      void carregar({ reset: true });
+    });
     $('#filtro-situacoes-tentar').addEventListener('click', () => void carregarSituacoes());
 
     $('#limpar-filtros').addEventListener('click', limparFiltros);

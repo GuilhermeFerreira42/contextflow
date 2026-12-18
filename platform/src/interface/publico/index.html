@@ -166,21 +166,18 @@
               <span>Coleção</span>
               <select id="filtro-colecao"><option value="">Todas</option></select>
             </label>
-            <label class="filtro-select">
-              <span>Resumo</span>
-              <select id="filtro-resumo">
-                <option value="">Todos</option>
-                <option value="com">Com resumo</option>
-                <option value="sem">Sem resumo</option>
-              </select>
-            </label>
             <!--
-              Situação do resumo (múltipla): ids e rótulos vêm de
+              Situação do resumo (múltipla): "Todos" mais as situações que a
+              coluna usa. Ids e rótulos vêm de
               GET /api/biblioteca/situacoes-resumo; a interface não classifica.
+              O filtro "Resumo" (Com resumo / Sem resumo) foi substituído por
+              este: o critério é a situação da coluna, não a simples presença.
             -->
             <fieldset class="filtro-situacoes" id="filtro-situacoes">
               <legend>Situação do resumo</legend>
-              <div class="filtro-situacoes-opcoes" id="filtro-situacoes-opcoes"></div>
+              <div class="filtro-situacoes-opcoes" id="filtro-situacoes-opcoes">
+                <label class="filtro-checkbox"><input type="checkbox" id="filtro-situacoes-todos" data-todos checked /> Todos</label>
+              </div>
               <p class="filtro-situacoes-erro" id="filtro-situacoes-erro" hidden></p>
               <button type="button" class="botao-secundario" id="filtro-situacoes-tentar" hidden>Tentar de novo</button>
             </fieldset>
