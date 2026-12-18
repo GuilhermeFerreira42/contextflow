@@ -41,7 +41,8 @@ export function criarProcessadorImportacao(deps: DependenciasProcessadorImportac
       const transcricao = repositorioTranscricoes.porVideoSincrono(resultado.video.id);
       banco.db.exec('SAVEPOINT resumo_automatico');
       try {
-        const pedido = resumos.enfileirarAoImportar(escopo.resumoAutomatico!, resultado.video, transcricao);
+        // Os resumos automáticos de uma playlist/lote formam um grupo pela raiz da importação.
+        const pedido = resumos.enfileirarAoImportar(escopo.resumoAutomatico!, resultado.video, transcricao, `auto:${r.pai_id ?? r.id}`);
         banco.db.exec('RELEASE resumo_automatico');
         return pedido;
       } catch (erro) {

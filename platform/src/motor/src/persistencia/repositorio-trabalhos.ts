@@ -39,7 +39,14 @@ export const erroCancelado = () => new ErroDominio('trabalho_cancelado', 'Trabal
 const terminais = new Set(['concluido', 'falhou', 'cancelado']);
 export class RepositorioTrabalhos {
     readonly banco: Banco;
+    /**
+     * Observador das transições terminais (notificações). É chamado dentro da
+     * mesma transação que grava o estado final: a notificação e o fim do
+     * trabalho são gravados juntos, ou nenhum dos dois.
+     */
+    #aoTerminal: ((id: string) => void) | null = null;
     constructor(banco: Banco) { this.banco = banco; }
+    definirObservadorTerminal(observador: ((id: string) => void) | null): void { this.#aoTerminal = observador; }
     tituloPlaylist(id: string, titulo: string): void {
         this.banco.db.prepare("UPDATE trabalhos SET escopo=json_set(escopo,'$.titulo',?) WHERE id=?").run(titulo,id);
     }
@@ -335,6 +342,7 @@ export class RepositorioTrabalhos {
       resultado=COALESCE(?,resultado),progresso=CASE WHEN ?='concluido' THEN 1 ELSE progresso END,
       atualizado_em=?,finalizado_em=? WHERE id=?`).run(estado, erro, codigo, erroHttp, resultado === undefined ? null : JSON.stringify(resultado), estado, agora, agora, id);
         this.banco.db.prepare('UPDATE tentativas_trabalho SET finalizado_em=?,estado=?,erro=? WHERE trabalho_id=? AND numero=?').run(agora, estado, erro, id, r.tentativas);
+        this.#aoTerminal?.(id);
     }
     falhar(r: RegistroTrabalho, erro: unknown, gravar?: () => void): void {
         this.banco.executarTransacao(() => {

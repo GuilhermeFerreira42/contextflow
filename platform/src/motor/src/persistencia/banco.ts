@@ -14,6 +14,7 @@ import { MIGRACAO_F5_PROJECOES } from './migracao-f5-projecoes.ts';
 import { MIGRACAO_F6_RESUMOS } from './migracao-f6-resumos.ts';
 import { MIGRACAO_6_MINIATURAS } from './migracao-6-miniaturas.ts';
 import { MIGRACAO_7_ESTILOS_RESUMO } from './migracao-7-estilos-resumo.ts';
+import { MIGRACAO_8_NOTIFICACOES } from './migracao-8-notificacoes.ts';
 
 /**
  * Tipo mínimo do driver, para os repositórios não dependerem do pacote do Node.
@@ -125,6 +126,7 @@ export const MIGRACOES: readonly Migracao[] = [
   MIGRACAO_F6_RESUMOS,
   MIGRACAO_6_MINIATURAS,
   MIGRACAO_7_ESTILOS_RESUMO,
+  MIGRACAO_8_NOTIFICACOES,
 ];
 
 export interface OpcoesBanco {

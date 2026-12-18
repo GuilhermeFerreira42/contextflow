@@ -98,14 +98,20 @@ export class ServicoResumos {
     snapshot.limiteChamadas = partes.length === 1 ? 1 : Math.min(100, partes.length * 2 + 4);
     return { snapshot, partes };
   }
-  #enfileirar(s: Snapshot, youtubeId: string): string {
+  /**
+   * `grupo` identifica o conjunto que este resumo forma com outros: `lote:<chave>`
+   * para um pedido em lote e `auto:<raiz>` para os resumos automáticos de uma
+   * importação. As notificações usam o grupo para dar uma única notícia pelo
+   * conjunto, em vez de uma por vídeo (SPEC f7, item 3).
+   */
+  #enfileirar(s: Snapshot, youtubeId: string, grupo?: string): string {
     // Pedido comum equivalente reaproveita o trabalho ativo da mesma identidade.
     // "Gerar outra versão" é explícito: identidade nova, trabalho novo.
     if (!s.novaVersao) {
       const ativo = this.#banco.db.prepare("SELECT id FROM trabalhos WHERE tipo='gerar-resumo' AND estado IN ('na-fila','executando') AND json_extract(escopo,'$.assinatura')=? LIMIT 1").get(s.assinatura) as { id: string } | undefined;
       if (ativo) return ativo.id;
     }
-    const id = this.#trabalhos.inserir('gerar-resumo', { videoId: s.video.id, titulo: `Resumo: ${s.video.titulo}`, assinatura: s.assinatura, estilo: s.estilo }, youtubeId);
+    const id = this.#trabalhos.inserir('gerar-resumo', { videoId: s.video.id, titulo: `Resumo: ${s.video.titulo}`, assinatura: s.assinatura, estilo: s.estilo, ...(grupo ? { grupo } : {}) }, youtubeId);
     const agora = new Date().toISOString();
     s.versaoId = randomUUID();
     this.#banco.db.prepare('INSERT INTO resumos_execucoes VALUES(?,?,?,NULL,?)').run(id, s.video.id, JSON.stringify(s), agora);
@@ -136,7 +142,7 @@ export class ServicoResumos {
    * entrega guardava a própria configuração em `resumoAutomatico`: continua
    * valendo como Personalizado.
    */
-  enfileirarAoImportar(pedido: PedidoResumoImportacao | ConfigResumo, video: Video, t: Transcricao | null): { trabalhoId?: string; mensagem?: string } {
+  enfileirarAoImportar(pedido: PedidoResumoImportacao | ConfigResumo, video: Video, t: Transcricao | null, grupo?: string): { trabalhoId?: string; mensagem?: string } {
     if (!t || t.estado !== 'pronta' || !t.segmentos.length) return { mensagem: 'Resumo não gerado: vídeo sem transcrição disponível.' };
     const aceito: PedidoResumoImportacao = 'config' in pedido
       ? pedido
@@ -149,7 +155,7 @@ export class ServicoResumos {
       return { mensagem: e.message };
     }
     if (this.#existente(s)) return { mensagem: 'O resumo desta versão já está pronto.' };
-    return { trabalhoId: this.#enfileirar(s, video.youtubeId) };
+    return { trabalhoId: this.#enfileirar(s, video.youtubeId, grupo) };
   }
   async #preparar(entrada: unknown) {
     if (!entrada || typeof entrada !== 'object') throw new ErroValidacao('Informe videoIds.');
@@ -215,7 +221,7 @@ export class ServicoResumos {
       if (this.#existente(s) && !jaSolicitado && !s.novaVersao) { reutilizados.push(s.video.id); continue; }
       const id = this.#trabalhos.requisicao(chaveItem, 'gerar-resumo', { assinatura: s.assinatura, novaVersao: s.novaVersao }, () => {
         const video = this.#banco.db.prepare('SELECT youtube_id FROM videos WHERE id=?').get(s.video.id) as { youtube_id: string };
-        return this.#enfileirar(s, video.youtube_id);
+        return this.#enfileirar(s, video.youtube_id, `lote:${chave}`);
       });
       trabalhos.push({ id, videoId: s.video.id });
     }

@@ -25,6 +25,9 @@ import { Ytdlp, type ExecutorYtdlp } from './integracoes/ytdlp.ts';
 import { FilaTrabalhos } from './modulos/trabalhos/servico.ts';
 import { criarProcessadorImportacao } from './modulos/trabalhos/processar-importacao.ts';
 import { registrarRotasTrabalhos } from './modulos/trabalhos/rotas.ts';
+import { RepositorioNotificacoes } from './modulos/notificacoes/repositorio.ts';
+import { ServicoNotificacoes } from './modulos/notificacoes/servico.ts';
+import { registrarRotasNotificacoes } from './modulos/notificacoes/rotas.ts';
 import { RepositorioTrabalhos } from './persistencia/repositorio-trabalhos.ts';
 import { ServicoResumos, revisaoTranscricao } from './modulos/resumos/servico.ts';
 import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.ts';
@@ -139,6 +142,9 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
   });
 
   const repositorioTrabalhos = new RepositorioTrabalhos(banco);
+  // Notificações nascem na transição terminal do trabalho, na mesma transação.
+  const notificacoes = new ServicoNotificacoes(new RepositorioNotificacoes(banco), repositorioTrabalhos);
+  repositorioTrabalhos.definirObservadorTerminal(id => notificacoes.registrarTerminal(id));
   const configuracaoResumos = new ConfiguracaoResumos(config.pastaDados);
   const resumos = new ServicoResumos({ banco, trabalhos: repositorioTrabalhos, configuracao: configuracaoResumos,
     videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes,
@@ -185,6 +191,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
         trabalhos: trabalhos ? 'ativo' : 'pendente',
         resumos: resumos ? 'ativo' : 'pendente',
         configuracao: configuracao ? 'ativo' : 'pendente',
+        notificacoes: 'ativo',
       },
     }))
     .obter('/api/biblioteca', async ({ requisicao }) => {
@@ -374,6 +381,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
    */
   registrarRotasIngestao(roteador, { trabalhos, executor: executorYtdlp, idiomasLegenda: config.idiomasLegenda, registrador });
   registrarRotasTrabalhos(roteador, { trabalhos, repositorio: repositorioTrabalhos, registrador });
+  registrarRotasNotificacoes(roteador, { notificacoes });
 
   roteador
     .obter('/api/biblioteca/:id/transcricao', async ({ requisicao }) => {

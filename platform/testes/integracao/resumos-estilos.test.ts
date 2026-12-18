@@ -120,10 +120,12 @@ test('migração 7: carga legada vira Personalizado, preserva a versão exibida 
     assert.equal(antes.texto, 'Resumo novo do vídeo um.', 'antes da migração a grade mostra o pronto mais recente');
     const leitura = new RepositorioResumosLeituraSqlite(b.db);
 
-    assert.equal(b.migrar(), 1);
+    // Este teste é da migração 7: sobe só até ela, mesmo havendo versões depois.
+    const ate7 = MIGRACOES.filter(m => m.versao <= 7);
+    assert.equal(b.migrar(ate7), 1);
     assert.equal(b.versaoAtual(), 7);
     assert.equal(readdirSync(join(pasta, 'backups')).length, 1, 'backup da base anterior');
-    assert.equal(b.migrar(), 0, 'migração idempotente');
+    assert.equal(b.migrar(ate7), 0, 'migração idempotente');
 
     const versoes = b.db.prepare('SELECT * FROM resumos_versoes ORDER BY video_id, criado_em').all() as any[];
     assert.equal(versoes.length, 4);
