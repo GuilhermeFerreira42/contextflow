@@ -1385,10 +1385,24 @@ body {
   text-transform: inherit;
   letter-spacing: inherit;
   cursor: pointer;
-  padding: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
+  /*
+   * O botão ocupa toda a área útil do cabeçalho: clicar em qualquer ponto da
+   * célula ordena, não só sobre a palavra (antes só os cerca de 50 px do
+   * rótulo respondiam, embora a célula inteira mostrasse cursor de clique).
+   * Ele cobre também o recuo esquerdo e termina exatamente onde começa a
+   * divisória de redimensionamento (10 px na borda direita): não fica por
+   * baixo dela, não deixa faixa morta ao lado dela e não é interceptado.
+   */
+  width: calc(100% + 16px);
+  margin-left: -10px;
+  padding: 0 0 0 10px;
+  height: 100%;
+  min-height: 38px;
+  text-align: left;
 }
 .tabela-biblioteca thead th[data-ordenacao]:hover {
   background: var(--grafite-800);
