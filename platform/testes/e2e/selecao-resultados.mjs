@@ -201,6 +201,28 @@ try {
     assert.equal(await page.locator('#grupo-lote').isHidden(), true, 'ações em lote escondidas sem seleção');
   });
 
+  await teste('Cabeçalho da Biblioteca sem subtítulo e sem vão entre título e ações', async () => {
+    await iniciar();
+    const cabecalho = await page.evaluate(() => {
+      const topo = document.querySelector('.tela[data-tela-nome="biblioteca"] .topo-tela');
+      const titulo = topo.querySelector('.topo-titulo');
+      const acoes = topo.querySelector('.topo-acoes');
+      const caixa = (el) => { const b = el.getBoundingClientRect(); return { topo: b.top, base: b.bottom, altura: b.height }; };
+      return {
+        texto: topo.innerText,
+        paragrafosDoTitulo: titulo.querySelectorAll('p').length,
+        filhosDoTitulo: [...titulo.children].map(el => el.tagName.toLowerCase()),
+        titulo: caixa(titulo), acoes: caixa(acoes), topo: caixa(topo),
+      };
+    });
+    assert.ok(!cabecalho.texto.includes('Seus vídeos, transcrições e resumos organizados em um só lugar.'), 'o subtítulo não existe mais');
+    assert.equal(cabecalho.paragrafosDoTitulo, 0, 'nenhum parágrafo no bloco do título');
+    assert.deepEqual(cabecalho.filhosDoTitulo, ['h1', 'span'], 'só o título e a pílula de contador');
+    // Sem vão: o cabeçalho tem a altura da linha de ações e o título fica centrado nela.
+    assert.ok(Math.abs(cabecalho.topo.altura - cabecalho.acoes.altura) <= 1, `cabeçalho com ${cabecalho.topo.altura} px, ações com ${cabecalho.acoes.altura} px`);
+    assert.ok(Math.abs((cabecalho.titulo.topo + cabecalho.titulo.base) / 2 - (cabecalho.acoes.topo + cabecalho.acoes.base) / 2) <= 1, 'título centrado na linha das ações');
+  });
+
   await teste('Seleciona a Biblioteca inteira além da janela e além de uma página, sem carregar linhas, miniaturas ou resumos', async () => {
     await iniciar();
     const antes = { linhas: (await idsDesenhados()).length, imagens: await page.locator('#corpo-biblioteca img').count(), pedidos: pedidos.length };

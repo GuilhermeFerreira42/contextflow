@@ -120,7 +120,18 @@ const teste = async (nome, fn) => {
   total++;
   try { await fn(); console.log(`PASS ${nome}`); }
   catch (e) { falhas.push(nome); console.error(`FAIL ${nome}: ${e.stack}`); await page.screenshot({ path: join(evidencia, `notificacoes-falha-${total}.png`) }).catch(() => {}); }
-  finally { soltarTodos(); }
+  finally {
+    soltarTodos();
+    // Um cenário que falha não pode derrubar os seguintes: o painel de leitura
+    // é modal e bloquearia os cliques.
+    await page.locator('#painel-leitura').isVisible()
+      .then(async (visivel) => {
+        if (!visivel) return;
+        await page.locator('#fechar-painel').click();
+        await page.waitForFunction(() => document.querySelector('#painel-leitura').hidden);
+      })
+      .catch(() => {});
+  }
 };
 
 try {
@@ -272,8 +283,13 @@ try {
     assert.ok(nova && !nova.lida);
     await irPara('biblioteca');
     await abrirSino(antes.total);
+    // A remoção é assíncrona e só acontece depois que o vídeo abre. Ler o total
+    // no mesmo instante corre contra a exclusão: a leitura do teste pode chegar
+    // ao motor antes do DELETE do navegador. O teste espera a resposta do DELETE.
+    const exclusao = page.waitForResponse(r => r.request().method() === 'DELETE' && r.url().endsWith(`/api/notificacoes/${nova.id}`));
     await page.locator(`#lista-notificacoes .notificacao[data-id="${nova.id}"] .notificacao-corpo`).click();
     await page.waitForFunction(() => !document.querySelector('#painel-leitura').hidden && document.querySelector('#painel-titulo').textContent.includes('Vídeo vidN0000002'));
+    assert.equal((await exclusao).status(), 200, 'a remoção responde 200');
     const depois = await notificacoes();
     assert.equal(depois.total, antes.total - 1, 'removida depois de abrir com sucesso');
     assert.ok(!depois.itens.some(n => n.id === nova.id));
