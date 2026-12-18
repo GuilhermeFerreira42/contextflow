@@ -286,10 +286,11 @@ try {
     // 1º clique (sobre a palavra): A–Z.
     await ordenar(() => clicarCabecalho('titulo', 0.07), asc[0]);
     await conferirSeta('titulo', 'asc');
+    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-01-asc.png') });
     // 2º clique (área vazia da célula): Z–A.
     await ordenar(() => clicarCabecalho('titulo', 0.6), desc[0]);
     await conferirSeta('titulo', 'desc');
-    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-01-desc.png') });
+    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-02-desc.png') });
     // 3º clique (junto da divisória, sem alcançá-la): A–Z de novo.
     const antes = await page.locator('th[data-coluna="titulo"]').boundingBox();
     const divisor = await page.locator('th[data-coluna="titulo"] [role="separator"]').boundingBox();
@@ -349,7 +350,7 @@ try {
     await irAoFim(descCanal.at(-1), DO_CANAL);
     const caudaDesc = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')].map(tr => tr.dataset.id));
     assert.deepEqual(caudaDesc, descCanal.slice(descCanal.length - caudaDesc.length), 'o fim da lista é o fim da ordem esperada');
-    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-02-fim-desc.png') });
+    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-03-fim-desc.png') });
 
     // Filtros e seleção continuam como estavam.
     assert.equal(await page.locator('#filtro-canal').inputValue(), 'canal-alfa');
@@ -422,7 +423,7 @@ try {
     await page.waitForFunction(w => Math.round(document.querySelector('th[data-coluna="titulo"]').getBoundingClientRect().width) === w, largura + 80);
     assert.equal(await page.locator('th[data-ordenacao="titulo"]').getAttribute('aria-sort'), 'ascending');
     assert.equal(await primeiroId(), asc[0]);
-    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-03-independencia.png') });
+    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-04-independencia.png') });
 
     // Recarregar: ordenação, ordem das colunas e largura continuam.
     await page.reload();
@@ -458,7 +459,7 @@ try {
     await conferirSeta('titulo', 'asc');
     const estouro = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(estouro <= 0, `sem rolagem horizontal (${estouro}px)`);
-    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-04-estreita.png') });
+    await page.screenshot({ path: join(evidencia, 'ordenacao-titulo-05-estreita.png') });
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => {

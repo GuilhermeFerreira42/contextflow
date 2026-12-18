@@ -113,3 +113,28 @@ Enquanto um painel (Filtros ou Visualização) estiver aberto, o cartão de acom
 - A validação usa duplo de yt-dlp e provedor de resumo controlado; não é serviço, modelo nem YouTube real.
 - A regra do item 3.3 depende de `:has()`, já usado neste CSS.
 - Testes existentes que usam `#filtro-resumo` (`revisao-biblioteca`, `filtro-situacao`, `biblioteca-cenarios`) são atualizados no mesmo commit da fatia 3.
+
+## 9. Andamento (18/12/2026)
+
+Implementada na branch `arena/031ac07a-contextflow`, sobre `1dff9fe` (F6). A branch não foi enviada ao GitHub.
+
+| Fatia | Commit | Conteúdo |
+|---|---|---|
+| SPEC | `1ec532c` | este documento |
+| 1 | `e9985d1` | cartão de acompanhamento sai da frente do painel; duas provas novas em `ordem-colunas` (12/12) |
+| 2 | `54fe00f` | botão de ordenação ocupa a célula até a divisória; suíte `ordenacao-titulo` (5/5) |
+| 3 | `7d4d9b8` | filtro "Situação do resumo" no lugar do filtro "Resumo"; testes atualizados |
+| 4 | este | validação completa, documentação, continuidade e relatório |
+
+Sobre a medida do item 1 (cartão × painel em 390×844): o registro original
+diz "25 dos 44 controles do painel"; execuções posteriores da mesma sonda, com
+a regra da fatia 1 desligada, mediram 26 e 27. A diferença vem de controles
+que ficam exatamente na borda do cartão e entram ou saem da conta conforme o
+arredondamento de subpixel da execução. O que vale para a entrega: com a
+correção, nenhum controle fica coberto, em 1440×1000 e em 390×844
+(`ordem-colunas`, cenário do cartão).
+
+Ajustes de teste fora dos três itens, feitos na validação final:
+`leitura-grade.mjs` passou a medir a altura da linha já assentada (a linha
+fica 1 px mais alta por um quadro quando a miniatura é refeita, e a referência
+à linha pode ficar solta quando uma nova consulta refaz as linhas).

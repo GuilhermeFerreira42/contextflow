@@ -4,6 +4,133 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Entrega — Ajustes da revisão F6: ordem das colunas, ordenação por título e filtro "Situação do resumo" (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, sobre a entrega da F6 (`1dff9fe`), o proprietário pediu três
+ajustes sem perder o que estava entregue: (1) ordem das colunas no painel
+Visualização; (2) ordenação por título no cabeçalho "Vídeo"; (3) filtro
+"Situação do resumo" no lugar do filtro "Resumo". A
+[SPEC](specs/f6-ajustes-ordem-ordenacao-situacao.md) foi escrita antes de
+qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`. F7, F8, sincronização entre dispositivos e vídeo
+de pré-homologação continuam fora do escopo. A branch **não foi enviada ao
+GitHub**: não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `1ec532c` | SPEC dos três ajustes |
+| `e9985d1` | fatia 1: ordem das colunas — o cartão sai da frente do painel; duas provas novas |
+| `54fe00f` | fatia 2: ordenação por título — o cabeçalho inteiro ordena; suíte nova |
+| `7d4d9b8` | fatia 3: filtro "Situação do resumo" no lugar do filtro "Resumo" |
+| este | fatia 4: validação completa, documentação, continuidade e relatório |
+
+**Item 1 — ordem das colunas.** A entrega da F6 já trazia arraste e botões
+"mover para cima/baixo", coluna de seleção fixa, persistência na navegação, no
+recarregamento e ao reabrir o painel, ocultar/mostrar preservando posição e
+largura e "Restaurar ordem padrão" restaurando só a ordem; tudo isso foi
+reconferido, sem alteração. O defeito encontrado: com um trabalho ativo, o
+cartão de acompanhamento flutuava por cima do painel Visualização e, em
+390×844, cobria controles do painel (25 a 27 dos 44 controles, conforme a
+execução). Correção: enquanto `#painel-filtros` ou `#painel-colunas` está
+aberto, o cartão é oculto por CSS (`:has()`, seletor já usado no arquivo) e
+volta ao mesmo estado quando o painel fecha. Sem estado novo e sem mudança no
+módulo do cartão. `ordem-colunas` passou de 10 para 12 cenários: preservação de
+seleção, posição da lista, virtualização, leitura e modos; e cartão com
+trabalho ativo em 1440×1000 e 390×844.
+
+**Item 2 — ordenação por título.** O motor já ordenava por título o conjunto
+filtrado inteiro antes de paginar e o cabeçalho já alternava A–Z/Z–A com seta e
+`aria-sort` corretos. O defeito, reproduzido em Chromium real: só os cerca de
+50 px da palavra "Vídeo" respondiam ao clique — o resto da célula mostrava
+cursor de clique e não fazia nada — e havia uma faixa morta de 6 px ao lado da
+divisória de redimensionamento. Correção (CSS): o botão de ordenação de cada
+cabeçalho ocupa a célula até onde começa a divisória; a divisória continua
+redimensionando e não ordena. O motor não mudou. Suíte nova
+`test:e2e:ordenacao-titulo` (5 cenários): qualquer ponto da célula ordena
+(mouse, Enter, Espaço e toque); clique na divisória não ordena; seta e
+`aria-sort` nas duas direções; ordem conferida de 20 em 20 linhas contra a
+ordem completa da API com o filtro de canal (520 resultados, mais de uma
+página); seleção e filtros preservados; independência entre ordenar, mover
+coluna e redimensionar, com recarregamento; 390×844 sem sobreposição nem
+rolagem horizontal.
+
+**Item 3 — filtro "Situação do resumo".** O seletor "Resumo" (Com resumo / Sem
+resumo) saiu do painel e a interface deixou de enviar `temResumo`; a API
+continua aceitando o parâmetro. O filtro oferece "Todos" mais as situações que
+a coluna usa — Pronto, Gerando, Falhou, Sem resumo — pelo catálogo do motor, o
+mesmo do selo e da ordenação. "Todos" é o estado sem situação marcada: fica
+marcado exatamente quando nenhuma situação está, marcá-lo desmarca as
+situações, marcar uma situação o desmarca, desmarcar a última devolve "Todos";
+sem situação marcada, a consulta não leva `situacoes`. O chip passou a dizer
+"Situação do resumo: …"; "Estado" (do vídeo) continua um filtro separado.
+Contador, chips e "Limpar filtros" seguem o conjunto marcado; a seleção é
+preservada. Sem catálogo (motor anterior ou falha), as situações somem,
+"Todos" permanece, o motivo fica visível e há "Tentar de novo".
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, sobre a árvore final):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 351 testes, 351 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | "TUDO OK" |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:ordem-colunas` | 12/12 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 (novo) |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 (8 execuções seguidas) |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 16 suítes E2E (137 cenários) e a suíte CDP (57 cenários), todas aprovadas,
+sem exceção de JavaScript na página.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface (o `tsconfig` exclui a
+  interface); os módulos tocados passaram por `node --check` e pelas suítes E2E.
+- Branch local, sem PR. Aceite humano pendente. O vídeo de pré-homologação não
+  foi produzido: depende de autorização.
+- Fora dos três itens, dois comportamentos anteriores a esta entrega foram
+  observados e **não** alterados: (a) o virtualizador congela a posição no
+  primeiro evento que agenda o redesenho — se um redesenho já agendado é
+  ultrapassado pelo último scroll do mesmo quadro, a janela fica na posição
+  anterior até o próximo evento de scroll; (b) a linha da grade fica 1 px mais
+  alta por um quadro quando a miniatura é refeita. Os testes novos medem o
+  estado assentado. `leitura-grade.mjs` foi ajustado por isso: a medição da
+  altura passou a esperar a linha assentar e a procurar a linha a cada quadro
+  (a referência antiga ficava solta quando uma nova consulta refazia as
+  linhas).
+
+**Evidências (fora do Git):** `Continuidade de Projeto/revisao-f6-ajustes-2026-12-18/`
+— `capturas/` (113 arquivos, incluindo `ordem-colunas-06-cartao-390.png`,
+`ordenacao-titulo-01-asc.png` e `filtro-situacao-02-multipla.png`),
+`typecheck.log`, `npm-test.log`, `build.log`, `verificar.log`,
+`validacao-resumo.txt`, `e2e-resumo.txt`, `e2e-<suíte>.log` e
+`relatorio-entrega.md`.
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre envio ao GitHub e PR; autorizar ou
+não o vídeo de pré-homologação. F7 e F8 não foram iniciadas e exigem SPEC
+própria.
+
 ## Entrega — SPEC F6: estilos, filtros, colunas, resultado de playlist/lote e appearance progressiva (18/12/2026; implementada; aceite humano pendente)
 
 Em 18/12/2026, o proprietário pediu a regressão das opções de estilo
@@ -17,18 +144,14 @@ GitHub**: não há PR.
 
 | Commit | Conteúdo |
 |---|---|
-| `1a9ee48` | SPEC e fatias 1 a 3: prioridade 0, filtro de situação, ordem de colunas |
-| `1171e4e` | fatia 4: resultado de playlist/lote e appearance progressiva (itens 3 e 4) |
-| `bcf9780` | duas corridas da interface, encontradas na validação da fatia 4 |
-| `a0449d7` | fatia 5: organização modular das partes tocadas (item 5) |
-| este | fatia 6: validação completa, documentação, continuidade e relatório |
+| `1dff9fe` | SPEC e fatias 1 a 6: prioridade 0, filtro de situação, ordem de colunas, resultado de playlist/lote, appearance progressiva, corridas da interface, organização modular, validação, documentação e continuidade |
 
-As fatias 1 a 3 estão em um único commit porque o ambiente foi recriado no meio
-do trabalho: os commits individuais e os logs de E2E da primeira sessão não
-existem neste clone. As mudanças estavam preservadas na árvore de trabalho e
-foram regravadas em `1a9ee48`, revalidadas sem navegador (typecheck, `npm
-test`, build e fumaça). A validação em navegador real dessas fatias é a da
-árvore completa, feita a partir da fatia 4.
+Registro corrigido em 18/12/2026: o ambiente foi recriado no meio do trabalho.
+Neste clone os commits individuais (`1a9ee48`, `1171e4e`, `bcf9780`,
+`a0449d7`) e os logs de E2E da primeira sessão não existem; as mudanças
+estavam preservadas na árvore de trabalho e foram regravadas em `1dff9fe`,
+revalidadas sem navegador (typecheck, `npm test`, build e fumaça). A validação
+em navegador real é a da árvore completa.
 
 **Prioridade 0 — as opções de estilo não podem desaparecer.** Duas causas,
 ambas reproduzidas em Chromium real: (1) a interface é lida do disco a cada
@@ -94,7 +217,7 @@ demais filtros). Mesma suíte do item 3.
 `faixa-atividade.js` (`aplicacao.js` de 1268 para 877 linhas). Sem segunda
 fila nem catálogo paralelo.
 
-**Corridas da interface (`bcf9780`), fora do escopo da SPEC.** (1) Repetir um
+**Corridas da interface (em `1dff9fe`), fora do escopo da SPEC.** (1) Repetir um
 trabalho pelo cartão de acompanhamento com um ciclo da fila em andamento: a
 leitura que chegava era a de antes do clique, o acompanhamento parava e a
 conclusão passava despercebida (prévia do resumo desatualizada até recarregar).
@@ -147,12 +270,12 @@ na página.
 - Branch local, sem PR. Aceite humano pendente. O vídeo de pré-homologação
   (item 8 do pedido) não foi produzido: depende de autorização.
 
-**Evidências (fora do Git):** `Continuidade de Projeto/revisao-f6-2026-12-18/`
-— `base-reconstruida/` (logs de `1a9ee48`), `item-3-4-resultado-entradas/`
-(fatia 4), `item-5-organizacao-modular/` (fatia 5), `item-6-validacao-final/`
-(validação final) e `relatorio-entrega.md`. Cada pasta de fatia tem
-`typecheck.log`, `npm-test.log`, `build.log`, `verificar.log`,
-`e2e-resumo.txt` (código de saída por suíte), `e2e-<suíte>.log` e `capturas/`.
+**Evidências (fora do Git):** a pasta `Continuidade de Projeto/revisao-f6-2026-12-18/`
+**não existe neste ambiente** (perdida na recriação; ver o registro corrigido
+acima). A validação da F6 foi repetida em 18/12/2026 sobre `1dff9fe`, antes dos
+ajustes: typecheck, 351 testes, build, fumaça, `ordem-colunas` 10/10 e
+`filtro-situacao` 9/9; depois deles, as 16 suítes e a suíte CDP passam de novo
+(evidências em `revisao-f6-ajustes-2026-12-18/`).
 
 **Próxima ação:** aceite do proprietário sobre a branch
 `arena/031ac07a-contextflow`; decidir sobre envio ao GitHub e PR; autorizar ou

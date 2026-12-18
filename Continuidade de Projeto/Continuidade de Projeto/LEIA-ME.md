@@ -1,11 +1,51 @@
-# Retomada vigente — regressão de estilos, filtros, colunas e importações — 18/12/2026
+# Retomada vigente — ajustes da revisão F6: ordem, título e situação do resumo — 18/12/2026
+
+Base `1dff9fe` (entrega da F6, sobre `be4f903`, PR #3), branch
+`arena/031ac07a-contextflow`, **não enviada ao GitHub**. A
+[SPEC dos ajustes](../../docs/specs/f6-ajustes-ordem-ordenacao-situacao.md) foi
+implementada em `1ec532c` (SPEC), `e9985d1` (ordem das colunas), `54fe00f`
+(ordenação por título) e `7d4d9b8` (filtro "Situação do resumo"); a validação
+completa, a documentação canônica e este registro entram no commit da fatia 4.
+
+O que mudou: o cartão de acompanhamento sai da frente enquanto o painel
+Filtros ou Visualização está aberto (em tela estreita ele cobria controles do
+painel); o cabeçalho "Vídeo" inteiro ordena por título, sem faixa morta ao lado
+da divisória de redimensionamento; o filtro "Resumo" (Com resumo / Sem resumo)
+saiu e no lugar fica "Situação do resumo", com "Todos" mais Pronto, Gerando,
+Falhou e Sem resumo, o mesmo critério do selo e da ordenação, e chip
+"Situação do resumo: …". O motor não mudou; a API continua aceitando
+`temResumo`, mas nenhuma tela o envia.
+
+Validação em Linux (Node v22.22.3, Chromium headless 141, provedor HTTP
+controlado, ingestão simulada), sobre a árvore final: 351 testes aprovados e
+nenhum ignorado, 57/57 CDP e 16 suítes E2E aprovadas (137 cenários); typecheck,
+build e fumaça OK.
+
+Limitações: nenhum serviço real; medido só no Chromium 141 em Linux;
+`typecheck` não cobre o JavaScript da interface; dois comportamentos anteriores
+não foram alterados (o virtualizador congela a posição no primeiro evento que
+agenda o redesenho; a linha fica 1 px mais alta por um quadro quando a
+miniatura é refeita). Detalhes no
+[estado canônico](../../docs/estado-atual.md).
+
+Evidências (fora do Git): `../revisao-f6-ajustes-2026-12-18/` — `capturas/`,
+`typecheck.log`, `npm-test.log`, `build.log`, `verificar.log`,
+`validacao-resumo.txt`, `e2e-resumo.txt`, `e2e-<suíte>.log` e
+`relatorio-entrega.md`.
+
+Próxima ação: aceite do proprietário; decidir sobre envio ao GitHub e PR;
+autorizar ou não o vídeo de pré-homologação. F7 e F8 não foram iniciadas.
+
+---
+
+# Histórico — regressão de estilos, filtros, colunas e importações — 18/12/2026
 
 Base `contextflow_node` em `be4f903` (PR #3), branch `arena/031ac07a-contextflow`,
 **não enviada ao GitHub**. A
 [SPEC F6](../../docs/specs/f6-regressao-estilos-filtros-colunas-importacoes.md)
-foi implementada em `1a9ee48` (SPEC e fatias 1 a 3), `1171e4e` (fatia 4),
-`bcf9780` (corridas da interface) e `a0449d7` (fatia 5); a documentação canônica
-e este registro entram no commit da fatia 6.
+foi implementada e está toda em `1dff9fe` neste clone. Registro corrigido em
+18/12/2026: os commits `1a9ee48`, `1171e4e`, `bcf9780` e `a0449d7` citados
+antes não existem aqui (o ambiente foi recriado no meio do trabalho).
 
 O que mudou: opções de estilo que não desaparecem com motor antigo ou
 configuração salva inválida; filtro de situação do resumo com regra única; ordem
@@ -30,9 +70,12 @@ depois da correção das corridas (antes dela, 1 de 12 execuções de
 `test:e2e:resumos` falhou com duas suítes em paralelo). Detalhes no
 [estado canônico](../../docs/estado-atual.md).
 
-Evidências (fora do Git): `../revisao-f6-2026-12-18/` — `base-reconstruida/`,
-`item-3-4-resultado-entradas/`, `item-5-organizacao-modular/`,
-`item-6-validacao-final/` e `relatorio-entrega.md`.
+Evidências (fora do Git): a pasta `../revisao-f6-2026-12-18/` **não existe
+neste ambiente** (perdida na recriação). A validação foi repetida sobre
+`1dff9fe` antes dos ajustes (typecheck, 351 testes, build, fumaça,
+`ordem-colunas` 10/10 e `filtro-situacao` 9/9) e de novo depois deles, com as
+16 suítes e a suíte CDP aprovadas — evidências em
+`../revisao-f6-ajustes-2026-12-18/`.
 
 Próxima ação: aceite do proprietário; decidir sobre envio ao GitHub e PR;
 autorizar ou não o vídeo de pré-homologação. F7 e F8 não foram iniciadas.

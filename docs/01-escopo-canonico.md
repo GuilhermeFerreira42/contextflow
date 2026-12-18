@@ -61,7 +61,8 @@ memória/RAG/chat em V1.
 | Banco | SQLite via `node:sqlite` nativo; driver isolado em `persistencia/banco.ts` | decisão final medida e registrada na SPEC F2 |
 | ORM | Sem ORM; repositórios próprios sobre o adaptador SQLite | SPEC F2 e implementação vigente |
 | Estilos de resumo | Catálogo estável de nove estilos; Personalizado usa o comando das Configurações; só Configurações altera o padrão global; a escolha pontual vale para aquela geração ou envio | SPECs `f6-presets-e-rolagem-resumos` e `f6-estilo-padrao-e-selecao-resumos`, aprovadas pelo proprietário |
-| Biblioteca e Importações | Filtro por situação do resumo (com ou sem versão pronta); ordenação em todos os cabeçalhos de dados; "Limpar filtros" ao lado de "Filtros", visível com qualquer filtro ativo; ação "Abrir na Biblioteca" para o item importado que já existe na Biblioteca | SPEC `f6-revisao-biblioteca-importacoes`, autorizada pelo proprietário |
+| Biblioteca e Importações | Filtro por situação do resumo — Todos, Pronto, Gerando, Falhou, Sem resumo, o mesmo critério do selo e da ordenação; substituiu em 18/12/2026 o filtro "Resumo" (com ou sem versão pronta) | SPECs `f6-revisao-biblioteca-importacoes` e `f6-ajustes-ordem-ordenacao-situacao`, autorizadas pelo proprietário |
+| Biblioteca e Importações | Ordenação em todos os cabeçalhos de dados: qualquer ponto da célula ordena e a divisória de redimensionamento não intercepta o clique; ordem das colunas no painel Visualização, com o cartão de acompanhamento saindo da frente do painel; "Limpar filtros" ao lado de "Filtros", visível com qualquer filtro ativo; ação "Abrir na Biblioteca" para o item importado que já existe na Biblioteca | SPECs `f6-revisao-biblioteca-importacoes` e `f6-ajustes-ordem-ordenacao-situacao`, autorizadas pelo proprietário |
 
 ## Não inferir sem nova decisão
 

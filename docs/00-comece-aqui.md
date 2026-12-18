@@ -18,6 +18,14 @@ organização modular (SPEC `specs/f6-regressao-estilos-filtros-colunas-importac
 implementadas e testadas em Linux com provedor HTTP controlado e ingestão
 simulada, na branch `arena/031ac07a-contextflow` (ainda não enviada ao GitHub);
 aceite humano pendente.
+**Ainda em 18/12/2026 (ajustes da revisão F6):** ordem das colunas no painel
+Visualização (o cartão de acompanhamento sai da frente do painel), ordenação por
+título em qualquer ponto do cabeçalho "Vídeo" e filtro "Situação do resumo"
+(Todos, Pronto, Gerando, Falhou, Sem resumo) no lugar do filtro "Resumo"
+(SPEC `specs/f6-ajustes-ordem-ordenacao-situacao.md`), implementados e testados
+em Linux com provedor HTTP controlado e ingestão simulada, na mesma branch
+`arena/031ac07a-contextflow` (ainda não enviada ao GitHub); aceite humano
+pendente.
 Base documental: pacote `ContextFlow_Pacote_Execucao_V1` (2026-11-18). Estado vivo em
 `docs/estado-atual.md`.
 
@@ -102,8 +110,9 @@ Continuidade de Projeto/  → materiais operacionais FORA do Git
 As SPECs de cada fatia estão em `docs/specs/` (`f1-esqueleto.md`,
 `f2-persistencia.md`, `f3-ingestao.md`, `f4-trabalhos.md`). Leia só a que interessa à sua fatia.
 As SPECs de F6 estão em `docs/specs/f6-*.md`; a mais recente é
-`f6-regressao-estilos-filtros-colunas-importacoes.md`, implementada em 18/12/2026
-(a anterior, `f6-revisao-biblioteca-importacoes.md`, em 17/12/2026).
+`f6-ajustes-ordem-ordenacao-situacao.md`, implementada em 18/12/2026 (antes
+dela, no mesmo dia, `f6-regressao-estilos-filtros-colunas-importacoes.md`; a
+anterior, `f6-revisao-biblioteca-importacoes.md`, em 17/12/2026).
 
 ## Regra de execução
 

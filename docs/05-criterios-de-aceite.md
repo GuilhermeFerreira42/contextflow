@@ -158,7 +158,7 @@ identificada na árvore local. Homologação humana continua separada.
 | U2 | Colunas ocultam/exibem e a escolha persiste | ✅ |
 | U3 | Modo compacto reduz a altura real da linha | ✅ |
 | U4 | Ordenação por título/canal/data pelo cabeçalho | ✅ |
-| U5 | Filtros de estado, canal, playlist, coleção e "com resumo" | ✅ |
+| U5 | Filtros de estado, canal, playlist, coleção e situação do resumo (desde 18/12/2026; antes, "com resumo") | ✅ |
 | U6 | Painel abre com dados completos, resumo e transcrição | ✅ |
 | U7 | Fechar o painel preserva busca, filtros e posição | ✅ |
 | U8 | Árvore lista canais, playlists, datas e coleções | ✅ |
@@ -200,7 +200,7 @@ descartáveis, provedor HTTP controlado e ingestão simulada.
 
 | # | Cenário da SPEC | Status |
 |---|---|---|
-| R1 | Filtro de resumo: Todos, Com resumo, Sem resumo (pendente e falha contam); combina com outro filtro; vale para o conjunto inteiro | ✅ aprovado |
+| R1 | Filtro de resumo: Todos, Com resumo, Sem resumo (pendente e falha contam); combina com outro filtro; vale para o conjunto inteiro | ✅ aprovado em 17/12; **substituído em 18/12** pelo filtro de situação do resumo (S7 e S8) |
 | R2 | Limpar filtros ao lado de Filtros: painel fechado, recorte da barra lateral e busca; seleção preservada | ✅ aprovado |
 | R3 | Coluna de seleção não ordena | ✅ aprovado |
 | R4 | Ordenação nos sete cabeçalhos, nas duas direções, sobre mais de uma página; indicador visível; vazias no fim | ✅ aprovado |
@@ -212,6 +212,32 @@ descartáveis, provedor HTTP controlado e ingestão simulada.
 | R10 | Só a leitura de estilos mais recente escreve no cache | ✅ aprovado |
 | — | Exceções JavaScript na página | ✅ nenhuma |
 | — | **Aceite do proprietário** | ⬜ **pendente** |
+
+### Aceite da SPEC dos ajustes da revisão F6 (18/12/2026)
+
+Cenários da SPEC `specs/f6-ajustes-ordem-ordenacao-situacao.md`, executados em
+Chromium real (Linux, headless 141), com aplicação e SQLite descartáveis,
+provedor HTTP controlado e ingestão simulada.
+
+| # | Cenário | Teste | Status |
+|---|---|---|---|
+| S1 | Ordem por arraste e por botões (clique, teclado e toque) | `ordem-colunas` | ✅ aprovado |
+| S2 | Persistência: navegar, recarregar, reabrir o painel | `ordem-colunas` | ✅ aprovado |
+| S3 | Ocultar e mostrar: posição e largura mantidas | `ordem-colunas` | ✅ aprovado |
+| S4 | "Restaurar ordem padrão": só a ordem volta | `ordem-colunas` | ✅ aprovado |
+| S5 | Título nas duas direções, com mais de uma página: seta visível e `aria-sort` | `ordenacao-titulo` | ✅ aprovado |
+| S6 | Independência: ordenar, mover coluna e redimensionar não se desfazem | `ordenacao-titulo` | ✅ aprovado |
+| S7 | Cada situação combinada com canal e busca, sobre o conjunto inteiro | `filtro-situacao` | ✅ aprovado |
+| S8 | Coerência: selo da linha = situação filtrada = contagem; chip "Situação do resumo: …" | `filtro-situacao` | ✅ aprovado |
+| S9 | Preservação: seleção, leitura e virtualizador ao mudar filtros, ordenar e mover | `filtro-situacao`, `ordenacao-titulo`, `ordem-colunas` | ✅ aprovado |
+| S10 | 1440×1000 e 390×844, com e sem trabalho ativo: sem controles sobrepostos, sem rolagem horizontal | `ordem-colunas`, `filtro-situacao`, `ordenacao-titulo` | ✅ aprovado |
+| — | Exceções JavaScript na página | todas | ✅ nenhuma |
+| — | **Aceite do proprietário** | — | ⬜ **pendente** |
+
+O painel de leitura é modal: com ele aberto, filtros e cabeçalhos ficam atrás
+dele. Em S9, "leitura preservada" é conferida como no teste de ordem das
+colunas: depois de mudar os filtros com linhas marcadas, o painel do vídeo
+marcado abre com o resumo e fechar não mexe na lista.
 
 ### O que a F3 mudou nesta matriz
 

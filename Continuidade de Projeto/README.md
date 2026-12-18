@@ -1,13 +1,25 @@
 # Memória do ContextFlow Node
 
+Em 18/12/2026, sobre a entrega da F6, o proprietário pediu três ajustes: ordem
+das colunas no painel Visualização, ordenação por título no cabeçalho "Vídeo" e
+filtro "Situação do resumo" no lugar do filtro "Resumo". A
+[SPEC dos ajustes](../docs/specs/f6-ajustes-ordem-ordenacao-situacao.md) foi
+implementada e validada tecnicamente em 18/12/2026 na branch
+`arena/031ac07a-contextflow`, ainda não enviada ao GitHub; o aceite do
+proprietário está pendente. Os logs e capturas ficam em
+`revisao-f6-ajustes-2026-12-18/`, fora do Git, e o registro de leitura no topo
+de `Continuidade de Projeto/LEIA-ME.md`.
+
 Em 18/12/2026, o proprietário pediu a regressão das opções de estilo e cinco
 itens (filtro de situação do resumo, ordem das colunas, resultado de
 playlist/lote, appearance progressiva e organização modular). A
 [SPEC F6](../docs/specs/f6-regressao-estilos-filtros-colunas-importacoes.md) foi
 implementada e validada tecnicamente em 18/12/2026 na branch
 `arena/031ac07a-contextflow`, ainda não enviada ao GitHub; o aceite do
-proprietário está pendente. Os logs e capturas ficam em `revisao-f6-2026-12-18/`,
-fora do Git, e o registro de leitura no topo de
+proprietário está pendente. Neste ambiente a pasta de logs e capturas
+`revisao-f6-2026-12-18/` **não existe** (perdida na recriação do ambiente); os
+commits individuais citados no registro também não existem neste clone — a
+entrega está toda em `1dff9fe`. O registro de leitura está no topo de
 `Continuidade de Projeto/LEIA-ME.md`.
 
 Em 16/12/2026, o proprietário aprovou o estilo padrão e a escolha de estilo

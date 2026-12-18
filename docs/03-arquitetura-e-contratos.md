@@ -124,6 +124,18 @@ interface exibe. As rotas de `/api/trabalhos` e `/api/ingestao` e a execução d
 um item de importação vivem em `trabalhos/rotas.ts`, `ingestao/rotas.ts` e
 `trabalhos/processar-importacao.ts`; `aplicacao.ts` compõe.
 
+**Ajustes da revisão F6 (SPEC `f6-ajustes-ordem-ordenacao-situacao`).** Nenhuma
+rota, parâmetro ou contrato muda. `GET /api/biblioteca?temResumo=` continua
+aceito e testado, mas nenhuma tela o envia: a interface usa `situacoes` (ids do
+catálogo de `GET /api/biblioteca/situacoes-resumo`) e não envia `situacoes`
+quando nada está marcado ("Todos"). A ordenação por título continua no motor
+(`ORDER BY` sobre o conjunto filtrado, cursor por `(expressão, criado_em, id)`,
+preferência em `sessionStorage` `contextflow.biblioteca.ordem`); mudou apenas o
+CSS do botão de ordenação, que ocupa a célula até a divisória de
+redimensionamento. A ordem das colunas continua em `localStorage`
+(`contextflow.biblioteca.visual`); o cartão de acompanhamento é oculto por CSS
+enquanto `#painel-filtros` ou `#painel-colunas` está aberto.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

@@ -49,6 +49,14 @@ appearance progressiva e organização modular); a Arena escreveu a SPEC
 fatias na branch `arena/031ac07a-contextflow` e registrou a validação técnica no
 estado atual. A branch não foi enviada ao GitHub. Aceite humano pendente; F7/F8
 não foram iniciadas.
+Atualização de 18/12/2026 (ajustes da revisão F6): o proprietário pediu três
+ajustes sobre a entrega da F6 — ordem das colunas no painel Visualização,
+ordenação por título no cabeçalho "Vídeo" e filtro "Situação do resumo" no lugar
+do filtro "Resumo". A Arena escreveu a SPEC
+`specs/f6-ajustes-ordem-ordenacao-situacao.md`, implementou as quatro fatias na
+branch `arena/031ac07a-contextflow` e registrou a validação técnica no estado
+atual. A branch não foi enviada ao GitHub. Aceite humano pendente; F7/F8 não
+foram iniciadas.
 
 1. `docs/00-comece-aqui.md` → escopo → decisões → `docs/estado-atual.md`.
 2. No repositório: conferir branch/HEAD e alterações locais; **não** sobrescrever

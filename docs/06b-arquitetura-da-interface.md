@@ -227,19 +227,22 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
 
 ### Revisão da Biblioteca e de Importações (SPEC `f6-revisao-biblioteca-importacoes`)
 
-- **Filtro de resumo**: `#filtro-resumo` é um `<select>` (Todos, Com resumo, Sem
-  resumo) que envia `temResumo=1|0`; "Com resumo" e "Sem resumo" aparecem como
-  filtros ativos (chips).
+- **Filtro de resumo** (17/12/2026): era `#filtro-resumo`, um `<select>` (Todos,
+  Com resumo, Sem resumo) que enviava `temResumo=1|0`. **Substituído em
+  18/12/2026** pelo filtro de situação do resumo (abaixo); a interface não
+  envia mais `temResumo`.
 - **Limpar filtros**: `#limpar-filtros` fica ao lado de `#abrir-filtros`, começa
   oculto e aparece sempre que `temFiltroAtivo()` é verdadeiro — painel, recorte
   da barra lateral (com o painel fechado) ou busca preenchida. `limparFiltros()`
-  zera busca, selects, resumo e intervalo de datas, chama `aoLimparFiltros`
+  zera busca, selects, situações do resumo e intervalo de datas, chama `aoLimparFiltros`
   (que limpa a marcação da árvore) e recarrega a lista; a seleção de vídeos
   fica.
 - **Ordenação**: os sete cabeçalhos de dados são `th[data-ordenacao]` com um
   `button` e um `span.seta-ordenacao` (triângulo desenhado por CSS,
   `aria-hidden`); a direção fica em `aria-sort` e em `data-ordenacao-direcao`. A
-  coluna de seleção não tem `data-ordenacao`.
+  coluna de seleção não tem `data-ordenacao`. Desde 18/12/2026 o `button` ocupa
+  a célula até a divisória de redimensionamento (10 px na borda direita):
+  qualquer ponto da célula ordena e a divisória redimensiona sem ordenar.
 - **Abrir na Biblioteca**: `trabalhos.js` mostra
   `button.botao-abrir-biblioteca[data-acao="biblioteca"][data-video-id]` nas
   ações do trabalho e dentro de `.item-filho-lado` quando o item traz
@@ -254,14 +257,19 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   `aplicacao.js` mostra `#aviso-versao` quando diferem. Os quatro pontos de entrada
   (Biblioteca, painel, Configurações, Adicionar link) mostram erro recuperável com
   "Tentar de novo" em vez de perder as opções.
-- **Filtro de situação do resumo.** `#filtro-situacoes-opcoes` é preenchido por
-  `GET /api/biblioteca/situacoes-resumo`; a grade exibe `video.situacaoResumo` no
+- **Filtro de situação do resumo.** `#filtro-situacoes-opcoes` traz "Todos"
+  (fixo no HTML, `#filtro-situacoes-todos`) mais as situações de `GET
+  /api/biblioteca/situacoes-resumo`; a grade exibe `video.situacaoResumo` no
   selo da coluna "Situação do resumo" e não classifica por conta própria. Cada
-  situação marcada vira chip em "Filtros ativos" e entra no contador.
+  situação marcada vira chip "Situação do resumo: …" em "Filtros ativos" e entra
+  no contador; "Todos" fica marcado exatamente quando nenhuma situação está e,
+  sem situação marcada, a consulta não leva `situacoes`.
 - **Ordem das colunas.** Em `biblioteca.js`, `ordemColunas` é a ordem das células e
   do cabeçalho; `ligarArraste` trata ponteiro, teclado e toque pela alça
   `.coluna-alca`, `moverColuna` trata os botões, e `definirOrdem` redesenha e grava
   em `contextflow.biblioteca.visual`. "Restaurar ordem padrão" mexe só na ordem.
+  Com `#painel-filtros` ou `#painel-colunas` aberto, o cartão de acompanhamento
+  é oculto por CSS e volta ao fechar (ajuste de 18/12/2026).
 - **Resultado de playlist/lote.** `resultados-importacao.js` é a fonte única de
   rótulos e contadores; `trabalhos.js` desenha a sub-linha do pai ("Lendo playlist ·
   N itens encontrados" enquanto `descoberto` é falso; depois `${terminados}/${total}`
@@ -277,6 +285,28 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
 - **Organização.** `aplicacao.js` ficou com estado da sessão, navegação, costura
   entre módulos e boot; `importacao-ui.js` responde pelos formulários de Importações
   e pela mensagem de resultado do último trabalho pedido ali.
+
+### Ajustes da revisão F6 (SPEC `f6-ajustes-ordem-ordenacao-situacao`)
+
+- **Ordem das colunas.** Em relação à entrega da F6 mudou o cartão de
+  acompanhamento: `body:has(#painel-filtros:not([hidden])) .cartao-acompanhamento,
+  body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento { display: none }`.
+  Em tela estreita o cartão cobria controles do painel Visualização. É só CSS:
+  lê o `hidden` real dos painéis, não cria atributo nem estado paralelo.
+- **Ordenação por título.** O motor já ordenava o conjunto filtrado antes de
+  paginar e o cabeçalho já alternava A–Z/Z–A com seta e `aria-sort`. O que
+  mudou: o botão de ordenação passou a ocupar a célula até a divisória
+  (`width: calc(100% + 16px)`, `margin-left: -10px`, `padding: 0 0 0 10px`,
+  `height: 100%`, `min-height: 38px`). Antes só a palavra respondia ao clique,
+  embora a célula inteira mostrasse cursor de clique, e havia uma faixa morta
+  de 6 px ao lado da divisória.
+- **Filtro "Situação do resumo".** O `<select id="filtro-resumo">` saiu do HTML
+  e `temResumo` deixou de ser enviado (a API continua aceitando). O campo
+  `#filtro-situacoes` traz "Todos" mais o catálogo do motor;
+  `sincronizarTodos()` mantém "Todos" marcado exatamente quando nenhuma
+  situação está; marcar "Todos" desmarca as situações, marcar uma situação
+  desmarca "Todos" e desmarcar a última devolve "Todos". Sem catálogo, as
+  situações somem, "Todos" fica e o motivo aparece com "Tentar de novo".
 
 ## Árvore lateral
 
