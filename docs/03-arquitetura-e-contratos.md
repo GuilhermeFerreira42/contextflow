@@ -136,6 +136,30 @@ redimensionamento. A ordem das colunas continua em `localStorage`
 (`contextflow.biblioteca.visual`); o cartão de acompanhamento é oculto por CSS
 enquanto `#painel-filtros` ou `#painel-colunas` está aberto.
 
+**Seleção de todos os resultados e notificações (SPEC
+`f7-selecao-resultados-notificacoes`).** `GET /api/biblioteca/ids` devolve
+`{ ids, total }` do conjunto filtrado inteiro: aceita os mesmos filtros de
+`GET /api/biblioteca` (`busca`, `estado`, `canalId`, `colecaoId`, `playlistId`,
+`temResumo`, `situacoes`, `importadoDe`, `importadoAte`) e ignora ordenação,
+cursor e limite; a condição de filtro é montada por uma função única usada
+pelas duas rotas; id de situação desconhecido é 422; a rota é literal e vem
+antes de `/api/biblioteca/:id`. O módulo `notificacoes` tem quatro arquivos:
+`regras.ts` (evento, textos e motivo por código de erro), `repositorio.ts`
+(tabela, chave única, paginação), `servico.ts` (criação na transição terminal) e
+`rotas.ts` (HTTP). A migração 8 cria a tabela `notificacoes` sem chave
+estrangeira; a ligação com vídeo e trabalho é por id e a disponibilidade é
+resolvida na leitura. A notificação nasce no fim da transição terminal do
+trabalho, dentro da mesma transação (`definirObservadorTerminal` em
+`persistencia/repositorio-trabalhos.ts`), uma por trabalho raiz ou por grupo de
+resumos (`lote:<chave da requisição>`, `auto:<id da raiz>`); item de
+playlist/lote nunca notifica e o polling da interface não cria notificação.
+Rotas: `GET /api/notificacoes?limite=&cursor=` (1 a 100, padrão 20; cursor
+inválido é 422) → `{ itens, proximoCursor, naoLidas, total }`, `POST
+/api/notificacoes/:id/ler`, `DELETE /api/notificacoes/:id` e `DELETE
+/api/notificacoes`; id desconhecido é 404. Nenhuma delas toca vídeos, resumos,
+coleções ou trabalhos, e a notificação não guarda chave de provedor, comando,
+transcrição, texto de resumo, endpoint nem mensagem bruta de erro.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 
@@ -148,6 +172,7 @@ outro: a comunicação passa por contratos explícitos exportados pela API públ
 | `trabalhos` | fila **persistente**, estados, concorrência limitada, cancelamento, retry idempotente | não conhece regra de negócio de vídeo |
 | `resumos` | orquestra prompts/modelos, proveniência, status, custos estimados | não renderiza, não lê tela |
 | `configuracao` | preferências, endpoints, credenciais de forma segura | não expõe segredo em log/exportação |
+| `notificacoes` | avisos de término de trabalho: regras de evento, textos do catálogo, leitura paginada, marcação e remoção | não toca vídeos, resumos, coleções nem trabalhos; não guarda segredo, transcrição, resumo nem mensagem bruta |
 | `persistencia` | repositórios e migrações, transações | não contém regra de negócio |
 | `interface` | renderização virtualizada, seleção, leitura, busca, preservação de estado de navegação | **não é dona dos dados**; não executa yt-dlp nem acessa chaves |
 
@@ -158,6 +183,7 @@ outro: a comunicação passa por contratos explícitos exportados pela API públ
 - `Summary(videoId, provider, model, promptVersion, transcriptRevision, text, status, error, timestamps)`
 - `Job(id, type, scope, status, attempts, progress, error, timestamps)`
 - `Collection(id, title, videoIds)`
+- `Notification(id, chave única, tipo, evento, trabalhoId, videoId, titulo, descricao, referencia, detalhe, lida, criadoEm, lidoEm)` — sem chave estrangeira; a existência do vídeo e do trabalho é resolvida na leitura
 - `Preferences` e `Secrets` armazenados **separadamente** (segredo nunca junto de preferência comum)
 
 ## Contratos de exemplo (não são APIs fechadas)
@@ -176,11 +202,13 @@ URL → validação/normalização → deduplicação → metadados (yt-dlp) →
 Resumo: transcrição persistida (revisão) → job → provedor → Summary + custo/erro
 Importação com resumo: aceite (configuração e estilo congelados) → transcrição do item
    → job de resumo → resultado do item registra `resumoAutomatico`
+Término de trabalho raiz ou de grupo de resumos → notificação na mesma transação → sino
 ```
 
 - Sem legenda → estado `unavailable` explícito; **não** há Whisper compulsório.
 - Queda de rede/processo → jobs recuperáveis; **nunca** duplicar vídeo.
 - Cancelamento **cooperativo**; dados já concluídos são preservados.
+- Notificação nasce **no servidor**, na transição terminal; a interface só lê, marca, navega e remove. Limpar notificações não apaga nada além delas.
 - Chaves, dados pessoais e cookies **não saem** em logs nem em pacote.
 - Servidor faz **bind local** por padrão; exposição remota exigiria decisão e autenticação.
 

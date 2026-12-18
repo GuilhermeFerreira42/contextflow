@@ -34,6 +34,10 @@ platform/src/interface/publico/
 └── js/
     ├── aplicacao.js            entrada: navegação, composição dos módulos, boot
     ├── biblioteca.js           tabela virtualizada, seleção, lote, colunas
+    ├── selecao-resultados.js   conjunto de IDs da consulta inteira e estado da caixa do cabeçalho
+    ├── notificacoes-armazenamento.js  rotas de /api/notificacoes e preferência local
+    ├── notificacoes-painel.js   sino, contador e lista paginada
+    ├── notificacoes-eventos.js  marcar lida, navegar e remover conforme a preferência
     ├── painel-leitura.js       painel sobreposto de leitura
     ├── arvore-organizacao.js   árvore lateral (Explorer)
     ├── adicionar-link.js       janela de importação rápida
@@ -307,6 +311,45 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   situação está; marcar "Todos" desmarca as situações, marcar uma situação
   desmarca "Todos" e desmarcar a última devolve "Todos". Sem catálogo, as
   situações somem, "Todos" fica e o motivo aparece com "Tentar de novo".
+
+### Notificações persistentes e seleção de todos os resultados (SPEC `f7-selecao-resultados-notificacoes`)
+
+- **Sino e painel.** O sino `#abrir-notificacoes` fica dentro de `.topo-acoes`,
+  logo após o campo de busca e antes de Filtros, Limpar filtros e Adicionar. O
+  contador `#notificacoes-contador` some quando não há não lidas e mostra `99+`
+  acima de 99. O painel `#painel-notificacoes` é absoluto sob a linha de ações
+  (`top: calc(100% + 8px)`, `right: 0`, `width: min(420px, 100%)`,
+  `max-height: min(60dvh, 560px)`): não cobre a busca nem o sino, inclusive em
+  390×844. Escape ou `pointerdown` fora fecha; o foco volta ao sino.
+- **Um módulo por responsabilidade.** `notificacoes-armazenamento.js` fala com
+  as rotas de `/api/notificacoes` e guarda só a preferência
+  (`localStorage['contextflow.notificacoes.preferencia']`, `manter` por padrão);
+  `notificacoes-painel.js` desenha sino, contador e lista paginada de 20 com
+  "Mostrar mais" e "Limpar tudo"; `notificacoes-eventos.js` decide o que fazer
+  ao clicar. `aplicacao.js` liga os três e chama `sincronizar()` ao iniciar,
+  depois de carregar a Biblioteca, a cada 15 s com a página visível e em
+  `visibilitychange`. A lista vem sempre do motor; a interface nunca cria
+  notificação.
+- **Abrir uma notificação.** O clique marca como lida e chama `abrirVideo` ou
+  `abrirTrabalho`, que devolvem `true` só quando a navegação termina bem:
+  `painel-leitura.abrir()` e `entradas-biblioteca.abrirNaBiblioteca()` passaram
+  a devolver booleano, e `trabalhos.revelar(id)` abre Importações, limpa os
+  filtros e destaca a linha. Com "Remover após abrir", a exclusão só acontece
+  depois desse `true`; se a navegação falhar, a notificação fica, marcada como
+  lida, e o motivo aparece no painel. Redesenhar a lista mantém o foco no botão
+  do mesmo item.
+- **Vídeo removido.** Sem `videoDisponivel`, o item mostra "O vídeo foi removido
+  da Biblioteca." no lugar de "Abrir vídeo" e mantém descrição, data e
+  identificação.
+- **Selecionar todos os resultados.** `selecao-resultados.js` guarda o conjunto
+  explícito de IDs, busca `GET /api/biblioteca/ids` e calcula o estado da caixa
+  do cabeçalho (`desmarcado`, `marcado`, `indeterminado`). O botão
+  `#selecionar-visiveis` e a caixa do cabeçalho têm o mesmo escopo — todo o
+  conjunto da consulta atual — e o mesmo rótulo. Se a consulta mudar durante a
+  busca, a resposta é descartada. As ações em lote enviam os IDs reais em blocos
+  de 5.000.
+- **Subtítulo.** O parágrafo do cabeçalho da Biblioteca foi removido;
+  `.topo-tela-sem-descricao` ajusta o espaçamento.
 
 ## Árvore lateral
 
