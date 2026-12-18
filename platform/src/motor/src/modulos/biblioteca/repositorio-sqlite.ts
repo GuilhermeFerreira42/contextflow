@@ -167,60 +167,77 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
    * O cursor é o par (criado_em, id), o que mantém a ordem estável mesmo com
    * inserções concorrentes e não desloca páginas.
    */
+  /**
+   * Condições e parâmetros do filtro — a MESMA função alimenta a listagem
+   * paginada e `listarIds`, para que "todos os resultados" seja exatamente o
+   * conjunto que a lista mostra, com ou sem filtro.
+   */
+  #condicoes(filtro: FiltroBiblioteca): { condicoes: string[]; params: unknown[] } {
+      const condicoes: string[] = [];
+      const params: unknown[] = [];
+
+      if (filtro.estado) {
+        condicoes.push('estado = ?');
+        params.push(filtro.estado);
+      }
+      if (filtro.canalId) {
+        condicoes.push('canal_id = ?');
+        params.push(filtro.canalId);
+      }
+      if (filtro.videoId) {
+        condicoes.push('videos.id = ?');
+        params.push(filtro.videoId);
+      }
+      if (filtro.busca) {
+        condicoes.push('(titulo LIKE ? OR canal_nome LIKE ?)');
+        const alvo = `%${filtro.busca}%`;
+        params.push(alvo, alvo);
+      }
+      if (filtro.colecaoId) {
+        condicoes.push('EXISTS(SELECT 1 FROM colecao_videos cv WHERE cv.video_id=videos.id AND cv.colecao_id=?)');
+        params.push(filtro.colecaoId);
+      }
+      if (filtro.playlistId) {
+        condicoes.push(`EXISTS(SELECT 1 FROM trabalhos filho JOIN trabalhos pai ON filho.pai_id=pai.id
+          WHERE filho.youtube_id=videos.youtube_id AND pai.tipo='importar-playlist' AND json_extract(pai.escopo,'$.url')=?)`);
+        params.push(`https://www.youtube.com/playlist?list=${filtro.playlistId}`);
+      }
+      if (filtro.temResumo !== undefined) {
+        // "Sem resumo" = nenhuma versão pronta em nenhum estilo (pendente ou com falha não contam).
+        condicoes.push(`${filtro.temResumo ? '' : 'NOT '}(${sqlResumoPronto('videos.id')})`);
+      }
+      if (filtro.situacoes?.length) {
+        // Múltipla: o vídeo entra se a SUA situação (a mesma da coluna) está entre as escolhidas.
+        const rotulos = filtro.situacoes.map(rotuloDaSituacao);
+        if (rotulos.some(r => r === null)) throw new ErroDominio('validacao', 'Situação de resumo inválida.', 422);
+        condicoes.push(`(${sqlSituacaoResumo('videos.id')}) IN (${rotulos.map(() => '?').join(',')})`);
+        params.push(...rotulos);
+      }
+      if (filtro.importadoDe) {
+        condicoes.push('criado_em >= ?');
+        params.push(filtro.importadoDe);
+      }
+      if (filtro.importadoAte) {
+        condicoes.push('criado_em < ?');
+        params.push(filtro.importadoAte);
+      }
+    return { condicoes, params };
+  }
+
+  async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
+    const { condicoes, params } = this.#condicoes(filtro);
+    const onde = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
+    const linhas = this.db.prepare(`SELECT id FROM videos ${onde}`).all(...params as never[]) as unknown as { id: string }[];
+    return linhas.map(l => l.id);
+  }
+
   async consultar(opcoes: {
     filtro: FiltroBiblioteca;
     cursor: string | null;
     limite: number;
   }): Promise<PaginaBiblioteca> {
     const { filtro, cursor, limite } = opcoes;
-    const condicoes: string[] = [];
-    const params: unknown[] = [];
-
-    if (filtro.estado) {
-      condicoes.push('estado = ?');
-      params.push(filtro.estado);
-    }
-    if (filtro.canalId) {
-      condicoes.push('canal_id = ?');
-      params.push(filtro.canalId);
-    }
-    if (filtro.videoId) {
-      condicoes.push('videos.id = ?');
-      params.push(filtro.videoId);
-    }
-    if (filtro.busca) {
-      condicoes.push('(titulo LIKE ? OR canal_nome LIKE ?)');
-      const alvo = `%${filtro.busca}%`;
-      params.push(alvo, alvo);
-    }
-    if (filtro.colecaoId) {
-      condicoes.push('EXISTS(SELECT 1 FROM colecao_videos cv WHERE cv.video_id=videos.id AND cv.colecao_id=?)');
-      params.push(filtro.colecaoId);
-    }
-    if (filtro.playlistId) {
-      condicoes.push(`EXISTS(SELECT 1 FROM trabalhos filho JOIN trabalhos pai ON filho.pai_id=pai.id
-        WHERE filho.youtube_id=videos.youtube_id AND pai.tipo='importar-playlist' AND json_extract(pai.escopo,'$.url')=?)`);
-      params.push(`https://www.youtube.com/playlist?list=${filtro.playlistId}`);
-    }
-    if (filtro.temResumo !== undefined) {
-      // "Sem resumo" = nenhuma versão pronta em nenhum estilo (pendente ou com falha não contam).
-      condicoes.push(`${filtro.temResumo ? '' : 'NOT '}(${sqlResumoPronto('videos.id')})`);
-    }
-    if (filtro.situacoes?.length) {
-      // Múltipla: o vídeo entra se a SUA situação (a mesma da coluna) está entre as escolhidas.
-      const rotulos = filtro.situacoes.map(rotuloDaSituacao);
-      if (rotulos.some(r => r === null)) throw new ErroDominio('validacao', 'Situação de resumo inválida.', 422);
-      condicoes.push(`(${sqlSituacaoResumo('videos.id')}) IN (${rotulos.map(() => '?').join(',')})`);
-      params.push(...rotulos);
-    }
-    if (filtro.importadoDe) {
-      condicoes.push('criado_em >= ?');
-      params.push(filtro.importadoDe);
-    }
-    if (filtro.importadoAte) {
-      condicoes.push('criado_em < ?');
-      params.push(filtro.importadoAte);
-    }
+    const { condicoes, params } = this.#condicoes(filtro);
 
     const total = Number(this.db.prepare(`SELECT COUNT(*) n FROM videos ${condicoes.length ? 'WHERE '+condicoes.join(' AND ') : ''}`).get(...params as never[])!.n);
     const { campo, direcao } = ordemBiblioteca(filtro);

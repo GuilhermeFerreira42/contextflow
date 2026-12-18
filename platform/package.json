@@ -36,7 +36,8 @@
     "test:e2e:capas": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/recuperacao-miniaturas.mjs",
     "test:e2e:visualizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/painel-visualizacao.mjs",
     "test:e2e:estabilizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estabilizacao-f6b.mjs",
-    "test:e2e:resultado-importacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resultado-importacao.mjs"
+    "test:e2e:resultado-importacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resultado-importacao.mjs",
+    "test:e2e:selecao-resultados": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/selecao-resultados.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

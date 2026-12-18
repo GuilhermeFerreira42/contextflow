@@ -14,6 +14,7 @@ import {
 } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
+import { criarSelecao } from './selecao-resultados.js';
 
 export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
@@ -80,7 +81,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   };
   let ordemColunas = [...ORDEM_PADRAO];
 
-  const selecionados = new Set();
+  /*
+   * A seleção vive em `selecao-resultados.js`: conjunto explícito de IDs,
+   * "Selecionar todos os resultados" com os IDs do servidor e o estado da
+   * caixa do cabeçalho (SPEC f7, item 1). Aqui fica só a costura com a grade.
+   */
+  const selecao = criarSelecao({ api, aoMudar: () => atualizarSelecao() });
+  const selecionados = selecao.ids;
   /*
    * Entradas PROVISÓRIAS (F6-B, parte A).
    *
@@ -340,20 +347,14 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return { inicio: Math.min(inicio, limite), fim: Math.min(limite, Math.max(inicio, fimBruto)) };
   }
 
-  function linhasVisiveis() {
-    const area = viewport.getBoundingClientRect();
-    const topo = area.top + (tabela.tHead?.offsetHeight ?? 38);
-    return [...corpo.querySelectorAll('tr[data-id]')].filter(linha => {
-      const r = linha.getBoundingClientRect();
-      return r.bottom > topo && r.top < area.bottom;
-    });
-  }
-
   // -------------------------------------------------------------- seleção
 
-  function atualizarSelecao(visiveisCalculados) {
+  function atualizarSelecao() {
     const n = selecionados.size;
-    $('#contador-selecao').textContent = `${n} selecionados · ${total} resultados`;
+    const carregandoTodos = selecao.carregando();
+    $('#contador-selecao').textContent = carregandoTodos
+      ? 'Selecionando todos os resultados…'
+      : `${n} selecionados · ${total} resultados`;
     $('#aviso-selecao').hidden = !n;
     // O grupo de lote só existe quando há o que fazer com ele. Sem seleção,
     // seus botões ficariam desabilitados na tela ocupando a linha inteira —
@@ -366,13 +367,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     for (const id of ['limpar-selecao', 'reimportar-selecao', 'remover-selecao']) $('#' + id).disabled = !n || ocupado;
     $('#adicionar-colecao').disabled = !n || ocupado || !$('#colecao-destino').value;
     $('#desvincular-colecao').disabled = !n || ocupado || !$('#filtro-colecao').value;
-    $('#selecionar-visiveis').disabled = ocupado || !itens.length;
+    // O botão e a caixa do cabeçalho têm o MESMO escopo: todo o conjunto de
+    // resultados da consulta atual. Os dois ficam disabled enquanto os IDs
+    // estão sendo buscados.
+    const semResultados = total === 0;
+    const estado = selecao.estadoCabecalho();
+    const botaoTodos = $('#selecionar-visiveis');
+    botaoTodos.disabled = ocupado || carregandoTodos || semResultados;
+    botaoTodos.setAttribute('aria-pressed', String(estado === 'marcado'));
     $('#gerar-resumos-selecao').disabled = !n || ocupado;
     $('#gerar-resumos-estilo').disabled = !n || ocupado;
-    const visiveis = visiveisCalculados ?? linhasVisiveis();
-    const marcados = visiveis.filter(l => selecionados.has(l.dataset.id)).length;
-    $('#selecao-visivel').checked = !!visiveis.length && marcados === visiveis.length;
-    $('#selecao-visivel').indeterminate = marcados > 0 && marcados < visiveis.length;
+    const caixaCabecalho = $('#selecao-visivel');
+    caixaCabecalho.checked = estado === 'marcado';
+    caixaCabecalho.indeterminate = estado === 'indeterminado';
+    caixaCabecalho.disabled = ocupado || carregandoTodos || semResultados;
     for (const linha of corpo.querySelectorAll('tr[data-id]')) {
       const marcado = selecionados.has(linha.dataset.id);
       linha.classList.toggle('selecionada', marcado);
@@ -391,12 +399,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const alvos = evento.shiftKey && anterior >= 0
       ? itens.slice(Math.min(anterior, indice), Math.max(anterior, indice) + 1)
       : [video];
-    for (const alvo of alvos) {
-      if (marcar) selecionados.add(alvo.id);
-      else selecionados.delete(alvo.id);
-    }
+    const ids = alvos.map(alvo => alvo.id);
+    if (marcar) selecao.marcarVarios(ids);
+    else selecao.desmarcarVarios(ids);
     ultimaSelecao = video.id;
-    atualizarSelecao();
   }
 
   // ------------------------------------------------------------- formatação
@@ -1042,7 +1048,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     viewport.dataset.carregados = String(itens.length);
     viewport.dataset.renderizadas = String(exibidos.length);
     viewport.dataset.modo = modo;
-    atualizarSelecao(visiveis);
+    atualizarSelecao();
 
     if (fim >= visivel.length && itens.length < total && cursor && !carregando && !falhaPagina) {
       void carregarMais(fim + PAGINA);
@@ -1170,6 +1176,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         cursor = resposta.proximoCursor;
         total = resposta.total;
       }
+      if (atual === geracao) selecao.definirConsulta(parametrosAtuais, itens.map(v => v.id), total);
       $('#carregamento-biblioteca').textContent = cursor
         ? `${itens.length} de ${total} vídeos carregados`
         : `${total} vídeos carregados`;
@@ -1294,6 +1301,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       itens = resposta.itens;
       total = resposta.total;
       cursor = resposta.proximoCursor;
+      selecao.definirConsulta(parametrosAtuais, itens.map(v => v.id), total);
       const semItens = total === 0;
       $('#vazio-biblioteca').hidden = !semItens;
       tabela.hidden = semItens;
@@ -1582,34 +1590,54 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return { corpo, valor: chaves.get(corpo) };
   }
 
+  /** Teto de IDs por requisição: o servidor recusa corpo acima de 1 MB. */
+  const BLOCO_LOTE = 5000;
+
   async function executar(acao, ids = [...selecionados], colecaoId) {
     if (ocupado || !ids.length) return;
     ocupado = true;
     selecaoEmAcao = new Set(ids);
     atualizarSelecao();
-    const requisicao = chave(acao, ids, colecaoId);
+    // Os IDs são os reais, venham eles de onde vierem (linhas, "Selecionar
+    // todos os resultados" ou a barra lateral). Acima do teto, a ação é
+    // enviada em blocos e o resultado é somado.
+    const blocos = [];
+    for (let i = 0; i < ids.length; i += BLOCO_LOTE) blocos.push(ids.slice(i, i + BLOCO_LOTE));
+    const falhos = new Set();
+    const mensagens = [];
+    let processados = 0;
+    let trabalhoId;
     try {
-      let resultado;
-      if (acao === 'desvincular') {
-        resultado = { processados: 0, falhas: [] };
-        for (const id of ids) {
-          try {
-            await api(`/api/colecoes/${encodeURIComponent(colecaoId)}/videos/${encodeURIComponent(id)}`, { method: 'DELETE' });
-            resultado.processados++;
-          } catch (erro) {
-            resultado.falhas.push({ id, mensagem: erro.message });
+      for (const [indice, bloco] of blocos.entries()) {
+        if (blocos.length > 1) $('#resultado-biblioteca').textContent = `Processando bloco ${indice + 1} de ${blocos.length}…`;
+        const requisicao = chave(acao, bloco, colecaoId);
+        let resultado;
+        if (acao === 'desvincular') {
+          resultado = { processados: 0, falhas: [] };
+          for (const id of bloco) {
+            try {
+              await api(`/api/colecoes/${encodeURIComponent(colecaoId)}/videos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+              resultado.processados++;
+            } catch (erro) {
+              resultado.falhas.push({ id, mensagem: erro.message });
+            }
           }
+        } else {
+          resultado = await api('/api/biblioteca/lote', { method: 'POST', body: JSON.stringify({ acao, ids: bloco, colecaoId, chaveRequisicao: requisicao.valor }) });
         }
-      } else {
-        resultado = await api('/api/biblioteca/lote', { method: 'POST', body: JSON.stringify({ acao, ids, colecaoId, chaveRequisicao: requisicao.valor }) });
+        processados += resultado.processados;
+        for (const falha of resultado.falhas) {
+          falhos.add(falha.id);
+          mensagens.push(falha.mensagem);
+        }
+        trabalhoId = resultado.trabalhoId ?? trabalhoId;
+        chaves.delete(requisicao.corpo);
       }
-      const falhos = new Set(resultado.falhas.map(f => f.id));
-      for (const id of selecaoEmAcao) if (!falhos.has(id)) selecionados.delete(id);
-      $('#resultado-biblioteca').textContent = `${resultado.processados} IDs processados`
-        + (resultado.trabalhoId ? ' — importação adicionada à fila.' : '.')
-        + (resultado.falhas.length ? ' ' + resultado.falhas.map(f => f.mensagem).join(' ') : '');
-      if (resultado.trabalhoId) aoEnfileirar?.(resultado.trabalhoId);
-      chaves.delete(requisicao.corpo);
+      selecao.desmarcarVarios([...selecaoEmAcao].filter(id => !falhos.has(id)));
+      $('#resultado-biblioteca').textContent = `${processados} IDs processados`
+        + (trabalhoId ? ' — importação adicionada à fila.' : '.')
+        + (mensagens.length ? ' ' + mensagens.join(' ') : '');
+      if (trabalhoId) aoEnfileirar?.(trabalhoId);
       await Promise.all([carregar(), carregarOpcoes()]);
     } catch (erro) {
       $('#resultado-biblioteca').textContent = erro.message;
@@ -1620,14 +1648,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
-  function selecionarVisiveis() {
-    const linhas = linhasVisiveis();
-    const todos = linhas.every(l => selecionados.has(l.dataset.id));
-    for (const l of linhas) {
-      if (todos) selecionados.delete(l.dataset.id);
-      else selecionados.add(l.dataset.id);
+  /**
+   * "Selecionar todos os resultados" — botão e caixa do cabeçalho. A falha e
+   * a troca de consulta durante a busca são ditas na linha de resultado; a
+   * seleção não é alterada em nenhum dos dois casos.
+   */
+  async function alternarResultados() {
+    const resultado = await selecao.alternarResultados();
+    if (resultado.ok) {
+      $('#resultado-biblioteca').textContent = '';
+    } else if (resultado.motivo === 'consulta_mudou') {
+      $('#resultado-biblioteca').textContent = 'A consulta mudou durante o carregamento dos IDs. Selecione novamente.';
+    } else if (resultado.motivo === 'falha') {
+      $('#resultado-biblioteca').textContent = `Não foi possível selecionar todos os resultados: ${resultado.mensagem}. A seleção não foi alterada.`;
     }
-    atualizarSelecao();
   }
 
   // ------------------------------------------------- visual: colunas e modo
@@ -2092,12 +2126,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       });
     }
 
-    $('#selecionar-visiveis').addEventListener('click', selecionarVisiveis);
-    $('#selecao-visivel').addEventListener('click', selecionarVisiveis);
-    $('#limpar-selecao').addEventListener('click', () => {
-      selecionados.clear();
-      atualizarSelecao();
-    });
+    $('#selecionar-visiveis').addEventListener('click', () => void alternarResultados());
+    $('#selecao-visivel').addEventListener('click', () => void alternarResultados());
+    $('#limpar-selecao').addEventListener('click', () => selecao.limpar());
     $('#colecao-destino').addEventListener('change', () => atualizarSelecao());
     $('#reimportar-selecao').addEventListener('click', () => void executar('reimportar'));
     $('#adicionar-colecao').addEventListener('click', () => void executar('colecao', [...selecionados], $('#colecao-destino').value));
@@ -2322,7 +2353,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     /** Marca na Biblioteca os ids indicados (todos devem estar carregados). */
     selecionarIds(ids) {
       const carregados = new Set(itens.map((v) => v.id));
-      for (const id of ids) if (carregados.has(id)) selecionados.add(id);
+      selecao.marcarVarios(ids.filter((id) => carregados.has(id)));
       linhasAtuais = new Map();
       renderizar();
       atualizarSelecao();
@@ -2334,8 +2365,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const naLista = itens.find((v) => v.id === video.id);
       const indice = itens.findIndex((v) => v.id === video.id);
       if (naLista && indice >= 0) {
-        selecionados.clear();
-        selecionados.add(naLista.id);
+        selecao.limpar();
+        selecao.marcar(naLista.id);
         viewport.scrollTop = Math.max(0, indice * alturaLinha() - alturaLinha());
         posicaoSalva = viewport.scrollTop;
         linhasAtuais = new Map();

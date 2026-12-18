@@ -37,9 +37,9 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
     return null;
   }
 
-  async consultar(opcoes: { filtro: FiltroBiblioteca; cursor: string | null; limite: number }): Promise<PaginaBiblioteca> {
-    const { filtro, cursor, limite } = opcoes;
-    const todos = [...this.porIdMapa.values()]
+  /** Espelho das condições do SQLite: o mesmo filtro decide a lista e os IDs. */
+  #filtrados(filtro: FiltroBiblioteca): Video[] {
+    return [...this.porIdMapa.values()]
       .filter((v) => (!filtro.videoId || v.id === filtro.videoId))
       .filter((v) => (!filtro.estado || v.estado === filtro.estado))
       .filter((v) => (!filtro.canalId || v.canalId === filtro.canalId))
@@ -53,8 +53,16 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
       .filter((v) => (filtro.temResumo === undefined || Boolean(v.temResumo) === filtro.temResumo))
       .filter((v) => (!filtro.situacoes?.length || filtro.situacoes.includes(idSituacaoResumo(v))))
       .filter((v) => (!filtro.importadoDe || v.criadoEm >= filtro.importadoDe))
-      .filter((v) => (!filtro.importadoAte || v.criadoEm < filtro.importadoAte))
-      .sort((a,b) => compararVideos(a,b,filtro));
+      .filter((v) => (!filtro.importadoAte || v.criadoEm < filtro.importadoAte));
+  }
+
+  async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
+    return this.#filtrados(filtro).map((v) => v.id);
+  }
+
+  async consultar(opcoes: { filtro: FiltroBiblioteca; cursor: string | null; limite: number }): Promise<PaginaBiblioteca> {
+    const { filtro, cursor, limite } = opcoes;
+    const todos = this.#filtrados(filtro).sort((a,b) => compararVideos(a,b,filtro));
 
     let inicio = 0;
     if (cursor) {

@@ -16,6 +16,17 @@ export interface ResultadoLote {
   falhas: { id: string; codigo: string; mensagem: string }[];
   trabalhoId?: string;
 }
+/** Parâmetros das rotas de consulta da biblioteca (lista e IDs). */
+export interface ParametrosConsulta {
+  busca?: string; estado?: string; canalId?: string; colecaoId?: string; playlistId?: string; temResumo?: boolean;
+  /** Um vídeo específico, combinado com os demais filtros (visibilidade sob o filtro atual). */
+  videoId?: string;
+  /** Situações do resumo (múltipla), separadas por vírgula: ids de `SITUACOES_RESUMO`. */
+  situacoes?: string;
+  importadoDe?: string; importadoAte?: string;
+  ordenacao?: string; ordenacaoDirecao?: string; cursor?: string; limite?: string;
+}
+
 interface DependenciasBiblioteca {
   colecoes?: RepositorioColecoes;
   reimportar?: (videos: Video[], chave: string) => Promise<string>;
@@ -27,25 +38,18 @@ export class ServicoBiblioteca {
   constructor(repositorio: RepositorioBiblioteca, dependencias: DependenciasBiblioteca = {}) {
     this.#repositorio = repositorio; this.#dependencias = dependencias;
   }
-  async consultar(entrada: {
-    busca?: string; estado?: string; canalId?: string; colecaoId?: string; playlistId?: string; temResumo?: boolean;
-    /** Um vídeo específico, combinado com os demais filtros (visibilidade sob o filtro atual). */
-    videoId?: string;
-    /** Situações do resumo (múltipla), separadas por vírgula: ids de `SITUACOES_RESUMO`. */
-    situacoes?: string;
-    importadoDe?: string; importadoAte?: string;
-    ordenacao?: string; ordenacaoDirecao?: string; cursor?: string; limite?: string;
-  }): Promise<PaginaBiblioteca> {
-    const limite = entrada.limite === undefined ? 50 : Number(entrada.limite);
-    if (!Number.isInteger(limite) || limite < 1 || limite > 500) throw new ErroValidacao('limite deve ser inteiro entre 1 e 500');
+  /**
+   * Filtro da consulta — uma leitura única dos parâmetros, usada pela
+   * listagem paginada e por `listarIds` (SPEC f7, item 1): "todos os
+   * resultados" é exatamente o conjunto que a lista mostra.
+   */
+  #filtro(entrada: ParametrosConsulta): FiltroBiblioteca {
     if (entrada.estado && !['novo','importando','pronto','parcial','erro'].includes(entrada.estado)) throw new ErroValidacao('Estado de vídeo inválido.');
-    if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
-    if (entrada.ordenacaoDirecao && !['asc','desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
     if (entrada.playlistId && !/^[A-Za-z0-9_-]{2,150}$/.test(entrada.playlistId)) throw new ErroValidacao('Playlist inválida.');
     if (entrada.videoId && !/^[A-Za-z0-9_-]{1,150}$/.test(entrada.videoId)) throw new ErroValidacao('Vídeo inválido.');
     const situacoes = entrada.situacoes?.split(',').map(s => s.trim()).filter(Boolean) ?? [];
     if (situacoes.some(s => !SITUACOES_RESUMO.some(c => c.id === s))) throw new ErroValidacao('Situação de resumo inválida.');
-    const filtro: FiltroBiblioteca = {
+    return {
       ...(entrada.busca ? {busca:entrada.busca} : {}), ...(entrada.videoId ? {videoId:entrada.videoId} : {}),
       ...(entrada.estado ? {estado:entrada.estado as Video['estado']} : {}),
       ...(entrada.canalId ? {canalId:entrada.canalId} : {}), ...(entrada.colecaoId ? {colecaoId:entrada.colecaoId} : {}),
@@ -56,7 +60,21 @@ export class ServicoBiblioteca {
       ...(entrada.ordenacao ? {ordenacao:entrada.ordenacao as FiltroBiblioteca['ordenacao']} : {}),
       ...(entrada.ordenacaoDirecao ? {ordenacaoDirecao:entrada.ordenacaoDirecao as FiltroBiblioteca['ordenacaoDirecao']} : {}),
     };
-    return this.#repositorio.consultar({filtro, cursor:entrada.cursor ?? null, limite});
+  }
+  async consultar(entrada: ParametrosConsulta): Promise<PaginaBiblioteca> {
+    const limite = entrada.limite === undefined ? 50 : Number(entrada.limite);
+    if (!Number.isInteger(limite) || limite < 1 || limite > 500) throw new ErroValidacao('limite deve ser inteiro entre 1 e 500');
+    if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
+    if (entrada.ordenacaoDirecao && !['asc','desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
+    return this.#repositorio.consultar({filtro:this.#filtro(entrada), cursor:entrada.cursor ?? null, limite});
+  }
+  /**
+   * IDs de todo o conjunto de resultados do filtro, sem paginação e sem
+   * carregar vídeo, miniatura ou resumo. `total` é o tamanho do conjunto.
+   */
+  async listarIds(entrada: ParametrosConsulta): Promise<{ ids: string[]; total: number }> {
+    const ids = await this.#repositorio.listarIds(this.#filtro(entrada));
+    return { ids, total: ids.length };
   }
   async obter(id: string): Promise<Video> {
     const video = await this.#repositorio.porId(id);

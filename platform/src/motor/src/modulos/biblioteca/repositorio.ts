@@ -58,6 +58,13 @@ export interface RepositorioBiblioteca {
   porId(id: IdVideo): Promise<Video | null>;
   porYoutubeId(youtubeId: string): Promise<Video | null>;
   consultar(opcoes: { filtro: FiltroBiblioteca; cursor: string | null; limite: number }): Promise<PaginaBiblioteca>;
+  /**
+   * Todos os IDs que atendem ao filtro, sem paginação e sem carregar o vídeo.
+   * É o que alimenta "Selecionar todos os resultados" (SPEC f7, item 1): a
+   * seleção é feita por ID estável, não pelas linhas desenhadas. As MESMAS
+   * condições de `consultar` decidem os dois conjuntos.
+   */
+  listarIds(filtro: FiltroBiblioteca): Promise<string[]>;
   contagem(): Promise<number>;
   remover(id: IdVideo): Promise<void>;
 }

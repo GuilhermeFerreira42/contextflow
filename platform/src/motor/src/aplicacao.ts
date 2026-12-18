@@ -73,6 +73,26 @@ export interface OpcoesAplicacao {
   concorrencia?: number;
 }
 
+/**
+ * Parâmetros de filtro das rotas da biblioteca — uma leitura única para a
+ * lista e para os IDs, para que os dois conjuntos sejam o mesmo.
+ */
+function filtroDaConsulta(consulta: URLSearchParams) {
+  if (consulta.has('temResumo') && !['0','1'].includes(consulta.get('temResumo')!)) throw new ErroValidacao('temResumo deve ser 0 ou 1.');
+  return {
+    busca: consulta.get('busca') ?? undefined,
+    videoId: consulta.get('videoId') ?? undefined,
+    estado: consulta.get('estado') ?? undefined,
+    canalId: consulta.get('canalId') ?? undefined,
+    colecaoId: consulta.get('colecaoId') ?? undefined,
+    playlistId: consulta.get('playlistId') ?? undefined,
+    temResumo: consulta.get('temResumo') === '1' ? true : consulta.get('temResumo') === '0' ? false : undefined,
+    situacoes: consulta.get('situacoes') ?? undefined,
+    importadoDe: consulta.get('importadoDe') ?? undefined,
+    importadoAte: consulta.get('importadoAte') ?? undefined,
+  };
+}
+
 export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}): Aplicacao {
   const registrador = criarRegistrador(config.ambiente === 'teste' ? 'erro' : 'info');
 
@@ -169,18 +189,8 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     }))
     .obter('/api/biblioteca', async ({ requisicao }) => {
       const { consulta } = requisicao;
-      if (consulta.has('temResumo') && !['0','1'].includes(consulta.get('temResumo')!)) throw new ErroValidacao('temResumo deve ser 0 ou 1.');
       const pagina = await biblioteca.consultar({
-        busca: consulta.get('busca') ?? undefined,
-        videoId: consulta.get('videoId') ?? undefined,
-        estado: consulta.get('estado') ?? undefined,
-        canalId: consulta.get('canalId') ?? undefined,
-        colecaoId: consulta.get('colecaoId') ?? undefined,
-        playlistId: consulta.get('playlistId') ?? undefined,
-        temResumo: consulta.get('temResumo') === '1' ? true : consulta.get('temResumo') === '0' ? false : undefined,
-        situacoes: consulta.get('situacoes') ?? undefined,
-        importadoDe: consulta.get('importadoDe') ?? undefined,
-        importadoAte: consulta.get('importadoAte') ?? undefined,
+        ...filtroDaConsulta(consulta),
         ordenacao: consulta.get('ordenacao') ?? undefined,
         ordenacaoDirecao: consulta.get('ordenacaoDirecao') ?? undefined,
         cursor: consulta.get('cursor') ?? undefined,
@@ -191,6 +201,12 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       miniaturas.aplicarEmVideos(pagina.itens);
       return pagina;
     })
+    /*
+     * SPEC f7, item 1: IDs de todo o conjunto de resultados, com os MESMOS
+     * filtros da lista. Rota literal antes de `/api/biblioteca/:id` — o
+     * roteador casa por caminho, na ordem de registro.
+     */
+    .obter('/api/biblioteca/ids', ({ requisicao }) => biblioteca.listarIds(filtroDaConsulta(requisicao.consulta)))
     .obter('/api/biblioteca/situacoes-resumo', () => biblioteca.listarSituacoesResumo())
     .obter('/api/biblioteca/playlists', () => biblioteca.listarPlaylists())
     .obter('/api/biblioteca/canais', () => biblioteca.listarCanais())
