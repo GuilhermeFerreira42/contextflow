@@ -121,6 +121,7 @@ variável de ambiente e com padrão por sistema operacional:
 | `CONTEXTFLOW_YTDLP_TIMEOUT` | `60000` | tempo máximo por operação (ms) |
 | `CONTEXTFLOW_IDIOMAS` | `pt-BR,pt,en` | ordem de preferência das legendas |
 | `CONTEXTFLOW_CONCORRENCIA` | `2` | máximo de operações de importação em paralelo (inteiro positivo) |
+| `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
 
 ## Fila, retomada e backups
 
@@ -142,7 +143,6 @@ detalhes e provas em `../docs/specs/f4-trabalhos.md`.
 A migração 8 cria a tabela `notificacoes` (avisos de término de importação e de
 resumo). "Limpar tudo" no painel de notificações remove só as notificações:
 vídeos, resumos, coleções e histórico de trabalhos não são apagados.
-| `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
 
 Ver `../docs/specs/` para o contrato de cada fatia e
 `../docs/estado-atual.md` para o que já está pronto.

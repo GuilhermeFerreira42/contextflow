@@ -4,6 +4,159 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Entrega — F7 do pedido: "Selecionar todos os resultados", subtítulo, notificações persistentes e modularização (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, sobre a entrega dos ajustes da revisão F6 (`6ce8dcb`), o
+proprietário pediu quatro itens sem perder o que estava entregue: (1) "Selecionar
+todos os resultados" sobre o conjunto inteiro da consulta; (2) remoção do
+subtítulo da Biblioteca; (3) notificações persistentes com sino logo após a
+busca; (4) organização modular. A
+[SPEC](specs/f7-selecao-resultados-notificacoes.md) foi escrita antes de
+qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; não há PR. O rótulo "F7" deste
+pedido **não** é a "F7 — Leitura avançada" do plano mestre, que continua não
+iniciada. F8 e sincronização entre dispositivos continuam fora do escopo.
+
+| Commit | Conteúdo |
+|---|---|
+| `3bfbc90` | SPEC |
+| `2beb8bf` | item 2: remoção do subtítulo |
+| `3120426` | item 1: "Selecionar todos os resultados" (motor, interface, testes) |
+| `d80d151` | item 3 no motor: migração 8, regras, repositório, serviço e rotas |
+| `34fd0d7` | alinhamento de testes de notificações e da Biblioteca |
+| `9e66b0d` | item 3 na interface e item 4: sino, painel, preferência e módulos |
+| `c892de3` | testes: remoção assíncrona em `notificacoes`; cabeçalho sem subtítulo |
+| `cdb4a8f` | documentação: contratos e arquitetura da interface |
+| `1463204` | teste: `revisao-biblioteca` espera a lista nova depois de remover o vídeo |
+| `164629b` | documentação: entrada, plano, handoff e README |
+| este | validação completa, vídeo, registro da entrega e continuidade |
+
+**Item 1 — "Selecionar todos os resultados".** A caixa do cabeçalho passou a
+selecionar o conjunto inteiro da consulta atual, não as linhas desenhadas. O
+motor ganhou `GET /api/biblioteca/ids`, que devolve `{ ids, total }` para os
+mesmos filtros da listagem (busca, filtros e recorte da barra lateral), sem
+ordenação, cursor nem limite, e responde 422 a filtro inválido. A seleção não
+carrega linhas, miniaturas nem resumos; contador e caixa mostram marcado,
+desmarcado e indeterminado; trocar o filtro mantém os IDs já selecionados e não
+seleciona resultados novos; as ações em lote recebem os IDs reais, em blocos
+quando passam do teto de uma requisição; a busca mostra progresso e, em falha,
+a seleção não muda e o motivo aparece; uma resposta de consulta que mudou
+durante a busca é descartada. "Limpar" continua limpando a seleção.
+
+**Item 2 — Subtítulo.** O texto "Seus vídeos, transcrições e resumos organizados
+em um só lugar." saiu do cabeçalho da Biblioteca. O cabeçalho ficou sem vão
+entre o título e as ações, conferido em navegador real (título e ações com a
+mesma altura, título centralizado).
+
+**Item 3 — Notificações persistentes.** O sino fica logo após a busca, antes
+dos demais controles, com contador de não lidas. O painel lista as
+notificações com descrição, data/hora, identificação e marca de não lida;
+clicar marca como lida e abre o destino sem excluir; "Ver trabalho" abre
+Importações com a linha destacada. A preferência "Manter após abrir" (padrão)
+ou "Remover após abrir" fica em `localStorage`; a remoção só acontece depois
+que a navegação termina com sucesso, e falha de navegação não exclui. Vídeo
+removido: a notificação explica a indisponibilidade e mantém o restante.
+Excluir uma notificação e "Limpar tudo" não apagam vídeos, resumos, coleções
+nem histórico. No motor, a migração 8 cria a tabela `notificacoes` (chave
+única, sem chaves estrangeiras; nenhuma notificação guarda chave, comando,
+transcrição ou resumo); a notificação é criada na mesma transação da transição
+terminal do trabalho, uma por trabalho raiz ou por grupo de resumos; playlist e
+lote geram uma notificação com as contagens e os itens não geram. A API é
+`GET /api/notificacoes`, `POST /api/notificacoes/:id/ler`,
+`DELETE /api/notificacoes/:id` e `DELETE /api/notificacoes`. A interface
+sincroniza após carregar a Biblioteca, ao abrir, a cada 15 s enquanto a aba
+está visível e ao voltar para a aba.
+
+**Item 4 — Modularização.** Persistência e regras
+(`notificacoes-armazenamento.js`), apresentação do painel
+(`notificacoes-painel.js`) e integração com eventos
+(`notificacoes-eventos.js`) ficaram em módulos separados; `painel-leitura.js`
+e `entradas-biblioteca.js` passaram a devolver um booleano que diz se a
+navegação terminou bem; `aplicacao.js` só coordena.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, 19:48–19:55 UTC, sobre `164629b`, árvore limpa):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 390 testes, 390 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:selecao-resultados` | 15/15 (nova) |
+| `npm run test:e2e:notificacoes` | 13/13 (nova) |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:ordem-colunas` | 12/12 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 19 suítes E2E (222 cenários), todas aprovadas; as duas suítes novas
+conferem que não houve exceção de JavaScript na página. A validação completa foi
+executada duas vezes seguidas sobre `164629b` (19:48–19:55 e 19:55–20:02 UTC),
+com os mesmos resultados; na segunda, a única alteração local era a edição de
+`platform/README.md` em andamento. Cada critério C1–C18 tem prova automática; o mapa
+está na SPEC (§9.3).
+
+**Falhas encontradas e corrigidas.**
+
+- Produto: o painel de notificações perdia o foco ao marcar uma notificação
+  como lida (a lista era refeita e o foco ia para o `body`). Corrigido em
+  `9e66b0d`, com prova na suíte `notificacoes`.
+- Validação #1 (`9e66b0d`): `notificacoes` 7/13. O teste lia o total antes de a
+  interface excluir a notificação; não era defeito do produto (prova isolada:
+  0/25 leituras adiantadas em três baterias). Corrigido no teste em `c892de3`;
+  8/8 execuções depois.
+- Validação #2 (`cdb4a8f`): `revisao-biblioteca` 9/10. O teste lia a linha antes
+  de a lista nova chegar depois de remover o vídeo; o motor já respondia sem o
+  vídeo. Corrigido no teste em `1463204`; 6/6 execuções depois.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Sem PR. Testes e vídeo são pré-homologação; o aceite humano está pendente.
+- Fora dos quatro itens, dois comportamentos anteriores a esta entrega foram
+  observados e **não** alterados: (a) em Importações, o item de playlist/lote
+  sem vídeo na Biblioteca (o caso observado é um item que falhou) mostra o
+  texto "null" ao lado do selo — causa e correção proposta na SPEC (§9.8); (b)
+  o rodapé da Biblioteca diz "1 vídeos carregados" quando há um único
+  resultado.
+
+**Evidências (fora do Git):** `Continuidade de Projeto/prehomologacao-f7-2026-12-18/`
+— `prehomologacao-contextflow-f7-2026-12-18.mp4` (13 capítulos, 5:59, sha256
+`f27f852e…bde20e40`), `indice-capitulos.txt`, `conferencia.json`,
+`gravacao/` (placar, logs e quadros), `validacao-final-1-falha-notificacoes/`,
+`validacao-final-2-cdb4a8f/`, `validacao-final-3-164629b-a/` e `-b/`
+(`resumo.txt`, `HEAD.txt`, `status.txt`, logs por comando e por suíte),
+`repeticoes/` e `observacoes/`. A pasta de trabalho, com os clipes de cada
+capítulo, é `/home/user/pre-homologacao-contextflow-2026-12-18/`.
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre PR; decidir sobre o texto "null"
+descrito na SPEC (§9.8).
+
+> As seções abaixo registram cada entrega na sua data. Na época dos ajustes da
+> revisão F6 a branch não estava enviada ao GitHub e F7/F8 não tinham sido
+> iniciadas; a situação vigente é a da seção acima.
+
 ## Entrega — Ajustes da revisão F6: ordem das colunas, ordenação por título e filtro "Situação do resumo" (18/12/2026; implementada; aceite humano pendente)
 
 Em 18/12/2026, sobre a entrega da F6 (`1dff9fe`), o proprietário pediu três

@@ -1,4 +1,50 @@
-# Retomada vigente — ajustes da revisão F6: ordem, título e situação do resumo — 18/12/2026
+# Retomada vigente — F7 do pedido: selecionar todos os resultados, subtítulo, notificações e modularização — 18/12/2026
+
+Base `6ce8dcb` (ajustes da revisão F6), branch `arena/031ac07a-contextflow`,
+enviada ao GitHub; sem PR. A
+[SPEC F7](../../docs/specs/f7-selecao-resultados-notificacoes.md) foi
+implementada em `3bfbc90` (SPEC), `2beb8bf` (subtítulo), `3120426` (seleção),
+`d80d151` (notificações no motor), `34fd0d7` (alinhamento de testes), `9e66b0d`
+(notificações na interface e módulos), `c892de3` e `1463204` (testes); a
+documentação canônica e este registro entram no commit da entrega.
+
+O que mudou: a caixa do cabeçalho seleciona o conjunto inteiro da consulta
+(`GET /api/biblioteca/ids`), sem carregar linhas; o subtítulo da Biblioteca saiu
+e o cabeçalho ficou sem vão; há notificações persistentes (migração 8) com sino
+logo após a busca, painel com contador de não lidas, "Ver trabalho" com a linha
+destacada, preferência "Manter/Remover após abrir" e remoção só depois de
+navegar com sucesso; persistência, painel e eventos de notificação estão em
+módulos separados e `aplicacao.js` só coordena.
+
+Validação em Linux (Node v22.22.3, Chromium headless 141, provedor HTTP
+controlado, ingestão simulada), sobre `164629b`, duas execuções completas
+seguidas: 390 testes aprovados e nenhum ignorado, 19 suítes E2E aprovadas (222
+cenários), entre elas `selecao-resultados` 15/15 e `notificacoes` 13/13;
+typecheck, build e fumaça OK.
+
+Limitações: nenhum serviço real; medido só no Chromium 141 em Linux; Windows
+não executado; `typecheck` não cobre o JavaScript da interface; dois
+comportamentos anteriores não foram alterados (o texto "null" em item de
+playlist/lote sem vídeo na Biblioteca e "1 vídeos carregados" com um único
+resultado). Detalhes no [estado canônico](../../docs/estado-atual.md) e na SPEC
+(§9).
+
+Evidências (fora do Git): `../prehomologacao-f7-2026-12-18/` — MP4 de
+pré-homologação (13 capítulos, 5:59), `indice-capitulos.txt`,
+`conferencia.json`, `gravacao/`, `validacao-final-1-falha-notificacoes/`,
+`validacao-final-2-cdb4a8f/`, `validacao-final-3-164629b-a/` e `-b/`,
+`repeticoes/` e `observacoes/`.
+
+Próxima ação: aceite do proprietário; decidir sobre PR; decidir sobre o texto
+"null" (SPEC, §9.8). A "F7 — Leitura avançada" do plano mestre e a F8 continuam
+não iniciadas.
+
+---
+
+# Histórico — ajustes da revisão F6: ordem, título e situação do resumo — 18/12/2026
+
+> Registro de 18/12/2026: na época a branch não estava enviada ao GitHub e F7/F8
+> não tinham sido iniciadas. A situação vigente está na seção acima.
 
 Base `1dff9fe` (entrega da F6, sobre `be4f903`, PR #3), branch
 `arena/031ac07a-contextflow`, **não enviada ao GitHub**. A

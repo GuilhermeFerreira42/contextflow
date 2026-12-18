@@ -20,6 +20,22 @@
 
 ## Status de execução (atualizado a cada fatia)
 
+**F7 do pedido: seleção de todos os resultados, subtítulo e notificações (base
+`6ce8dcb`, Linux, 18/12/2026):** SPEC
+`specs/f7-selecao-resultados-notificacoes.md` implementada em `3bfbc90` (SPEC),
+`2beb8bf` (subtítulo), `3120426` (seleção), `d80d151` (notificações no motor),
+`34fd0d7` (alinhamento de testes), `9e66b0d` (notificações na interface e
+módulos), `c892de3` e `1463204` (testes), na branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; sem PR. 390 testes aprovados e
+nenhum ignorado; 19 suítes E2E aprovadas (222 cenários), entre elas as novas
+`test:e2e:selecao-resultados` (15/15) e `test:e2e:notificacoes` (13/13);
+typecheck, build e fumaça aprovados. Provedor HTTP controlado e ingestão
+simulada; nenhum serviço real; Chromium headless 141; Windows não executado.
+Vídeo de pré-homologação e evidências fora do Git, em
+`../Continuidade de Projeto/prehomologacao-f7-2026-12-18/`. Aceite humano
+pendente. Falhas encontradas, limites e observações fora do escopo: SPEC (§9) e
+`estado-atual.md`.
+
 **Regressão de estilos, filtros, colunas e importações (base `be4f903`, Linux,
 18/12/2026):** SPEC `specs/f6-regressao-estilos-filtros-colunas-importacoes.md`
 implementada em `1a9ee48` (SPEC e fatias 1 a 3), `1171e4e` (fatia 4), `bcf9780`

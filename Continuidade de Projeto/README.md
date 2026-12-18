@@ -12,7 +12,23 @@ um pedido de execução à Arena; a publicação da skill não os implementa.
 Vídeo e evidências devem ser entregues como artefatos, sem entrar no Git;
 aceite humano permanece separado.
 
+Atualização de 18/12/2026: os ajustes foram implementados e validados (SPEC
+[`f7-selecao-resultados-notificacoes`](../docs/specs/f7-selecao-resultados-notificacoes.md))
+e o vídeo foi gravado sobre a revisão `164629b`. MP4, índice de capítulos e
+evidências estão em `prehomologacao-f7-2026-12-18/`, fora do Git; o aceite
+humano continua pendente.
+
 ## Histórico de entregas
+
+Em 18/12/2026, o proprietário pediu "Selecionar todos os resultados", a remoção
+do subtítulo da Biblioteca, notificações persistentes com sino logo após a busca
+e a organização modular. A
+[SPEC F7](../docs/specs/f7-selecao-resultados-notificacoes.md) foi implementada
+e validada tecnicamente em 18/12/2026 na branch `arena/031ac07a-contextflow`,
+enviada ao GitHub; o aceite do proprietário está pendente. O vídeo de
+pré-homologação e os logs ficam em `prehomologacao-f7-2026-12-18/`, fora do
+Git, e o registro de leitura no topo de
+`Continuidade de Projeto/LEIA-ME.md`.
 
 Em 18/12/2026, sobre a entrega da F6, o proprietário pediu três ajustes: ordem
 das colunas no painel Visualização, ordenação por título no cabeçalho "Vídeo" e

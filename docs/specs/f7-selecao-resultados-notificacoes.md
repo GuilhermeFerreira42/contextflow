@@ -277,5 +277,176 @@ pré-homologação; o aceite final é do proprietário.
 
 ## 9. Registro da entrega
 
-Preenchido ao final, com os commits de cada fatia, a revisão validada e os
-resultados reais.
+Preenchido em 18/12/2026, depois da validação completa e da gravação do vídeo.
+
+### 9.1 Commits por fatia
+
+Branch `arena/031ac07a-contextflow`, sobre `6ce8dcb` (entrega dos ajustes da
+revisão F6). Enviada ao GitHub em 18/12/2026; sem PR.
+
+| Commit | Fatia |
+|---|---|
+| `3bfbc90` | esta SPEC, escrita antes das mudanças |
+| `2beb8bf` | item 2 — remoção do subtítulo da Biblioteca |
+| `3120426` | item 1 — "Selecionar todos os resultados": rota `GET /api/biblioteca/ids`, interface e testes |
+| `d80d151` | item 3 no motor — migração 8, regras, repositório, serviço e rotas de notificações |
+| `34fd0d7` | alinhamento de testes de notificações e da Biblioteca |
+| `9e66b0d` | item 3 na interface e item 4 — sino, painel, preferência e módulos de notificação |
+| `c892de3` | testes — espera da remoção assíncrona em `notificacoes`; cenário do cabeçalho sem subtítulo |
+| `cdb4a8f` | documentação — contratos e arquitetura da interface |
+| `1463204` | teste — `revisao-biblioteca` espera a lista nova depois de remover o vídeo |
+| `164629b` | documentação — entrada, plano, handoff e README |
+| este | registro da entrega, estado atual, critérios de aceite e continuidade |
+
+### 9.2 Revisão validada
+
+`164629b` — último commit de código e de testes. Os commits seguintes alteram
+somente documentação: `git diff 164629b..HEAD -- platform/src platform/testes
+platform/scripts` não mostra nenhuma diferença. O vídeo foi gravado sobre
+`164629b`.
+
+### 9.3 Resultados reais
+
+Validação completa de 18/12/2026 (primeira execução: 19:48–19:55 UTC), em
+Linux, Node v22.22.3, Chromium headless 141, provedor HTTP controlado, ingestão
+simulada por dublê do yt-dlp, dados descartáveis. Árvore limpa no início
+(`git status` vazio).
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 390 testes, 390 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| outras 17 suítes E2E | todas exit 0 |
+
+19 suítes E2E, 222 cenários, todos aprovados: `estabilizacao-f6b` 15/15,
+`estilo-padrao-selecao` 9/9, `estilos-recuperacao` 9/9, `estilos-resumo` 6/6,
+`filtro-situacao` 9/9, `leitura-grade` 12/12, `miniatura-adaptativa` 4/4,
+`notificacoes` 13/13, `executar` 57/57, `ordem-colunas` 12/12,
+`ordenacao-titulo` 5/5, `painel-visualizacao` 4/4, `pos-f6` 13/13,
+`recuperacao-miniaturas` 3/3, `refinamentos-ui` 9/9, `resultado-importacao`
+8/8, `resumos-f6` 9/9, `revisao-biblioteca` 10/10, `selecao-resultados` 15/15.
+
+A validação completa rodou duas vezes seguidas sobre `164629b` (19:48–19:55 e
+19:55–20:02 UTC), com os mesmos resultados. Na segunda, a única alteração local
+era a edição de `platform/README.md` em andamento (documentação); nenhum arquivo
+de código, teste ou script diferia de `164629b`.
+
+Cada critério de aceite tem prova automática:
+
+| Critério | Onde é conferido |
+|---|---|
+| C1, C2 | `selecao-resultados`: "Seleciona a Biblioteca inteira além da janela e além de uma página, sem carregar linhas, miniaturas ou resumos"; "Filtro com 300 resultados e poucas linhas visíveis"; "Busca combinada com filtro"; "Recorte da barra lateral (canal e mês)" |
+| C3 | `selecao-resultados`: "Caixa do cabeçalho exata além da página carregada"; "A caixa do cabeçalho tem o mesmo escopo e preserva a seleção de fora do filtro" |
+| C4 | `selecao-resultados`: "trocar o filtro não auto-seleciona e a caixa acompanha"; "preserva a seleção de fora do filtro" |
+| C5 | `selecao-resultados`: "Ação em lote sobre a seleção completa recebe os IDs reais (efeito conferido no banco)"; "Remover a seleção completa de um canal apaga só aquele canal" |
+| C6 | `selecao-resultados`: "Busca de IDs mostra progresso; em falha, a seleção não muda e o motivo aparece"; "Consulta que muda durante a busca: a resposta antiga é descartada" |
+| C7 | `selecao-resultados`: "Cabeçalho da Biblioteca sem subtítulo e sem vão entre título e ações" |
+| C8 | `notificacoes`: "O sino fica logo após a busca, antes dos demais controles" |
+| C9 | `notificacoes` (unidade e integração): "regras: cada linha da tabela 3.3 dá o evento e o título correspondentes"; "uma notificação por evento terminal; polling" |
+| C10 | `notificacoes`: "Importação concluída pelo formulário…"; "Clicar marca como lida e abre o vídeo, sem excluir a notificação" |
+| C11 | `notificacoes`: "Persistência: as notificações sobrevivem a recarregar e a reiniciar o motor" |
+| C12 | `notificacoes`: "Preferência 'Remover após abrir': persiste e exclui só depois de navegar com sucesso" |
+| C13 | `notificacoes`: "Falha de navegação não exclui…"; "Vídeo removido: a notificação explica a indisponibilidade e mantém o restante" |
+| C14 | `notificacoes`: "Excluir uma e Limpar tudo não apagam vídeos, resumos, coleções nem histórico" |
+| C15 | `notificacoes` (integração): "nenhuma notificação guarda chave" |
+| C16 | `notificacoes`: "Playlist: uma notificação com as contagens; itens não geram notificação" |
+| C17 | `notificacoes`: "Tela estreita (390×844): o painel não cobre o sino nem a busca e fecha com Escape ou clique fora" |
+| C18 | módulos `notificacoes-{armazenamento,painel,eventos}.js`; as 17 suítes anteriores continuam verdes |
+
+### 9.4 Falhas encontradas durante a validação
+
+1. **O painel de notificações perdia o foco** (defeito do produto). Marcar uma
+   notificação como lida redesenhava a lista e o foco ia para o `body`.
+   Corrigido em `9e66b0d`; a suíte `notificacoes` confere que o foco volta ao
+   mesmo item.
+2. **Validação #1 (`9e66b0d`): `notificacoes` 7/13.** O teste lia o total de
+   notificações logo depois de abrir o painel de leitura, antes de a interface
+   excluir a notificação — a exclusão só ocorre depois que a navegação termina
+   com sucesso. Não era defeito do produto: a prova isolada não reproduziu
+   (0/25 leituras adiantadas em três baterias). Corrigido no teste em `c892de3`
+   (espera a resposta do `DELETE`); 8/8 execuções depois.
+3. **Validação #2 (`cdb4a8f`): `revisao-biblioteca` 9/10.** Depois de remover o
+   vídeo pelo lote, o teste abria Importações e lia a linha antes de a lista
+   nova chegar, vendo a ação "Abrir na Biblioteca" que já não existia. O motor
+   respondia sem o vídeo (conferido na lista e no detalhe). Corrigido no teste
+   em `1463204`; 6/6 execuções depois.
+
+### 9.5 Não executados e limites
+
+- **Windows:** nenhum comando foi executado no Windows.
+- **Nenhum serviço real:** sem YouTube, sem yt-dlp e sem modelo de IA; dublês e
+  provedor controlado não homologam serviço real.
+- **Navegador:** só Chromium headless 141 em Linux. A tela estreita é um
+  viewport de 390×844 no mesmo navegador, não um dispositivo.
+- **Interface:** `typecheck` não cobre o JavaScript da interface; os módulos
+  tocados passaram por `node --check` e pelas suítes E2E.
+- **Dados:** todos os testes usaram pastas descartáveis; o banco do
+  proprietário não foi tocado.
+- **Processo:** sem PR. Testes e vídeo são pré-homologação; o aceite final é do
+  proprietário.
+
+### 9.6 Vídeo de pré-homologação
+
+- MP4: `Continuidade de Projeto/prehomologacao-f7-2026-12-18/prehomologacao-contextflow-f7-2026-12-18.mp4`
+  (cópia de entrega, fora do Git). Pasta de trabalho:
+  `/home/user/pre-homologacao-contextflow-2026-12-18/`.
+- 13 capítulos (A–M), 5:59 (359,48 s), 1400×900, 25 fps, H.264, 19.389.646
+  bytes, sha256
+  `f27f852e0e64173ad2300f522ad4329611414b861594e0960b945f00bde20e40`, 0 erros
+  de decodificação; capítulos embutidos no arquivo.
+- Gravado sobre `164629b` em Chromium real (Playwright), com dublês de yt-dlp
+  e IA e o selo "DADOS DESCARTÁVEIS · yt-dlp e IA simulados" na tela; 0 erros de
+  página.
+- Índice de capítulos, placar e limites: `indice-capitulos.txt` na mesma pasta.
+- O que o vídeo não comprova: Windows, serviços reais, dispositivo móvel e
+  banco do proprietário. A falha do capítulo F é provocada (resposta 500
+  simulada) e está identificada na tela. O capítulo M mostra controles da
+  revisão anterior, não desta entrega.
+- A primeira tentativa foi descartada: o capítulo G levou 465,9 s e o clipe
+  ficou incompleto. A causa não foi estabelecida e não voltou a ocorrer (21,3 s
+  na gravação entregue).
+- O capítulo M só entrou na quarta gravação: as três anteriores falharam por
+  suposições erradas do roteiro de gravação (contagem de vídeos, leitura do
+  primeiro título e seletor do cabeçalho), corrigidas no roteiro. O produto não
+  mudou por isso.
+
+### 9.7 Como rodar e homologar no Windows
+
+Não executado neste ambiente. Passos previstos, os mesmos do `platform/README.md`:
+
+```powershell
+cd platform
+npm install
+npm test                 # 6 testes são pulados no Windows (esperado)
+npm run verificar
+npm run build
+npm start                # depois, abrir http://127.0.0.1:4780
+npm run test:e2e:selecao-resultados
+npm run test:e2e:notificacoes
+```
+
+- Requisitos: Node ≥ 22.5, npm ≥ 10, Chrome/Chromium/Edge instalado
+  (`CHROME_BIN` se não for encontrado).
+- Para importação real: `winget install yt-dlp`.
+- A migração 8 cria a tabela `notificacoes` no primeiro início; o SQLite faz
+  snapshot em `backups/` dentro da pasta de dados antes de migrar.
+
+### 9.8 Observado fora do escopo e não alterado
+
+- **Texto "null" em item de playlist/lote sem vídeo na Biblioteca.** Em
+  `platform/src/interface/publico/js/trabalhos.js`, `itemFilho()` acrescenta
+  `botaoAbrirBiblioteca(filho)` com `append`; quando o item não tem vídeo na
+  Biblioteca, a função devolve `null` e o navegador desenha o texto "null" ao
+  lado do selo. No caso observado, o item tinha falhado; pelo código, o mesmo
+  caminho serve a itens cancelados ou em andamento. O defeito já existia em
+  `6ce8dcb` (não veio desta entrega) e não foi alterado, porque não está entre
+  os quatro itens. Correção proposta, se o proprietário autorizar: guardar o
+  retorno e acrescentar só quando existir, como a linha principal já faz
+  (`if (abrirBiblioteca) acoes.append(abrirBiblioteca)`). Evidência:
+  `Continuidade de Projeto/prehomologacao-f7-2026-12-18/observacoes/importacoes-item-sem-video-null.png`.
+- **"1 vídeos carregados"** no rodapé da Biblioteca com um único resultado
+  (texto anterior a esta entrega; aparece no capítulo M do vídeo).
