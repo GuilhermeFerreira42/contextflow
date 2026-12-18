@@ -629,6 +629,15 @@ body {
   flex-wrap: wrap;
 }
 
+/*
+ * Cabeçalho sem descrição (Biblioteca): sem o parágrafo, o bloco do título
+ * ficaria colado no topo enquanto as ações têm a altura dos controles.
+ * Alinhar pelo centro devolve o equilíbrio sem adicionar espaçamento.
+ */
+.topo-tela-sem-descricao {
+  align-items: center;
+}
+
 .topo-titulo h1 {
   display: inline-block;
   margin: 0 10px 0 0;
