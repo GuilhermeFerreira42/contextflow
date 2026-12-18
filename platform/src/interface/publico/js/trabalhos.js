@@ -931,6 +931,53 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     atualizarSelecao();
   }
 
+  /* --------------------------------------------------------- revelar */
+
+  const dormir = ms => new Promise(ok => setTimeout(ok, ms));
+  const esperarCarga = async () => {
+    for (let i = 0; (estado.carregando || estado.carregandoMais) && i < 400; i++) await dormir(25);
+  };
+
+  /**
+   * "Ver trabalho" (notificações): garante que a linha do trabalho esteja na
+   * tabela e a destaca. Espera a carga em andamento, carrega mais páginas se
+   * preciso e limpa o filtro que esconderia a linha. Devolve `false` quando o
+   * trabalho não está no histórico.
+   */
+  async function revelar(id) {
+    await esperarCarga();
+    await carregar();
+    for (let pagina = 0; !estado.porId.has(id) && estado.cursor && pagina < 20; pagina++) {
+      await esperarCarga();
+      await carregar({ mais: true });
+    }
+    await esperarCarga();
+    const trabalho = estado.porId.get(id);
+    if (!trabalho) return false;
+
+    if (estado.filtroTipo !== 'todos' || estado.filtroEstado !== 'todos' || estado.pesquisa.trim() !== '') {
+      estado.filtroTipo = 'todos';
+      estado.filtroEstado = 'todos';
+      estado.pesquisa = '';
+      const sincronizar = (seletor, valor) => { const controle = $(seletor); if (controle) controle.value = valor; };
+      sincronizar('#pesquisa-trabalhos', '');
+      sincronizar('#filtro-tipo-trabalhos', 'todos');
+      sincronizar('#filtro-estado-trabalhos', 'todos');
+    }
+    desenhar();
+
+    const linha = $('#lista-trabalhos tbody')?.querySelector(`tr.trabalho[data-id="${CSS.escape(id)}"]`);
+    if (!linha) return false;
+    // Playlist/lote: abre os itens, que é onde está o resultado de cada um.
+    if (['importar-playlist', 'importar-lote'].includes(trabalho.tipo) && !estado.detalhes.has(id)) {
+      const botao = linha.querySelector('[data-acao="itens"]');
+      if (botao) alternarDetalhe(trabalho, botao);
+    }
+    linha.dataset.destaque = 'true';
+    linha.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+
   /* --------------------------------------------------------- montagem */
 
   /**
@@ -1020,9 +1067,10 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     agirEmLote,
     /** Exposto para o painel de resumo marcar a linha correspondente. */
     destacar(id) {
-      const tr = $('#lista-trabalhos')?.querySelector(`tbody tr.trabalho[data-id="${id}"]`);
+      const tr = $('#lista-trabalhos')?.querySelector(`tbody tr.trabalho[data-id="${CSS.escape(id)}"]`);
       if (tr) tr.dataset.destaque = 'true';
     },
+    revelar,
     get itens() { return estado.itens; },
     esperarAtivo,
     /** Há trabalho em andamento? O polling da aplicação usa isto. */

@@ -71,11 +71,15 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
    * "Abrir na Biblioteca" (Importações): troca de tela e abre o painel do vídeo
    * pelo ID. Filtros, busca e ordenação anteriores não bloqueiam o acesso e
    * não são limpos — a lista continua como o usuário a deixou.
+   *
+   * Devolve `true` quando o vídeo foi aberto. Quem chama decide o que fazer
+   * com a falha (as notificações só removem depois de abrir com sucesso).
    */
   async function abrirNaBiblioteca(videoId) {
     const lista = mostrarTela('biblioteca');
-    await painelUI.abrir(videoId);
+    const aberto = await painelUI.abrir(videoId);
     await lista;
+    return aberto;
   }
 
   /** O trabalho terminou: o que foi anunciado para ele não precisa ser lembrado. */

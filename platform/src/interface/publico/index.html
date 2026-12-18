@@ -116,6 +116,35 @@
                 />
               </label>
 
+              <!--
+                Sino de notificações (SPEC f7, item 3): logo após a busca e
+                antes dos demais controles. O painel é filho de `.topo-acoes`
+                e abre ABAIXO da linha de ações, sem cobrir o sino nem a busca.
+              -->
+              <div class="sino-notificacoes">
+                <button
+                  type="button"
+                  class="botao-secundario botao-sino"
+                  id="abrir-notificacoes"
+                  aria-expanded="false"
+                  aria-controls="painel-notificacoes"
+                  aria-label="Notificações"
+                >
+                  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+                  <span class="sino-contador" id="notificacoes-contador" hidden></span>
+                </button>
+              </div>
+
+              <div class="painel-notificacoes" id="painel-notificacoes" role="region" aria-label="Notificações" hidden>
+                <header class="painel-notificacoes-topo">
+                  <h2>Notificações</h2>
+                  <button type="button" class="botao-secundario botao-perigo" id="limpar-notificacoes" hidden>Limpar tudo</button>
+                </header>
+                <p class="painel-nota" id="notificacoes-aviso" role="status" hidden></p>
+                <ul class="lista-notificacoes" id="lista-notificacoes"></ul>
+                <button type="button" class="botao-secundario" id="mais-notificacoes" hidden>Mostrar mais</button>
+              </div>
+
               <button type="button" class="botao-secundario botao-filtros" id="abrir-filtros" aria-expanded="false">
                 <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M6 12h12"/><path d="M10 19h4"/></svg> Filtros
                 <span class="filtros-ativos" id="filtros-ativos" hidden></span>
@@ -544,6 +573,17 @@
             </div>
           </header>
           <dl class="lista-config" id="lista-config"></dl>
+
+          <h2 class="subtitulo">Notificações</h2>
+          <p class="painel-nota">O sino ao lado da busca da Biblioteca reúne o que terminou: importações, playlists, lotes e resumos. Aqui você decide o que acontece com a notificação depois de abri-la.</p>
+          <label class="filtro-select">Depois de abrir
+            <select id="notificacoes-preferencia">
+              <option value="manter">Manter após abrir</option>
+              <option value="remover">Remover após abrir</option>
+            </select>
+          </label>
+          <p id="notificacoes-preferencia-resultado" class="painel-nota" role="status" aria-live="polite"></p>
+
           <h2 class="subtitulo">Resumos por IA</h2>
           <p class="painel-nota">Escolha seu provedor e modelo. A geração só começa após conferir e confirmar a estimativa.</p>
           <form id="formulario-ia" class="formulario-ia">

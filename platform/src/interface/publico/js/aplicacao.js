@@ -10,6 +10,9 @@ import { desenharAtividadeBiblioteca } from './faixa-atividade.js';
 import { criarImportacaoUI } from './importacao-ui.js';
 import { criarEntradasBiblioteca } from './entradas-biblioteca.js';
 import { criarLinhasProvisorias } from './linhas-provisorias.js';
+import { criarArmazenamentoNotificacoes } from './notificacoes-armazenamento.js';
+import { criarPainelNotificacoes } from './notificacoes-painel.js';
+import { criarEventosNotificacoes } from './notificacoes-eventos.js';
 
 /**
  * Interface do ContextFlow — camada de apresentação.
@@ -517,6 +520,8 @@ const trabalhosUI = criarTrabalhos({
     importacaoUI.mostrarResultadoTrabalho(t);
     await provisoriasUI.reconciliar(t);
     await carregarBiblioteca();
+    // O motor criou a notificação na mesma transação que terminou o trabalho.
+    void notificacoesEventos.sincronizar();
     if (['importar-playlist', 'importar-lote'].includes(t.tipo)) {
       // Os últimos itens podem ter entrado entre dois ciclos da fila.
       await entradasUI.anunciarEntradas([t]);
@@ -546,6 +551,35 @@ async function carregarTrabalhos() {
   const erro = $('#erro-trabalhos');
   if (erro) erro.textContent = '';
 }
+
+/* --------------------------------------------------------- notificações ---- */
+
+/*
+ * Sino, lista e regras de abertura (SPEC f7, item 3). A notificação nasce no
+ * motor, na transição terminal do trabalho; a interface só lê a lista, marca
+ * como lida, navega e aplica a preferência. `abrirVideo` e `abrirTrabalho`
+ * devolvem `true` só quando a navegação termina com sucesso — é o que decide
+ * se "Remover após abrir" pode remover.
+ */
+const notificacoesArmazenamento = criarArmazenamentoNotificacoes({ api });
+const notificacoesPainel = criarPainelNotificacoes({
+  $,
+  armazenamento: notificacoesArmazenamento,
+  aoAbrir: (notificacao, destino) => notificacoesEventos.abrir(notificacao, destino),
+  aoRemover: id => notificacoesEventos.remover(id),
+  aoLimpar: () => notificacoesEventos.limpar(),
+  aoSincronizar: () => notificacoesEventos.sincronizar(),
+  aoCarregarMais: () => notificacoesEventos.carregarMais(),
+});
+const notificacoesEventos = criarEventosNotificacoes({
+  armazenamento: notificacoesArmazenamento,
+  painel: notificacoesPainel,
+  abrirVideo: videoId => entradasUI.abrirNaBiblioteca(videoId),
+  abrirTrabalho: async trabalhoId => {
+    mostrarTela('importacoes');
+    return trabalhosUI.revelar(trabalhoId);
+  },
+});
 
 /* -------------------------------------------------------- configurações ---- */
 
@@ -834,6 +868,7 @@ function ligarEventos() {
   ligarLimpezaHistorico();
   ligarReparoMiniaturas();
   ligarConfiguracaoYoutube();
+  notificacoesPainel.ligar();
 
   // A tabela de Importações é montada aqui, uma vez. `montar` cria
   // `<table>`/`<thead>`/`<tbody>` dentro de `#lista-trabalhos`; `ligarControles`
@@ -860,8 +895,18 @@ async function iniciar() {
     resumosUI.carregarConfiguracao(),
   ]);
 
-  // Atividade global discreta: o status do motor se atualiza sem recarregar a tela.
-  setInterval(verificarMotor, 15000);
+  void notificacoesEventos.sincronizar();
+
+  // Atividade global discreta: o status do motor e o contador do sino se
+  // atualizam sem recarregar a tela. O contador vem do motor — a interface
+  // nunca cria notificação por conta própria.
+  setInterval(() => {
+    void verificarMotor();
+    if (!document.hidden) void notificacoesEventos.sincronizar();
+  }, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void notificacoesEventos.sincronizar();
+  });
   setInterval(() => {
     // O polling também precisa rodar quando a TABELA tem trabalho ativo —
     // antes só `estado.pendentes` e a tela de Importações contavam. Repetir um

@@ -533,8 +533,12 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     }
   }
 
+  /**
+   * Abre o vídeo no painel. Devolve `true` quando o vídeo carregou e `false`
+   * quando não foi possível abrir (ou quando outra abertura assumiu a vez).
+   */
   async function abrir(videoId, opcoes = {}) {
-    if (!videoId) return;
+    if (!videoId) return false;
     const geracao = ++pedido;
     focoAnterior = document.activeElement;
     menuEstilos?.fechar();
@@ -557,16 +561,18 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
 
     try {
       const video = await api(`/api/biblioteca/${encodeURIComponent(videoId)}`);
-      if (geracao !== pedido) return;
+      if (geracao !== pedido) return false;
       videoAtual = video;
       renderizarVideo(video);
       void renderizarResumo(video, geracao, opcoes);
       void renderizarTranscricao(video, geracao);
       $('#fechar-painel').focus({ preventScroll: true });
+      return true;
     } catch (erro) {
-      if (geracao !== pedido) return;
+      if (geracao !== pedido) return false;
       $('#painel-titulo').textContent = 'Não foi possível abrir';
       $('#painel-meta').textContent = erro.message;
+      return false;
     }
   }
 
