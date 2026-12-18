@@ -141,13 +141,16 @@ está na SPEC (§9.3).
   resultado.
 
 **Evidências (fora do Git):** `Continuidade de Projeto/prehomologacao-f7-2026-12-18/`
-— `prehomologacao-contextflow-f7-2026-12-18.mp4` (13 capítulos, 5:59, sha256
-`f27f852e…bde20e40`), `indice-capitulos.txt`, `conferencia.json`,
-`gravacao/` (placar, logs e quadros), `validacao-final-1-falha-notificacoes/`,
-`validacao-final-2-cdb4a8f/`, `validacao-final-3-164629b-a/` e `-b/`
-(`resumo.txt`, `HEAD.txt`, `status.txt`, logs por comando e por suíte),
-`repeticoes/` e `observacoes/`. A pasta de trabalho, com os clipes de cada
-capítulo, é `/home/user/pre-homologacao-contextflow-2026-12-18/`.
+— `prehomologacao-contextflow-f7-2026-12-18.mp4` (13 capítulos, 5:22, sha256
+`0b503461…b08601c0`), `indice-capitulos.txt`, `conferencia.json`,
+`conferencia-folha.jpg`, `conferencia-quadros/` e `gravacao/` (placar, revisão,
+roteiro de gravação e montagem). A pasta de trabalho, com os clipes de cada
+capítulo, é `/home/user/pre-homologacao-contextflow-2026-12-18/`. O primeiro
+MP4 (5:59, sha256 `f27f852e…bde20e40`) e as pastas `validacao-final-*`,
+`repeticoes/` e `observacoes/` se perderam com a recriação do ambiente em
+18/12/2026 e não foram regenerados; o vídeo foi regravado no mesmo dia sobre
+`b80743c` (mesmo código da F7) e os resultados da validação continuam
+registrados na SPEC da F7 (§9).
 
 **Próxima ação:** aceite do proprietário sobre a branch
 `arena/031ac07a-contextflow`; decidir sobre PR; decidir sobre o texto "null"

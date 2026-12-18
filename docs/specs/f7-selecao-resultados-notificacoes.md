@@ -394,25 +394,29 @@ Cada critério de aceite tem prova automática:
 - MP4: `Continuidade de Projeto/prehomologacao-f7-2026-12-18/prehomologacao-contextflow-f7-2026-12-18.mp4`
   (cópia de entrega, fora do Git). Pasta de trabalho:
   `/home/user/pre-homologacao-contextflow-2026-12-18/`.
-- 13 capítulos (A–M), 5:59 (359,48 s), 1400×900, 25 fps, H.264, 19.389.646
-  bytes, sha256
-  `f27f852e0e64173ad2300f522ad4329611414b861594e0960b945f00bde20e40`, 0 erros
-  de decodificação; capítulos embutidos no arquivo.
-- Gravado sobre `164629b` em Chromium real (Playwright), com dublês de yt-dlp
-  e IA e o selo "DADOS DESCARTÁVEIS · yt-dlp e IA simulados" na tela; 0 erros de
-  página.
+- **Gravação vigente (18/12/2026, sobre `b80743c`):** 13 capítulos (A–M),
+  5:22 (322,40 s), 1400×900, 25 fps, H.264 High, 31.418.054 bytes, sha256
+  `0b50346116e6382a19ce31f671e7abaf2907e9d02f05d39f5ac18b29b08601c0`, 0 erros
+  de decodificação; capítulos embutidos no arquivo. 13/13 capítulos gravados
+  sem falha e 0 erros de página, em Chromium 158 (Playwright 1.56.1), com
+  dublês de yt-dlp e IA e o selo "DADOS DESCARTÁVEIS · yt-dlp e IA simulados"
+  na tela.
+- Esta gravação substitui a primeira (18/12/2026, sobre `164629b`, 5:59,
+  359,48 s, sha256 `f27f852e…bde20e40`), perdida com a recriação do ambiente
+  no mesmo dia. O código da F7 é o mesmo: `b80743c` só acrescenta este registro
+  documental. O produto não mudou; só o roteiro de gravação foi corrigido.
 - Índice de capítulos, placar e limites: `indice-capitulos.txt` na mesma pasta.
 - O que o vídeo não comprova: Windows, serviços reais, dispositivo móvel e
   banco do proprietário. A falha do capítulo F é provocada (resposta 500
   simulada) e está identificada na tela. O capítulo M mostra controles da
   revisão anterior, não desta entrega.
-- A primeira tentativa foi descartada: o capítulo G levou 465,9 s e o clipe
-  ficou incompleto. A causa não foi estabelecida e não voltou a ocorrer (21,3 s
-  na gravação entregue).
-- O capítulo M só entrou na quarta gravação: as três anteriores falharam por
-  suposições erradas do roteiro de gravação (contagem de vídeos, leitura do
-  primeiro título e seletor do cabeçalho), corrigidas no roteiro. O produto não
-  mudou por isso.
+- Na regravação, as duas primeiras tentativas ficaram em 11/13 por
+  expectativas erradas do roteiro de gravação (capítulos I e K; F e J),
+  corrigidas no roteiro; a terceira fechou em 13/13.
+- Na primeira entrega, a primeira tentativa foi descartada (o capítulo G levou
+  465,9 s e o clipe ficou incompleto; a causa não foi estabelecida e não voltou
+  a ocorrer) e o capítulo M só entrou na quarta gravação, pelo mesmo tipo de
+  erro (contagem de vídeos, leitura do primeiro título e seletor do cabeçalho).
 
 ### 9.7 Como rodar e homologar no Windows
 
@@ -447,6 +451,8 @@ npm run test:e2e:notificacoes
   os quatro itens. Correção proposta, se o proprietário autorizar: guardar o
   retorno e acrescentar só quando existir, como a linha principal já faz
   (`if (abrirBiblioteca) acoes.append(abrirBiblioteca)`). Evidência:
-  `Continuidade de Projeto/prehomologacao-f7-2026-12-18/observacoes/importacoes-item-sem-video-null.png`.
+  `Continuidade de Projeto/prehomologacao-f7-2026-12-18/observacoes/importacoes-item-sem-video-null.png`
+  (a imagem se perdeu com a recriação do ambiente em 18/12/2026 e não foi
+  regenerada; a regravação do vídeo não reproduziu o caso).
 - **"1 vídeos carregados"** no rodapé da Biblioteca com um único resultado
-  (texto anterior a esta entrega; aparece no capítulo M do vídeo).
+  (texto anterior a esta entrega; aparece no capítulo G do vídeo).
