@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Video, Colecao, AcaoLote } from '@contextflow/compartilhado';
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
 import { CAMPOS_ORDENACAO, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { SITUACOES_RESUMO, type SituacaoResumo, type SituacaoResumoId } from './situacao-resumo.ts';
 import type { RepositorioColecoes } from '../../persistencia/repositorio-colecoes.ts';
 
 export function validarIds(entrada: unknown): string[] {
@@ -28,6 +29,10 @@ export class ServicoBiblioteca {
   }
   async consultar(entrada: {
     busca?: string; estado?: string; canalId?: string; colecaoId?: string; playlistId?: string; temResumo?: boolean;
+    /** Um vídeo específico, combinado com os demais filtros (visibilidade sob o filtro atual). */
+    videoId?: string;
+    /** Situações do resumo (múltipla), separadas por vírgula: ids de `SITUACOES_RESUMO`. */
+    situacoes?: string;
     importadoDe?: string; importadoAte?: string;
     ordenacao?: string; ordenacaoDirecao?: string; cursor?: string; limite?: string;
   }): Promise<PaginaBiblioteca> {
@@ -37,11 +42,16 @@ export class ServicoBiblioteca {
     if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
     if (entrada.ordenacaoDirecao && !['asc','desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
     if (entrada.playlistId && !/^[A-Za-z0-9_-]{2,150}$/.test(entrada.playlistId)) throw new ErroValidacao('Playlist inválida.');
+    if (entrada.videoId && !/^[A-Za-z0-9_-]{1,150}$/.test(entrada.videoId)) throw new ErroValidacao('Vídeo inválido.');
+    const situacoes = entrada.situacoes?.split(',').map(s => s.trim()).filter(Boolean) ?? [];
+    if (situacoes.some(s => !SITUACOES_RESUMO.some(c => c.id === s))) throw new ErroValidacao('Situação de resumo inválida.');
     const filtro: FiltroBiblioteca = {
-      ...(entrada.busca ? {busca:entrada.busca} : {}), ...(entrada.estado ? {estado:entrada.estado as Video['estado']} : {}),
+      ...(entrada.busca ? {busca:entrada.busca} : {}), ...(entrada.videoId ? {videoId:entrada.videoId} : {}),
+      ...(entrada.estado ? {estado:entrada.estado as Video['estado']} : {}),
       ...(entrada.canalId ? {canalId:entrada.canalId} : {}), ...(entrada.colecaoId ? {colecaoId:entrada.colecaoId} : {}),
       ...(entrada.playlistId ? {playlistId:entrada.playlistId} : {}),
       ...(entrada.temResumo !== undefined ? {temResumo:entrada.temResumo} : {}),
+      ...(situacoes.length ? {situacoes:[...new Set(situacoes)] as SituacaoResumoId[]} : {}),
       ...(entrada.importadoDe ? {importadoDe:entrada.importadoDe} : {}), ...(entrada.importadoAte ? {importadoAte:entrada.importadoAte} : {}),
       ...(entrada.ordenacao ? {ordenacao:entrada.ordenacao as FiltroBiblioteca['ordenacao']} : {}),
       ...(entrada.ordenacaoDirecao ? {ordenacaoDirecao:entrada.ordenacaoDirecao as FiltroBiblioteca['ordenacaoDirecao']} : {}),
@@ -54,6 +64,8 @@ export class ServicoBiblioteca {
     return video;
   }
   async total(): Promise<number> { return this.#repositorio.contagem(); }
+  /** Catálogo de situações do resumo: a interface monta o filtro com estes ids e rótulos. */
+  listarSituacoesResumo(): { itens: SituacaoResumo[] } { return { itens: [...SITUACOES_RESUMO] }; }
   async acaoLote(acao: AcaoLote, entradaIds: string[], colecaoId?: string, chaveRequisicao: string = randomUUID()): Promise<ResultadoLote> {
     const ids = validarIds(entradaIds);
     if (!['reimportar','remover','colecao'].includes(acao)) throw new ErroValidacao('Ação em lote inválida.');

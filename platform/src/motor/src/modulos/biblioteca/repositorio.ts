@@ -6,9 +6,16 @@
  * Trocar a implementação NÃO pode mudar este contrato.
  */
 import type { IdVideo, Video } from '@contextflow/compartilhado';
+import { rotuloSituacaoResumo, type SituacaoResumoId } from './situacao-resumo.ts';
 
 export interface FiltroBiblioteca {
   busca?: string;
+  /**
+   * Restringe a consulta a UM vídeo, combinado com os demais filtros. Serve
+   * para a interface saber se o filtro atual esconde um vídeo que acabou de
+   * entrar, sem reimplementar a regra de filtro fora do motor.
+   */
+  videoId?: string;
   estado?: Video['estado'];
   canalId?: string;
   /** F5: filtro por vínculo exato com uma coleção. */
@@ -16,6 +23,11 @@ export interface FiltroBiblioteca {
   playlistId?: string;
   /** F5: filtro por presença de resumo. */
   temResumo?: boolean;
+  /**
+   * Filtro por situação do resumo (múltipla): ids do catálogo de
+   * `situacao-resumo.ts`. Vazio ou ausente = todas as situações.
+   */
+  situacoes?: SituacaoResumoId[];
   /**
    * F5-UI: recorte por data de importação, usado pela árvore lateral
    * ("Data de importação" → Novembro 2026). ISO 8601, intervalo semiaberto
@@ -52,12 +64,6 @@ export interface RepositorioBiblioteca {
 
 export const CAMPOS_ORDENACAO = ['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado'] as const;
 
-/**
- * Rótulo da coluna "Situação do resumo" — o mesmo que a grade mostra. Regra
- * espelhada em SQL (`sqlSituacaoResumo`) e na interface (`biblioteca.js`).
- */
-export const rotuloSituacaoResumo = (v: Pick<Video, 'temResumo' | 'estadoResumo'>): string =>
-  v.temResumo ? 'Pronto' : v.estadoResumo === 'processando' ? 'Gerando' : v.estadoResumo === 'erro' ? 'Falhou' : 'Sem resumo';
 export function ordemBiblioteca(filtro: FiltroBiblioteca) {
   const campo = filtro.ordenacao ?? 'criado_em';
   const direcao = filtro.ordenacaoDirecao ?? (campo === 'criado_em' ? 'desc' : 'asc');

@@ -1,4 +1,45 @@
-# Retomada vigente — revisão da Biblioteca e de Importações — 17/12/2026
+# Retomada vigente — regressão de estilos, filtros, colunas e importações — 18/12/2026
+
+Base `contextflow_node` em `be4f903` (PR #3), branch `arena/031ac07a-contextflow`,
+**não enviada ao GitHub**. A
+[SPEC F6](../../docs/specs/f6-regressao-estilos-filtros-colunas-importacoes.md)
+foi implementada em `1a9ee48` (SPEC e fatias 1 a 3), `1171e4e` (fatia 4),
+`bcf9780` (corridas da interface) e `a0449d7` (fatia 5); a documentação canônica
+e este registro entram no commit da fatia 6.
+
+O que mudou: opções de estilo que não desaparecem com motor antigo ou
+configuração salva inválida; filtro de situação do resumo com regra única; ordem
+das colunas no painel Visualização; resultado de playlist/lote por categoria
+real, com "Lendo playlist · N itens encontrados" sem percentual e resumo
+automático com resultado próprio; appearance progressiva na Biblioteca, com
+aviso quando o filtro esconde o vídeo novo; e extração dos módulos de
+importação, entradas, linhas provisórias e faixa de atividade.
+
+As fatias 1 a 3 estão em um único commit: o ambiente foi recriado no meio do
+trabalho e os commits e logs de E2E da primeira sessão não existem neste clone.
+As mudanças estavam preservadas na árvore de trabalho.
+
+Validação em Linux (Node v22.22.3, Chromium headless 141, provedor HTTP
+controlado, ingestão simulada), sobre a árvore final: 351 testes aprovados e
+nenhum ignorado, 57/57 CDP e 16 suítes E2E aprovadas (187 cenários); typecheck,
+build e fumaça OK.
+
+Limitações: nenhum serviço real; medido só no Chromium 141 em Linux;
+`typecheck` não cobre o JavaScript da interface; carga paralela não repetida
+depois da correção das corridas (antes dela, 1 de 12 execuções de
+`test:e2e:resumos` falhou com duas suítes em paralelo). Detalhes no
+[estado canônico](../../docs/estado-atual.md).
+
+Evidências (fora do Git): `../revisao-f6-2026-12-18/` — `base-reconstruida/`,
+`item-3-4-resultado-entradas/`, `item-5-organizacao-modular/`,
+`item-6-validacao-final/` e `relatorio-entrega.md`.
+
+Próxima ação: aceite do proprietário; decidir sobre envio ao GitHub e PR;
+autorizar ou não o vídeo de pré-homologação. F7 e F8 não foram iniciadas.
+
+---
+
+# Histórico — revisão da Biblioteca e de Importações — 17/12/2026
 
 Base `contextflow_node` em `a49a506` (contém `e4dd546`), branch
 `arena/db2acea9-contextflow`, integrada em `contextflow_node` pelo PR #3. A

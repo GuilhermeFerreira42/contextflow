@@ -2,11 +2,14 @@
  * Expressões SQL sobre o resumo EXIBIDO de um vídeo.
  *
  * Fonte única para a Biblioteca: o filtro "Com resumo"/"Sem resumo", o campo
- * `temResumo` da lista e as colunas de ordenação "Conteúdo do resumo" e
- * "Situação do resumo" precisam concordar entre si. A regra é a da leitura de
- * resumo (`repositorio-resumos-leitura.ts`): a versão fixada pelo usuário, se
- * estiver pronta; senão a versão pronta mais recente, com o texto mais longo
- * como desempate; e as linhas legadas prontas que ainda não têm versão.
+ * `temResumo` da lista e a coluna de ordenação "Conteúdo do resumo" precisam
+ * concordar entre si. A regra é a da leitura de resumo
+ * (`repositorio-resumos-leitura.ts`): a versão fixada pelo usuário, se estiver
+ * pronta; senão a versão pronta mais recente, com o texto mais longo como
+ * desempate; e as linhas legadas prontas que ainda não têm versão.
+ *
+ * O rótulo da "Situação do resumo" é montado em
+ * `modulos/biblioteca/situacao-resumo.ts` a partir destas expressões.
  *
  * `video` é a expressão SQL que identifica o vídeo (`videos.id` na lista).
  */
@@ -24,16 +27,21 @@ export const sqlResumoPronto = (video: string) => `EXISTS(
   SELECT 1 FROM resumos r WHERE r.video_id = ${video} AND r.estado = 'pronto'
 )`;
 
-/** Estado mais recente do resumo do vídeo: pronto, depois processando, depois o resto. */
-export const sqlEstadoResumo = (video: string) => `(SELECT r.estado FROM resumos r WHERE r.video_id = ${video}
-  ORDER BY CASE r.estado WHEN 'pronto' THEN 0 WHEN 'processando' THEN 1 ELSE 2 END, r.atualizado_em DESC LIMIT 1)`;
-
-/** Rótulo exibido na coluna "Situação do resumo" — o mesmo que a grade mostra. */
-export const sqlSituacaoResumo = (video: string) => `CASE
-  WHEN ${sqlResumoPronto(video)} THEN 'Pronto'
-  WHEN ${sqlEstadoResumo(video)} = 'processando' THEN 'Gerando'
-  WHEN ${sqlEstadoResumo(video)} = 'erro' THEN 'Falhou'
-  ELSE 'Sem resumo' END`;
+/**
+ * Estado MAIS RECENTE do resumo do vídeo, entre versões e linhas legadas (as
+ * duas fontes: uma versão pode existir sem a projeção legada). Empate de data
+ * — a mesma geração nas duas tabelas — resolve por `processando`, depois
+ * `erro`, depois o resto, para que uma geração em andamento nunca seja
+ * encoberta por um estado anterior de mesma data.
+ *
+ * A "Situação do resumo" só consulta este estado quando NÃO há versão pronta
+ * (ver `situacao-resumo.ts`).
+ */
+export const sqlEstadoResumo = (video: string) => `(SELECT estado FROM (
+  SELECT rv.estado AS estado, rv.atualizado_em AS atualizado_em FROM resumos_versoes rv WHERE rv.video_id = ${video}
+  UNION ALL
+  SELECT r.estado, r.atualizado_em FROM resumos r WHERE r.video_id = ${video}
+) ORDER BY atualizado_em DESC, CASE estado WHEN 'processando' THEN 0 WHEN 'erro' THEN 1 ELSE 2 END LIMIT 1)`;
 
 /** Texto bruto da versão exibida; `NULL` quando não há versão pronta. */
 export const sqlTextoResumoExibido = (video: string) => `COALESCE(

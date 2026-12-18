@@ -4,6 +4,10 @@
  */
 import type { IdVideo, Video } from '@contextflow/compartilhado';
 import { compararVideos, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { idSituacaoResumo, rotuloSituacaoResumo } from './situacao-resumo.ts';
+
+/** Cópia com a situação do resumo decidida pela regra única (espelho do SQL). */
+const comSituacao = (v: Video): Video => ({ ...v, situacaoResumo: rotuloSituacaoResumo(v), situacaoResumoId: idSituacaoResumo(v) });
 
 export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
   private porIdMapa = new Map<IdVideo, Video>();
@@ -25,17 +29,18 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
 
   async porId(id: IdVideo): Promise<Video | null> {
     const v = this.porIdMapa.get(id);
-    return v ? { ...v } : null;
+    return v ? comSituacao(v) : null;
   }
 
   async porYoutubeId(youtubeId: string): Promise<Video | null> {
-    for (const v of this.porIdMapa.values()) if (v.youtubeId === youtubeId) return { ...v };
+    for (const v of this.porIdMapa.values()) if (v.youtubeId === youtubeId) return comSituacao(v);
     return null;
   }
 
   async consultar(opcoes: { filtro: FiltroBiblioteca; cursor: string | null; limite: number }): Promise<PaginaBiblioteca> {
     const { filtro, cursor, limite } = opcoes;
     const todos = [...this.porIdMapa.values()]
+      .filter((v) => (!filtro.videoId || v.id === filtro.videoId))
       .filter((v) => (!filtro.estado || v.estado === filtro.estado))
       .filter((v) => (!filtro.canalId || v.canalId === filtro.canalId))
       .filter((v) => {
@@ -46,6 +51,7 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
       .filter((v) => (!filtro.colecaoId || (v.colecaoIds ?? []).includes(filtro.colecaoId)))
       .filter((v) => (!filtro.playlistId || (v.playlistIds ?? []).includes(filtro.playlistId)))
       .filter((v) => (filtro.temResumo === undefined || Boolean(v.temResumo) === filtro.temResumo))
+      .filter((v) => (!filtro.situacoes?.length || filtro.situacoes.includes(idSituacaoResumo(v))))
       .filter((v) => (!filtro.importadoDe || v.criadoEm >= filtro.importadoDe))
       .filter((v) => (!filtro.importadoAte || v.criadoEm < filtro.importadoAte))
       .sort((a,b) => compararVideos(a,b,filtro));
@@ -57,7 +63,7 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
       inicio = indice + 1;
     }
 
-    const itens = todos.slice(inicio, inicio + limite);
+    const itens = todos.slice(inicio, inicio + limite).map(comSituacao);
     const ultimo = itens.at(-1);
     const temMais = inicio + limite < todos.length;
     return { itens, total: todos.length, proximoCursor: temMais && ultimo ? ultimo.id : null };

@@ -4,11 +4,12 @@
  * Implementa o MESMO contrato da F1 (`RepositorioBiblioteca`). A troca de
  * implementação não muda nada nos módulos consumidores.
  */
-import type { IdVideo, Video } from '@contextflow/compartilhado';
+import type { EstadoTranscricao, IdVideo, Video } from '@contextflow/compartilhado';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Driver } from '../../persistencia/banco.ts';
 import { ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
-import { sqlEstadoResumo, sqlResumoPronto, sqlSituacaoResumo, sqlTextoResumoExibido } from '../../persistencia/resumo-exibido-sql.ts';
+import { sqlEstadoResumo, sqlResumoPronto, sqlTextoResumoExibido } from '../../persistencia/resumo-exibido-sql.ts';
+import { SITUACOES_RESUMO, rotuloDaSituacao, sqlSituacaoResumo } from './situacao-resumo.ts';
 import { textoVisivel } from './texto-visivel.ts';
 
 interface LinhaVideo {
@@ -27,6 +28,10 @@ interface LinhaVideo {
   tem_resumo: number;
   colecao_ids: string;
   resumo_estado?: Video['estadoResumo'];
+  situacao_resumo: string;
+  transcricao_estado?: EstadoTranscricao;
+  transcricao_motivo?: string | null;
+  transcricao_codigo?: string | null;
 }
 
 function paraVideo(linha: LinhaVideo): Video {
@@ -46,6 +51,14 @@ function paraVideo(linha: LinhaVideo): Video {
     temResumo: Boolean(linha.tem_resumo),
     colecaoIds: linha.colecao_ids ? JSON.parse(linha.colecao_ids) : [],
     ...(linha.resumo_estado ? { estadoResumo: linha.resumo_estado } : {}),
+    // A situação vem da expressão SQL (regra única); o id sai do catálogo pelo rótulo.
+    situacaoResumo: linha.situacao_resumo,
+    situacaoResumoId: SITUACOES_RESUMO.find(s => s.rotulo === linha.situacao_resumo)?.id,
+    // A transcrição só aparece quando NÃO está pronta: é o motivo legível de
+    // um vídeo `parcial`. A mais recente vence quando há mais de um idioma.
+    ...(linha.transcricao_estado && linha.transcricao_estado !== 'pronta'
+      ? { transcricao: { estado: linha.transcricao_estado, motivo: linha.transcricao_motivo ?? null, codigoMotivo: linha.transcricao_codigo ?? null } }
+      : {}),
   };
 }
 
@@ -57,7 +70,11 @@ function paraVideo(linha: LinhaVideo): Video {
 const COLUNAS = `id, youtube_id, titulo, canal_id, canal_nome, duracao_segundos, url,
                  miniatura_url, publicado_em, estado, criado_em, atualizado_em,
                  (${sqlResumoPronto('videos.id')}) AS tem_resumo, colecao_ids,
-                 ${sqlEstadoResumo('videos.id')} AS resumo_estado`;
+                 ${sqlEstadoResumo('videos.id')} AS resumo_estado,
+                 ${sqlSituacaoResumo('videos.id')} AS situacao_resumo,
+                 (SELECT tr.estado FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_estado,
+                 (SELECT tr.motivo FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_motivo,
+                 (SELECT tr.codigo_motivo FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_codigo`;
 
 export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   private readonly db: Driver;
@@ -167,6 +184,10 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
       condicoes.push('canal_id = ?');
       params.push(filtro.canalId);
     }
+    if (filtro.videoId) {
+      condicoes.push('videos.id = ?');
+      params.push(filtro.videoId);
+    }
     if (filtro.busca) {
       condicoes.push('(titulo LIKE ? OR canal_nome LIKE ?)');
       const alvo = `%${filtro.busca}%`;
@@ -184,6 +205,13 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
     if (filtro.temResumo !== undefined) {
       // "Sem resumo" = nenhuma versão pronta em nenhum estilo (pendente ou com falha não contam).
       condicoes.push(`${filtro.temResumo ? '' : 'NOT '}(${sqlResumoPronto('videos.id')})`);
+    }
+    if (filtro.situacoes?.length) {
+      // Múltipla: o vídeo entra se a SUA situação (a mesma da coluna) está entre as escolhidas.
+      const rotulos = filtro.situacoes.map(rotuloDaSituacao);
+      if (rotulos.some(r => r === null)) throw new ErroDominio('validacao', 'Situação de resumo inválida.', 422);
+      condicoes.push(`(${sqlSituacaoResumo('videos.id')}) IN (${rotulos.map(() => '?').join(',')})`);
+      params.push(...rotulos);
     }
     if (filtro.importadoDe) {
       condicoes.push('criado_em >= ?');

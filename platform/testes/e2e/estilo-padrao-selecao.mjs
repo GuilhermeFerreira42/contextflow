@@ -470,17 +470,20 @@ try {
     await selecionar('ep-3');
     const chamadas = modo.chamadas, trabalhos = await trabalhosResumo();
     await page.locator('#gerar-resumos-selecao').click();
-    await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').waitFor();
-    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').innerText(), /Não foi possível carregar os estilos de resumo: Preferência indisponível/);
+    // Catálogo lido e preferência não: as opções continuam, sem padrão marcado.
+    await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').waitFor();
+    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').innerText(), /Não foi possível identificar o estilo padrão: Não foi possível ler a preferência de estilo: Preferência indisponível\./);
     assert.equal(await page.locator('#dialogo-resumos[open]').count(), 0, 'sem preferência, a confirmação não abre');
-    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 0);
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9, 'as nove opções continuam na tela');
+    assert.equal(await page.locator('#menu-estilo-biblioteca [data-padrao="sim"]').count(), 0, 'nenhum estilo marcado como padrão');
     await page.screenshot({ path: join(evidencia, '04-preferencia-indisponivel.png') });
     await page.locator('#menu-estilo-biblioteca [data-acao="tentar"]').click();
     await page.waitForFunction(() => !document.querySelector('#menu-estilo-biblioteca .menu-estilo-carregando'));
-    assert.equal(await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').count(), 1, 'sem nova leitura, continua bloqueado');
+    assert.equal(await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').count(), 1, 'sem nova leitura, continua sem padrão');
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9);
     await page.unroute(rota);
     await page.locator('#menu-estilo-biblioteca [data-acao="tentar"]').click();
-    await page.locator('#menu-estilo-biblioteca [data-estilo="bullets"]').waitFor();
+    await page.locator('#menu-estilo-biblioteca [data-padrao="sim"][data-estilo="bullets"]').waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#menu-estilo-biblioteca').isHidden(), true);
     assert.equal(modo.chamadas, chamadas);

@@ -119,19 +119,53 @@ export class ConfiguracaoResumos {
     await rename(temporario, join(this.pasta, nome));
     if (process.platform !== 'win32') await chmod(join(this.pasta, nome), 0o600);
   }
-  async obter(): Promise<ConfigResumo | null> {
-    const bruto = await this.#ler<Record<string, unknown> | null>('config.json', null);
-    if (!bruto) return null;
-    // Leitura é tolerante: campo ausente (configuração antiga) ou ID que saiu
-    // do catálogo viram Personalizado. Só a ESCRITA valida o que é explícito.
+  /**
+   * Arquivo salvo, ainda sem validação. `ilegivel` quando o JSON não pôde ser
+   * lido — a leitura pública precisa dizer isso sem derrubar a tela inteira.
+   */
+  async #bruto(): Promise<{ bruto: Record<string, unknown> | null; ilegivel: string | null }> {
+    try { return { bruto: await this.#ler<Record<string, unknown> | null>('config.json', null), ilegivel: null }; }
+    catch (erro) { return { bruto: null, ilegivel: erro instanceof Error ? erro.message : 'Arquivo ilegível.' }; }
+  }
+  #validarSalvo(bruto: Record<string, unknown>): ConfigResumo {
+    // Leitura é tolerante quanto ao ESTILO: campo ausente (configuração
+    // antiga) ou ID que saiu do catálogo viram Personalizado. Só a ESCRITA
+    // valida o que é explícito.
     return validarConfig({ ...bruto, estiloPadrao: estiloPadraoSalvo(bruto.estiloPadrao) });
   }
+  async obter(): Promise<ConfigResumo | null> {
+    const { bruto, ilegivel } = await this.#bruto();
+    if (ilegivel) throw new ErroDominio('configuracao_invalida', ilegivel, 500);
+    if (!bruto) return null;
+    return this.#validarSalvo(bruto);
+  }
+  /**
+   * Leitura pública NUNCA falha por configuração salva inválida: uma regra
+   * introduzida depois (contexto × saída × prompt) passou a recusar arquivos
+   * que versões anteriores aceitaram, e isso derrubava o catálogo de estilos,
+   * a lista de provedores e o próprio salvamento. O que é inválido volta como
+   * `configuracaoInvalida`, com o motivo, para a tela pedir uma nova gravação.
+   */
   async publica() {
-    const configuracao = await this.obter();
+    const { bruto, ilegivel } = await this.#bruto();
+    let configuracao: ConfigResumo | null = null;
+    let configuracaoInvalida: { motivo: string } | null = ilegivel ? { motivo: ilegivel } : null;
+    if (bruto) {
+      try { configuracao = this.#validarSalvo(bruto); }
+      catch (erro) { configuracaoInvalida = { motivo: erro instanceof Error ? erro.message : 'Configuração inválida.' }; }
+    }
     const segredos = await this.#ler<Record<string, string>>('secrets.json', {});
-    return { configuracao, temChave: Boolean(configuracao && segredos[slot(configuracao)]), promptPadrao: PROMPT_PADRAO,
-      estiloPadrao: configuracao?.estiloPadrao ?? ESTILO_PADRAO,
+    return { configuracao, configuracaoInvalida, temChave: Boolean(configuracao && segredos[slot(configuracao)]), promptPadrao: PROMPT_PADRAO,
+      estiloPadrao: configuracao?.estiloPadrao ?? estiloPadraoSalvo(bruto?.estiloPadrao),
       protecao: process.platform === 'win32' ? 'DPAPI CurrentUser' : 'permissões 0600' };
+  }
+  /** Configuração salva e válida, ou erro de domínio que pede nova gravação. */
+  #atualValido(bruto: Record<string, unknown> | null, acao: string): ConfigResumo {
+    if (!bruto) throw new ErroValidacao('Salve primeiro o provedor e o modelo.');
+    try { return this.#validarSalvo(bruto); }
+    catch (erro) {
+      throw new ErroDominio('configuracao_invalida', `A configuração salva é inválida: ${erro instanceof Error ? erro.message : 'erro desconhecido'} Salve novamente o provedor e o modelo antes de ${acao}.`, 409);
+    }
   }
   async chave(c: ConfigResumo): Promise<string | null> {
     const valor = (await this.#ler<Record<string, string>>('secrets.json', {}))[slot(c)];
@@ -145,22 +179,22 @@ export class ConfiguracaoResumos {
       // depender do formulário inteiro. ID explícito inválido é recusado aqui,
       // antes de qualquer gravação.
       if (e?.somenteEstilo === true) {
-        const atual = await this.obter();
-        if (!atual) throw new ErroValidacao('Salve primeiro o provedor e o modelo.');
+        const atual = this.#atualValido((await this.#bruto()).bruto, 'alterar o estilo padrão');
         const c = validarConfig({ ...atual, estiloPadrao: validarEstilo(e.estiloPadrao) });
         await this.#gravar('config.json', c);
         return this.publica();
       }
       if (e?.somentePrompt === true) {
-        const atual = await this.obter();
-        if (!atual) throw new ErroValidacao('Salve primeiro o provedor e o modelo.');
+        const atual = this.#atualValido((await this.#bruto()).bruto, 'salvar o comando');
         if (typeof e.prompt !== 'string') throw new ErroValidacao('Escreva as instruções do resumo.');
         const c = validarConfig({ ...atual, prompt: e.prompt });
         await this.#gravar('config.json', c);
         return this.publica();
       }
-      const atual = await this.obter();
-      const c = validarConfig(entrada, atual?.estiloPadrao ?? ESTILO_PADRAO);
+      // A gravação completa não depende de a configuração antiga ser legível:
+      // o padrão atual vem do arquivo cru e o arquivo é substituído pelo novo.
+      const { bruto } = await this.#bruto();
+      const c = validarConfig(entrada, estiloPadraoSalvo(bruto?.estiloPadrao));
       const segredos = await this.#ler<Record<string, string>>('secrets.json', {});
       if (e.apiKey !== undefined && (typeof e.apiKey !== 'string' || e.apiKey.length > 4096)) throw new ErroValidacao('Chave inválida.');
       const chave = typeof e.apiKey === 'string' ? e.apiKey.trim() : '';

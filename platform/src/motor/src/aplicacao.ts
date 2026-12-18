@@ -1,4 +1,3 @@
-import { gravarResultadoIngestao, escreverResultadoIngestao } from './persistencia/resultado-ingestao.ts';
 /**
  * Montagem do aplicativo: única função que conhece todos os módulos.
  *
@@ -6,27 +5,30 @@ import { gravarResultadoIngestao, escreverResultadoIngestao } from './persistenc
  * outro módulo diretamente: eles recebem dependências por aqui.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { gravarResultadoIngestao } from './persistencia/resultado-ingestao.ts';
 import { createServer, type Server } from 'node:http';
 import type { Preferencias } from '@contextflow/compartilhado';
 import type { ConfigMotor } from './nucleo/configuracao.ts';
 import { criarServidorApi, Roteador, ResultadoHttp } from './nucleo/http.ts';
 import { ErroDominio, ErroValidacao } from './nucleo/erros.ts';
 import { criarRegistrador, type Registrador } from './nucleo/registro.ts';
-import { lerArquivoPublico, servirEstatico } from './nucleo/estatico.ts';
+import { injetarMetaContrato, lerArquivoPublico, servirEstatico } from './nucleo/estatico.ts';
 import { RepositorioColecoes } from './persistencia/repositorio-colecoes.ts';
 import { RepositorioResumosLeituraSqlite } from './persistencia/repositorio-resumos-leitura.ts';
 import { ServicoBiblioteca } from './modulos/biblioteca/servico.ts';
 import { RepositorioBibliotecaSqlite } from './modulos/biblioteca/repositorio-sqlite.ts';
 import { Banco } from './persistencia/banco.ts';
-import { ServicoIngestaoReal, normalizarUrlVideo } from './modulos/ingestao/servico.ts';
-import { extrairVideos } from './modulos/ingestao/extrair-videos.ts';
+import { ServicoIngestaoReal } from './modulos/ingestao/servico.ts';
+import { registrarRotasIngestao } from './modulos/ingestao/rotas.ts';
 import { RepositorioTranscricoesSqlite } from './persistencia/repositorio-transcricoes.ts';
 import { Ytdlp, type ExecutorYtdlp } from './integracoes/ytdlp.ts';
-import { FilaTrabalhos, validarIdiomas } from './modulos/trabalhos/servico.ts';
+import { FilaTrabalhos } from './modulos/trabalhos/servico.ts';
+import { criarProcessadorImportacao } from './modulos/trabalhos/processar-importacao.ts';
+import { registrarRotasTrabalhos } from './modulos/trabalhos/rotas.ts';
 import { RepositorioTrabalhos } from './persistencia/repositorio-trabalhos.ts';
 import { ServicoResumos, revisaoTranscricao } from './modulos/resumos/servico.ts';
 import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.ts';
-import { ESTILO_PADRAO, obterEstilo } from './modulos/resumos/estilos.ts';
+import { CONTRATO_ESTILOS, ESTILO_PADRAO, obterEstilo } from './modulos/resumos/estilos.ts';
 import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
@@ -136,37 +138,16 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       if (!lote.trabalhos[0]) throw new ErroDominio('resumo_existente', 'Este resumo já está pronto e foi preservado.', 409);
       return repositorioTrabalhos.detalhe(lote.trabalhos[0].id);
     },
-    processar: async (r, escopo, sinal) => {
-      const concluirImportacao = (resultado: import('./modulos/ingestao/servico.ts').ResultadoIngestao, gravar?: () => void) => {
-        const t = resultado.transcricao;
-        repositorioTrabalhos.concluir(r, resultado, () => {
-          gravar?.();
-          if (escopo.resumoAutomatico) {
-            const transcricao = repositorioTranscricoes.porVideoSincrono(resultado.video.id);
-            resultado.resumoAutomatico = resumos.enfileirarAoImportar(escopo.resumoAutomatico, resultado.video, transcricao);
-          }
-        }, t.erroCodigo ? { codigo: t.erroCodigo, mensagem: t.motivo!, status: t.erroHttp } : undefined);
-      };
-      const resultado = await ingestao.importar(escopo.url!, escopo.idiomas, {
-        sinal, retomar: true,
-        verificar: () => repositorioTrabalhos.conferir(r),
-        fase: fase => repositorioTrabalhos.fase(r, fase),
-        // A URL já está durável no trabalho; não criar vídeo Importando sem conteúdo.
-        provisionar: () => repositorioTrabalhos.conferir(r),
-        marcarErro: video => repositorioTrabalhos.conferirEGravar(r, () => {
-          if (repositorioBiblioteca.porYoutubeIdSincrono(video.youtubeId)?.id === video.id) repositorioBiblioteca.atualizarSincrono(video);
-        }),
-        persistirResultado: (video, transcricao, resultado) => concluirImportacao(resultado, () => {
-          if (!repositorioBiblioteca.porYoutubeIdSincrono(video.youtubeId)) repositorioBiblioteca.inserirSincrono(video);
-          escreverResultadoIngestao(banco, video, transcricao);
-        }),
-      });
-      // Para um vídeo já importado, a ingestão pode reutilizar a transcrição sem gravar novamente.
-      if (escopo.resumoAutomatico && repositorioTrabalhos.registro(r.id).estado === 'executando') {
-        concluirImportacao(resultado);
-      }
-      return resultado;
-    },
+    // A execução de um item de importação vive em `trabalhos/processar-importacao.ts`.
+    processar: criarProcessadorImportacao({
+      banco,
+      repositorioTrabalhos,
+      repositorioTranscricoes,
+      repositorioBiblioteca,
+      ingestao,
+      resumos,
+      registrador,
+    }),
   });
   const configuracao = null as ServicoConfiguracao | null;
 
@@ -191,11 +172,13 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       if (consulta.has('temResumo') && !['0','1'].includes(consulta.get('temResumo')!)) throw new ErroValidacao('temResumo deve ser 0 ou 1.');
       const pagina = await biblioteca.consultar({
         busca: consulta.get('busca') ?? undefined,
+        videoId: consulta.get('videoId') ?? undefined,
         estado: consulta.get('estado') ?? undefined,
         canalId: consulta.get('canalId') ?? undefined,
         colecaoId: consulta.get('colecaoId') ?? undefined,
         playlistId: consulta.get('playlistId') ?? undefined,
         temResumo: consulta.get('temResumo') === '1' ? true : consulta.get('temResumo') === '0' ? false : undefined,
+        situacoes: consulta.get('situacoes') ?? undefined,
         importadoDe: consulta.get('importadoDe') ?? undefined,
         importadoAte: consulta.get('importadoAte') ?? undefined,
         ordenacao: consulta.get('ordenacao') ?? undefined,
@@ -208,6 +191,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       miniaturas.aplicarEmVideos(pagina.itens);
       return pagina;
     })
+    .obter('/api/biblioteca/situacoes-resumo', () => biblioteca.listarSituacoesResumo())
     .obter('/api/biblioteca/playlists', () => biblioteca.listarPlaylists())
     .obter('/api/biblioteca/canais', () => biblioteca.listarCanais())
     .obter('/api/biblioteca/meses', () => biblioteca.listarMeses())
@@ -364,115 +348,18 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       await repositorioBiblioteca.inserir(registro);
       return registro;
     })
-    .postar('/api/ingestao/validar', ({ requisicao }) => {
-      const corpo = requisicao.corpo as { url?: unknown } | undefined;
-      if (!corpo || typeof corpo.url !== 'string') {
-        return { valido: false, motivo: 'Campo "url" ausente ou não textual' };
-      }
-      // Validação puramente local: forma da URL e id do vídeo. Não chama rede,
-      // para o botão responder na hora mesmo sem internet.
-      const { youtubeId, url } = normalizarUrlVideo(corpo.url);
-      return { valido: true, youtubeId, urlNormalizada: url };
-    })
-    .obter('/api/ingestao/diagnostico', async () => {
-      const estado = await executorYtdlp.disponivel();
-      return {
-        ytdlp: estado,
-        idiomas: config.idiomasLegenda,
-        mensagem: estado.disponivel
-          ? `yt-dlp ${estado.versao ?? ''} pronto`
-          : 'yt-dlp não encontrado. A importação real exige o binário no PATH ou CONTEXTFLOW_YTDLP.',
-      };
-    })
-    .postar('/api/ingestao/importar', async ({ requisicao }) => {
-      const corpo = requisicao.corpo as { url?: unknown; idiomas?: unknown } | undefined;
-      if (!corpo || typeof corpo.url !== 'string') {
-        throw new ErroValidacao('Corpo obrigatório com o campo "url"');
-      }
-      const idiomas = validarIdiomas(corpo.idiomas);
-      const trabalho = await trabalhos.criar('importar-video', { url: corpo.url, idiomas, chaveRequisicao: randomUUID() });
-      const resultado = await trabalhos.aguardar(trabalho.id);
-      registrador.info('ingestão concluída', {
-        youtubeId: resultado.video.youtubeId,
-        estado: resultado.video.estado,
-        origemLegenda: resultado.transcricao.origem,
-        segmentos: resultado.transcricao.quantidadeSegmentos,
-        criado: resultado.criado,
-      });
-      return resultado;
-    })
-    .postar('/api/trabalhos', async ({ requisicao }) => {
-      const corpo = requisicao.corpo as { tipo?: unknown; escopo?: unknown } | undefined;
-      if (!corpo || typeof corpo.tipo !== 'string' || !corpo.escopo || typeof corpo.escopo !== 'object' || Array.isArray(corpo.escopo))
-        throw new ErroValidacao('Informe tipo e escopo do trabalho.');
-      const trabalho = await trabalhos.criar(corpo.tipo as import('@contextflow/compartilhado').TipoTrabalho, corpo.escopo as Record<string, unknown>);
-      return new ResultadoHttp(trabalho, 202, { location: `/api/trabalhos/${trabalho.id}` });
-    })
-    .postar('/api/ingestao/lote', async ({ requisicao }) => {
-      const corpo = requisicao.corpo;
-      if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) throw new ErroValidacao('Informe URLs e chaveRequisicao.');
-      const entrada = corpo as Record<string, unknown>;
-      const { texto, ...escopo } = entrada;
-      if ('texto' in entrada && 'urls' in entrada) throw new ErroValidacao('Envie texto ou URLs, uma opção por vez.');
-      const extraido = 'texto' in entrada ? extrairVideos(texto) : null;
-      const trabalho = await trabalhos.criar('importar-lote', extraido ? { ...escopo, urls: extraido.urls } : escopo);
-      return new ResultadoHttp(extraido ? { ...trabalho, lote: extraido.lote } : trabalho, 202, { location: `/api/trabalhos/${trabalho.id}` });
-    })
-    /*
-     * Histórico de importações: contagens por categoria e limpeza.
-     *
-     * Limpar o histórico NÃO apaga vídeo, transcrição nem resumo — só a
-     * entrada de fila. Vídeo, transcrição e resumo têm seus próprios comandos
-     * (remover da Biblioteca, reimportar). Registrar isso aqui é o que impede
-     * tratar as duas coisas como sinônimos.
-     */
-    .obter('/api/trabalhos/historico/resumo', () => repositorioTrabalhos.historicoResumo())
-    .remover('/api/trabalhos/historico', async ({ requisicao }) => {
-      const corpo = requisicao.corpo as { estados?: unknown } | undefined;
-      const estados = Array.isArray(corpo?.estados) ? corpo.estados.filter((e): e is string => typeof e === 'string') : [];
-      if (!estados.length) throw new ErroValidacao('Informe os estados a limpar (concluido, falhou, cancelado).');
-      const resultado = repositorioTrabalhos.limparHistorico(estados);
-      registrador.info('histórico de importações limpo', resultado);
-      return resultado;
-    })
-    /*
-     * Remoção de UM trabalho do histórico.
-     *
-     * ORDEM IMPORTA: esta rota fica DEPOIS de `/api/trabalhos/historico`.
-     * O roteador casa por caminho, então `:id` captura a palavra "historico"
-     * e a limpeza por categoria nunca seria alcançada (foi o que a suíte
-     * pegou: 404 em vez de 422/200). Rota literal sempre antes de curinga.
-     *
-     * Remover do histórico NÃO apaga vídeo, coleção nem arquivo baixado.
-     * Trabalho ativo é recusado com 409 — cancelar é operação explícita.
-     */
-    .remover('/api/trabalhos/:id', async ({ requisicao }) => {
-      const id = requisicao.caminho.split('/')[3]!;
-      const resultado = repositorioTrabalhos.removerDoHistorico(id);
-      registrador.info('trabalho removido do histórico', { id, filhos: resultado.filhos });
-      return resultado;
-    })
-    .obter('/api/trabalhos', ({ requisicao }) => repositorioTrabalhos.pagina({
-      ativos: requisicao.consulta.get('ativos') === '1',
-      raizes: requisicao.consulta.get('raizes') === '1', estado: requisicao.consulta.get('estado') ?? undefined, cursor: requisicao.consulta.get('cursor') ?? undefined,
-      limite: Number(requisicao.consulta.get('limite') ?? 50),
-    }))
-    .obter('/api/trabalhos/:id', ({ requisicao }) => repositorioTrabalhos.detalhe(requisicao.caminho.split('/')[3]!))
-    .obter('/api/trabalhos/:id/itens', ({ requisicao }) => repositorioTrabalhos.pagina({
-      paiId: requisicao.caminho.split('/')[3]!, cursor: requisicao.consulta.get('cursor') ?? undefined,
-      estado: requisicao.consulta.get('estado') ?? undefined,
-      limite: Number(requisicao.consulta.get('limite') ?? 50),
-    }))
-    .postar('/api/trabalhos/:id/cancelar', async ({ requisicao }) => {
-      const id = requisicao.caminho.split('/')[3]!; await trabalhos.cancelar(id);
-      const trabalho = repositorioTrabalhos.detalhe(id);
-      return new ResultadoHttp(trabalho, trabalho.estado === 'executando' ? 202 : 200);
-    })
-    .postar('/api/trabalhos/:id/repetir', async ({ requisicao }) => {
-      const corpo = requisicao.corpo as { chaveRequisicao?: unknown } | undefined;
-      const trabalho = await trabalhos.repetir(requisicao.caminho.split('/')[3]!, String(corpo?.chaveRequisicao ?? ''));
-      return new ResultadoHttp(trabalho, trabalho.estado === 'na-fila' ? 202 : 200);
-    })
+;
+
+  /*
+   * Rotas por módulo. A ordem de registro é a ordem de casamento do roteador;
+   * nenhuma outra rota coincide com `/api/ingestao` ou `/api/trabalhos`, então
+   * o agrupamento não altera o que é atendido. Dentro de cada grupo, rota
+   * literal continua vindo antes do curinga.
+   */
+  registrarRotasIngestao(roteador, { trabalhos, executor: executorYtdlp, idiomasLegenda: config.idiomasLegenda, registrador });
+  registrarRotasTrabalhos(roteador, { trabalhos, repositorio: repositorioTrabalhos, registrador });
+
+  roteador
     .obter('/api/biblioteca/:id/transcricao', async ({ requisicao }) => {
       const partes = requisicao.caminho.split('/');
       const id = partes.at(-2)!;
@@ -613,11 +500,14 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       servidorApi.emit('request', req, res);
       return;
     }
-    void servirEstatico(config.pastaInterface, caminho, res, () => lerArquivoPublico(config.pastaInterface, 'index.html'))
+    // O HTML servido leva a versão de contrato do motor: a interface compara
+    // com a própria para avisar quando o processo em execução é mais antigo.
+    const htmlComContrato = async () => injetarMetaContrato(await lerArquivoPublico(config.pastaInterface, 'index.html'), CONTRATO_ESTILOS);
+    void servirEstatico(config.pastaInterface, caminho, res, htmlComContrato)
       .then((serviu) => {
         if (!serviu) {
           // Fallback de SPA: qualquer rota desconhecida devolve a interface.
-          void lerArquivoPublico(config.pastaInterface, 'index.html')
+          void htmlComContrato()
             .then((html) => {
               res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
               res.end(html);

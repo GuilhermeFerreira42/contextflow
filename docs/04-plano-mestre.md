@@ -59,6 +59,15 @@ tecnicamente na branch `arena/db2acea9-contextflow` (`1e6bd10`, `6c99999`,
 pelo PR #3. O próximo passo é o aceite humano; F7 e F8 não foram iniciadas e
 exigem SPEC própria.
 
+**Atualização vigente (18/12/2026):** a SPEC
+`specs/f6-regressao-estilos-filtros-colunas-importacoes.md` (prioridade 0 e itens
+1 a 5) foi implementada e validada tecnicamente na branch
+`arena/031ac07a-contextflow`, sobre `be4f903`: `1a9ee48` (SPEC e fatias 1 a 3),
+`1171e4e` (fatia 4), `bcf9780` (corridas da interface) e `a0449d7` (fatia 5). A
+branch ainda não foi enviada ao GitHub. O próximo passo é o aceite humano; o
+vídeo de pré-homologação depende de autorização; F7 e F8 não foram iniciadas e
+exigem SPEC própria.
+
 ### Ajuste de escopo registrado na F3
 
 O plano original listava "URL/vídeo/**playlist**" na F3. A implementação entregou

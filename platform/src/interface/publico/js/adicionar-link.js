@@ -68,13 +68,20 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     seletor.replaceChildren(new Option('Carregando…', ''));
     leitura = (async () => {
       try {
-        const { estilos: lista, padrao } = await estilos.garantir({ forcar: true });
+        const { estilos: lista, padrao, motivo } = await estilos.garantir({ forcar: true });
         if (envio !== sessao) return;
         catalogo = lista;
-        seletor.replaceChildren(...lista.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; }));
-        seletor.value = lista.some(e => e.id === padrao) ? padrao : lista[0].id;
+        const opcoes = lista.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; });
+        // Sem padrão legível, as opções continuam e nada vem pré-selecionado.
+        const temPadrao = lista.some(e => e.id === padrao);
+        if (!temPadrao) opcoes.unshift(new Option('Escolha um estilo…', ''));
+        seletor.replaceChildren(...opcoes);
+        seletor.value = temPadrao ? padrao : '';
         seletor.disabled = false;
-        $('#adicionar-estilo-nota').textContent = `Padrão atual: ${lista.find(e => e.id === seletor.value)?.rotulo ?? seletor.value}. A escolha vale só para este envio.`;
+        $('#adicionar-estilo-nota').textContent = temPadrao
+          ? `Padrão atual: ${lista.find(e => e.id === padrao).rotulo}. A escolha vale só para este envio.`
+          : `Não foi possível identificar o estilo padrão: ${motivo} Escolha um estilo para este envio.`;
+        $('#adicionar-estilo-tentar').hidden = temPadrao;
       } catch (falha) {
         if (envio !== sessao) return;
         catalogo = null;

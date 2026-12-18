@@ -15,7 +15,7 @@ import {
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 
-export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros }) {
+export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
@@ -62,8 +62,23 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   const MARGEM_ABAIXO = 18; // linhas extras abaixo (suaviza a paginação)
   const PAGINA = 500;
 
-  const colunasPadrao = { canal: true, duracao: true, adicionado: true, estado: true, resumo: true, 'resumo-estado': true };
-  const ordemColunas = Object.keys(colunasPadrao);
+  /**
+   * Colunas reordenáveis, na ordem padrão. A coluna de seleção é fixa à
+   * esquerda e não entra aqui. "Vídeo" pode mudar de posição, mas nunca some:
+   * é onde a leitura acontece.
+   */
+  const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado'];
+  const colunasPadrao = { titulo: true, canal: true, duracao: true, adicionado: true, estado: true, resumo: true, 'resumo-estado': true };
+  const ROTULOS_COLUNA = {
+    titulo: 'Vídeo',
+    canal: 'Canal',
+    duracao: 'Duração',
+    adicionado: 'Adicionado em',
+    estado: 'Estado do vídeo',
+    resumo: 'Conteúdo do resumo',
+    'resumo-estado': 'Situação do resumo',
+  };
+  let ordemColunas = [...ORDEM_PADRAO];
 
   const selecionados = new Set();
   /*
@@ -153,14 +168,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const visual = JSON.parse(localStorage.getItem('contextflow.biblioteca.visual') ?? 'null');
       if (visual?.modo === 'ampliado' || visual?.modo === 'compacto') modo = visual.modo;
       if (visual?.colunas && typeof visual.colunas === 'object') {
-        for (const nome of ordemColunas) {
+        for (const nome of ORDEM_PADRAO) {
           if (typeof visual.colunas[nome] === 'boolean') colunas[nome] = visual.colunas[nome];
         }
+      }
+      colunas.titulo = true; // a coluna "vídeo" nunca some
+      if (Array.isArray(visual?.ordemColunas)) {
+        // O que não é coluna conhecida é ignorado; o que falta volta ao fim, na ordem padrão.
+        const salva = [...new Set(visual.ordemColunas.filter(nome => ORDEM_PADRAO.includes(nome)))];
+        ordemColunas = [...salva, ...ORDEM_PADRAO.filter(nome => !salva.includes(nome))];
       }
       // Fonte do resumo: lida do registro compartilhado (que já limita).
       fonteResumo = lerFonteResumo();
       if (visual?.larguras && typeof visual.larguras === 'object') {
-        for (const nome of ['titulo', ...ordemColunas]) {
+        for (const nome of ORDEM_PADRAO) {
           const valor = visual.larguras[nome];
           if (typeof valor === 'number' && Number.isFinite(valor)) {
             const [minimo, maximo] = limitesLargura(nome);
@@ -180,7 +201,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     try {
       // Mescla: o painel de leitura grava `leitura` no mesmo objeto e uma
       // gravação por substituição apagaria as preferências do outro módulo.
-      mesclarVisual({ modo, colunas, larguras, fonteResumo });
+      mesclarVisual({ modo, colunas, larguras, fonteResumo, ordemColunas });
     } catch { /* armazenamento indisponível não impede o uso */ }
   }
 
@@ -291,6 +312,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     // Seletor de três estados: Todos (sem parâmetro), Com resumo, Sem resumo.
     const resumo = $('#filtro-resumo').value;
     if (resumo) p.set('temResumo', resumo === 'com' ? '1' : '0');
+    // Situação do resumo: múltipla, ids do catálogo do motor.
+    const situacoes = situacoesSelecionadas();
+    if (situacoes.length) p.set('situacoes', situacoes.join(','));
     if (intervaloData) {
       p.set('importadoDe', intervaloData.inicio);
       p.set('importadoAte', intervaloData.fim);
@@ -394,6 +418,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   const ROTULOS_ESTADO = { novo: 'Novo', importando: 'Importando', pronto: 'Pronto', parcial: 'Parcial', erro: 'Erro' };
+  /** Cor do selo por situação do resumo — apresentação; o texto vem do motor. */
+  const ESTADO_VISUAL_SITUACAO = { pronto: 'pronto', gerando: 'processando', falhou: 'erro', 'sem-resumo': 'sem' };
 
   function selo(estado, rotulo) {
     const el = document.createElement('span');
@@ -683,12 +709,23 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if (video.youtubeId) partes.push(video.youtubeId);
     if (!partes.length && data !== '—') partes.push(`adicionado ${data}`);
     sub.textContent = partes.join(' · ');
-    if (sub.textContent) blocoTexto.append(sub);
+    /*
+     * Vídeo sem transcrição (SPEC f6, item 4): o estado `parcial` sozinho não
+     * diz por quê. O motivo vem do motor (`transcricao.motivo`) e aparece em
+     * texto, na sub-linha — a célula "Estado" continua só com o selo.
+     */
+    const semTranscricao = video.transcricao && video.transcricao.estado !== 'pronta' ? video.transcricao : null;
+    if (semTranscricao?.motivo) {
+      const razao = document.createElement('span');
+      razao.className = 'video-motivo';
+      razao.textContent = `Sem transcrição — ${semTranscricao.motivo}`;
+      razao.title = semTranscricao.motivo;
+      sub.append(razao);
+    }
+    if (sub.childNodes.length) blocoTexto.append(sub);
 
     celula.append(miniatura(video), blocoTexto);
     tdVideo.append(celula);
-
-    tr.append(tdSelecao, tdVideo);
 
     // 3. canal
     const tdCanal = textoTd(video.canalNome ?? '—');
@@ -708,7 +745,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     // 6. estado do vídeo
     const tdEstado = document.createElement('td');
     tdEstado.dataset.coluna = 'estado';
-    tdEstado.append(selo(video.estado));
+    const seloEstado = selo(video.estado);
+    if (semTranscricao?.motivo) seloEstado.title = semTranscricao.motivo;
+    tdEstado.append(seloEstado);
 
     // 7. resumo (recorte; a leitura real está na coluna vídeo e no painel)
     const tdResumo = document.createElement('td');
@@ -719,14 +758,18 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     // 8. estado do resumo — ÚLTIMA coluna (contrato do E2E: td:last-child === 'Pronto')
     const tdResumoEstado = document.createElement('td');
     tdResumoEstado.dataset.coluna = 'resumo-estado';
-    // A coluna se chama "Transcrição": mostra o estado do vídeo, não do resumo
-    // (o resumo já tem o próprio selo na coluna Resumo).
-    tdResumoEstado.append(
-      video.temResumo ? selo('pronto', 'Pronto') : video.estadoResumo === 'processando' ? selo('processando', 'Gerando')
-        : video.estadoResumo === 'erro' ? selo('erro', 'Falhou') : selo('sem', 'Sem resumo'),
-    );
+    // O texto é o que o motor decidiu (`situacaoResumo`): a grade não
+    // classifica por conta própria. A cor é apresentação, pelo id da situação.
+    const seloSituacao = selo(ESTADO_VISUAL_SITUACAO[video.situacaoResumoId] ?? 'sem', video.situacaoResumo ?? '—');
+    if (!video.situacaoResumo) {
+      seloSituacao.title = 'O motor em execução não informa a situação do resumo. Reinicie o aplicativo.';
+    }
+    tdResumoEstado.append(seloSituacao);
 
-    tr.append(tdCanal, tdDuracao, tdAdicionado, tdEstado, tdResumo, tdResumoEstado);
+    // A ordem das células é a ordem das colunas; a de seleção é fixa à esquerda.
+    const celulas = { titulo: tdVideo, canal: tdCanal, duracao: tdDuracao, adicionado: tdAdicionado,
+      estado: tdEstado, resumo: tdResumo, 'resumo-estado': tdResumoEstado };
+    tr.append(tdSelecao, ...ordemColunas.map(nome => celulas[nome]));
 
     if (selecionados.has(video.id)) tr.classList.add('selecionada');
     return tr;
@@ -760,7 +803,6 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const tdSelecao = document.createElement('td');
     tdSelecao.className = 'col-selecao';
     tdSelecao.setAttribute('aria-hidden', 'true');
-    tr.append(tdSelecao);
 
     // 2. vídeo: miniatura provisória + título + situação
     const tdVideo = document.createElement('td');
@@ -803,7 +845,6 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     blocoTexto.append(nome, sub);
     celula.append(caixaMini, blocoTexto);
     tdVideo.append(celula);
-    tr.append(tdVideo);
 
     // 3–6. colunas vazias, na ordem do cabeçalho: canal, duração, adicionado,
     //      estado. Valores provisórios em texto, nunca "—" sozinho.
@@ -836,7 +877,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const tdResumoEstado = document.createElement('td');
     tdResumoEstado.dataset.coluna = 'resumo-estado';
     tdResumoEstado.append(selo('sem', p.estado === 'falhou' ? 'Sem resumo' : 'Aguardando'));
-    tr.append(tdResumo, tdResumoEstado);
+    const celulas = { titulo: tdVideo, canal: tdCanal, duracao: tdDuracao, adicionado: tdAdicionado,
+      estado: tdEstado, resumo: tdResumo, 'resumo-estado': tdResumoEstado };
+    tr.append(tdSelecao, ...ordemColunas.map(nome => celulas[nome]));
 
     if (p.estado === 'falhou') tr.classList.add('provisoria-falhou');
     return tr;
@@ -1195,8 +1238,41 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
-  async function carregar({ reset = false } = {}) {
+  /**
+   * Âncora de leitura: o primeiro item visível e a distância dele ao topo da
+   * área de leitura.
+   *
+   * Por que existe: com a ordem padrão (mais recentes primeiro), um vídeo que
+   * acabou de entrar empurra a lista para baixo. Guardar só o `scrollTop` em
+   * pixels faria a leitura "pular" para outro item a cada entrada. A recarga
+   * que NÃO é de filtro recoloca o mesmo item no mesmo lugar.
+   */
+  function capturarAncora() {
+    const area = viewport.getBoundingClientRect();
+    if (!area.height) return null;
+    const topo = area.top + (tabela.tHead?.offsetHeight ?? 38);
+    for (const linha of corpo.querySelectorAll('tr[data-id], tr[data-provisorio]')) {
+      const r = linha.getBoundingClientRect();
+      if (r.bottom > topo + 1) {
+        return { chave: linha.dataset.id ?? linha.dataset.provisorio, deslocamento: r.top - topo };
+      }
+    }
+    return null;
+  }
+
+  /** Posição que mantém a âncora no mesmo lugar; `null` se ela saiu da lista. */
+  function posicaoDaAncora(ancora) {
+    if (!ancora) return null;
+    const indice = itensVisiveis().findIndex((v) => (v.chaveLinha ?? v.id) === ancora.chave);
+    if (indice < 0) return null;
+    return Math.max(0, indice * alturaLinha() - ancora.deslocamento);
+  }
+
+  async function carregar({ reset = false, manterAviso = false } = {}) {
+    const ancora = reset ? null : capturarAncora();
     const posicao = reset ? 0 : (viewport.offsetParent === null ? posicaoSalva : viewport.scrollTop);
+    // Trocar filtro ou busca muda o que a lista mostra; reordenar não.
+    if (reset && !manterAviso) aoMudarFiltros?.();
     const alvo = reset ? PAGINA : Math.max(PAGINA, intervalo().fim);
     const atual = ++geracao;
     controle?.abort();
@@ -1236,9 +1312,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         th.dataset.ordenacaoDirecao = ativo ? direcao : '';
         // A direção é desenhada por CSS (triângulo), sem depender de glifo da fonte.
       }
+      const ancorada = posicaoDaAncora(ancora);
+      const destino = ancorada ?? posicao;
+      // A janela virtual é desenhada em torno do destino, não do scrollTop atual.
+      if (ancorada !== null) posicaoPendente = destino;
       renderizar();
-      viewport.scrollTop = posicao;
-      posicaoSalva = posicao;
+      viewport.scrollTop = destino;
+      posicaoSalva = viewport.scrollTop;
       carregando = false;
       if (cursor && alvo > itens.length) await carregarMais(alvo);
       agendar();
@@ -1264,6 +1344,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function temFiltroAtivo() {
     return ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao'].some(id => $('#' + id).value)
       || $('#filtro-resumo').value !== ''
+      || situacoesSelecionadas().length > 0
       || $('#busca').value.trim() !== ''
       || intervaloData !== null;
   }
@@ -1275,6 +1356,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function limparFiltros() {
     $('#busca').value = '';
     for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-resumo']) $('#' + id).value = '';
+    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]')) caixa.checked = false;
     intervaloData = null;
     // A barra lateral perde a marcação do nó que recortava a lista.
     aoLimparFiltros?.();
@@ -1357,6 +1439,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         atualizarResumoFiltros();
       });
     }
+    // Uma situação escolhida = um chip, removível sem mexer nas outras.
+    for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked')) {
+      const rotulo = caixa.closest('label')?.textContent.trim() ?? caixa.value;
+      criar(`Situação: ${rotulo}`, () => {
+        caixa.checked = false;
+        void carregar({ reset: true });
+        atualizarResumoFiltros();
+      });
+    }
     if (intervaloData) {
       const fmt = (iso) => new Date(iso).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
       // O fim é semiaberto (primeiro dia do mês seguinte): mostra o mês anterior.
@@ -1389,6 +1480,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if ($('#filtro-playlist').value) n++;
     if ($('#filtro-colecao').value) n++;
     if ($('#filtro-resumo').value) n++;
+    // Uma situação marcada = um chip removível, e o contador acompanha os chips.
+    n += situacoesSelecionadas().length;
     if (intervaloData) n++;
     const selo = $('#filtros-ativos');
     selo.hidden = n === 0;
@@ -1415,6 +1508,44 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       return option;
     }));
     if ([...select.options].some(o => o.value === valor)) select.value = valor;
+  }
+
+  /** Ids das situações marcadas no filtro múltiplo. */
+  function situacoesSelecionadas() {
+    return [...document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:checked')].map(caixa => caixa.value);
+  }
+
+  /**
+   * Monta o filtro de situação com o catálogo do motor. Uma nova leitura
+   * preserva o que estava marcado; sem catálogo, o filtro some da tela e o
+   * motivo fica visível, com nova tentativa.
+   */
+  async function carregarSituacoes() {
+    const caixa = $('#filtro-situacoes-opcoes');
+    const erro = $('#filtro-situacoes-erro');
+    const tentar = $('#filtro-situacoes-tentar');
+    if (!caixa) return;
+    const marcadas = new Set(situacoesSelecionadas());
+    try {
+      const { itens } = await api('/api/biblioteca/situacoes-resumo');
+      caixa.replaceChildren(...itens.map(({ id, rotulo }) => {
+        const opcao = document.createElement('label');
+        opcao.className = 'filtro-checkbox';
+        const marcar = document.createElement('input');
+        marcar.type = 'checkbox';
+        marcar.value = id;
+        marcar.checked = marcadas.has(id);
+        opcao.append(marcar, document.createTextNode(rotulo));
+        return opcao;
+      }));
+      erro.hidden = true;
+      tentar.hidden = true;
+    } catch (falha) {
+      caixa.replaceChildren();
+      erro.textContent = `Não foi possível carregar as situações do resumo: ${falha.message}`;
+      erro.hidden = false;
+      tentar.hidden = false;
+    }
   }
 
   async function carregarOpcoes() {
@@ -1526,43 +1657,188 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     $('#restaurar-fonte')?.addEventListener('click', () => aplicarFonteResumo(FONTE_PADRAO));
   }
 
-  function montarColunas() {
-    const lista = $('#colunas-lista');
-    const ROTULOS = {
-      canal: 'Canal',
-      duracao: 'Duração',
-      adicionado: 'Adicionado em',
-      estado: 'Estado do vídeo',
-      resumo: 'Conteúdo do resumo',
-      'resumo-estado': 'Situação do resumo',
+  /** Ícone SVG inline (sem depender de glifo da fonte). */
+  function icone(caminhos) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2.4');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of caminhos) {
+      const traco = document.createElementNS(ns, 'path');
+      traco.setAttribute('d', d);
+      svg.append(traco);
+    }
+    return svg;
+  }
+
+  /**
+   * Arraste pela alça (ponteiro: mouse, caneta e toque). Durante o arraste a
+   * lista é a fonte da ordem; ao soltar, a ordem é gravada. Os botões de mover
+   * são o caminho equivalente por teclado e toque.
+   *
+   * Mover o item no DOM encerra a captura do ponteiro feita nele. Por isso a
+   * captura fica na lista (que não se move) e os eventos são ouvidos no
+   * documento: o arraste não se perde quando a coluna troca de lugar.
+   */
+  function ligarArraste(item, lista) {
+    const alca = item.querySelector('.coluna-alca');
+    let arraste = null;
+
+    const aoMover = evento => {
+      if (!arraste || evento.pointerId !== arraste.ponteiro) return;
+      // A lista foi remontada no meio do arraste (painel reaberto, restauração).
+      if (!item.isConnected) { encerrar(); return; }
+      const y = evento.clientY;
+      let alvo = null, distancia = Infinity;
+      for (const outro of lista.children) {
+        if (outro === item) continue;
+        const caixa = outro.getBoundingClientRect();
+        const d = Math.abs(y - (caixa.top + caixa.height / 2));
+        if (d < distancia) { distancia = d; alvo = outro; }
+      }
+      if (!alvo) return;
+      const caixa = alvo.getBoundingClientRect();
+      const antes = y > caixa.top + caixa.height / 2 ? alvo.nextSibling : alvo;
+      // Só mexe no DOM quando a posição muda de fato.
+      if (antes !== item) lista.insertBefore(item, antes);
     };
-    lista.replaceChildren(...ordemColunas.map(nome => {
+    const encerrar = (desfazer = false) => {
+      if (!arraste) return;
+      const { ponteiro } = arraste;
+      arraste = null;
+      item.classList.remove('arrastando');
+      document.removeEventListener('pointermove', aoMover);
+      document.removeEventListener('pointerup', aoSoltar);
+      document.removeEventListener('pointercancel', aoSoltar);
+      lista.removeEventListener('lostpointercapture', aoPerderCaptura);
+      if (lista.hasPointerCapture(ponteiro)) lista.releasePointerCapture(ponteiro);
+      // Arraste cancelado pelo sistema: a coluna volta para onde estava.
+      if (desfazer) for (const nome of ordemColunas) lista.append(lista.querySelector(`[data-coluna-item="${nome}"]`));
+      const nova = [...lista.children].map(elemento => elemento.dataset.colunaItem);
+      if (nova.join() !== ordemColunas.join()) definirOrdem(nova);
+    };
+    const aoSoltar = evento => {
+      if (evento.pointerId === arraste?.ponteiro) encerrar(evento.type === 'pointercancel');
+    };
+    const aoPerderCaptura = () => encerrar();
+
+    alca.addEventListener('pointerdown', evento => {
+      if (evento.button !== 0 || arraste) return;
+      evento.preventDefault();
+      arraste = { ponteiro: evento.pointerId };
+      item.classList.add('arrastando');
+      lista.setPointerCapture(evento.pointerId);
+      document.addEventListener('pointermove', aoMover);
+      document.addEventListener('pointerup', aoSoltar);
+      document.addEventListener('pointercancel', aoSoltar);
+      lista.addEventListener('lostpointercapture', aoPerderCaptura);
+    });
+  }
+
+  /** Troca a coluna de posição com a vizinha de cima ou de baixo. */
+  function moverColuna(nome, delta) {
+    const atual = ordemColunas.indexOf(nome);
+    const alvo = atual + delta;
+    if (atual < 0 || alvo < 0 || alvo >= ordemColunas.length) return;
+    const nova = [...ordemColunas];
+    [nova[atual], nova[alvo]] = [nova[alvo], nova[atual]];
+    definirOrdem(nova, { foco: { nome, direcao: delta < 0 ? 'cima' : 'baixo' } });
+  }
+
+  /** Nova ordem: cabeçalho, lista do painel, linhas e preferência. */
+  function definirOrdem(nova, { foco } = {}) {
+    ordemColunas = nova;
+    const cabecalho = tabela.tHead.rows[0];
+    // Reordena os próprios `th`: ordenação e redimensionamento continuam ligados.
+    for (const nome of ordemColunas) cabecalho.append(tabela.querySelector(`th[data-coluna="${nome}"]`));
+    montarColunas();
+    salvarVisual();
+    if (foco) {
+      // O foco acompanha a coluna movida: quem usa teclado continua no controle.
+      const item = $(`#colunas-lista [data-coluna-item="${foco.nome}"]`);
+      const preferida = item?.querySelector(`[data-direcao="${foco.direcao}"]`);
+      const disponivel = preferida && !preferida.disabled ? preferida : item?.querySelector('[data-direcao]:not(:disabled)');
+      disponivel?.focus({ preventScroll: true });
+    }
+  }
+
+  /** Lista do painel: só a interface, sem mexer na grade. */
+  function montarListaColunas() {
+    const lista = $('#colunas-lista');
+    if (!lista) return;
+    const ultimo = ordemColunas.length - 1;
+    lista.replaceChildren(...ordemColunas.map((nome, indice) => {
+      const item = document.createElement('div');
+      item.className = 'coluna-opcao';
+      item.setAttribute('role', 'listitem');
+      // `data-coluna` é o atributo que o CSS usa para esconder a coluna da
+      // grade; na lista do painel ele esconderia o próprio item.
+      item.dataset.colunaItem = nome;
+
+      const alca = document.createElement('span');
+      alca.className = 'coluna-alca';
+      alca.title = 'Arraste para mudar a posição';
+      // Decorativa para leitor de tela: os botões de mover são o caminho acessível.
+      alca.setAttribute('aria-hidden', 'true');
+      alca.append(icone(['M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01']));
+
       const rotulo = document.createElement('label');
-      rotulo.className = 'coluna-opcao';
-      const caixa = document.createElement('input');
-      caixa.type = 'checkbox';
-      caixa.checked = colunas[nome];
-      caixa.addEventListener('change', () => {
-        colunas[nome] = caixa.checked;
-        // A coluna "vídeo" nunca some: é onde a leitura acontece.
-        aplicarColunas();
-        salvarVisual();
-      });
+      rotulo.className = 'coluna-visibilidade';
       const texto = document.createElement('span');
-      texto.textContent = ROTULOS[nome] ?? nome;
-      rotulo.append(caixa, texto);
-      return rotulo;
+      texto.textContent = ROTULOS_COLUNA[nome] ?? nome;
+      if (nome === 'titulo') {
+        // A coluna "vídeo" nunca some: é onde a leitura acontece.
+        rotulo.title = 'A coluna Vídeo está sempre visível';
+        rotulo.append(texto);
+      } else {
+        const caixa = document.createElement('input');
+        caixa.type = 'checkbox';
+        caixa.checked = colunas[nome];
+        caixa.addEventListener('change', () => {
+          colunas[nome] = caixa.checked;
+          aplicarColunas();
+          salvarVisual();
+        });
+        rotulo.append(caixa, texto);
+      }
+
+      const mover = (direcao, delta, desenho) => {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'coluna-mover';
+        botao.dataset.direcao = direcao;
+        botao.setAttribute('aria-label', `Mover ${ROTULOS_COLUNA[nome] ?? nome} para ${direcao}`);
+        botao.title = `Mover para ${direcao}`;
+        botao.disabled = delta < 0 ? indice === 0 : indice === ultimo;
+        botao.append(icone([desenho]));
+        botao.addEventListener('click', () => moverColuna(nome, delta));
+        return botao;
+      };
+      item.append(alca, rotulo, mover('cima', -1, 'm6 15 6-6 6 6'), mover('baixo', 1, 'm6 9 6 6 6-6'));
+      ligarArraste(item, lista);
+      return item;
     }));
+    const restaurar = $('#restaurar-ordem');
+    if (restaurar) restaurar.disabled = ordemColunas.join() === ORDEM_PADRAO.join();
+  }
+
+  function montarColunas() {
+    montarListaColunas();
     aplicarColunas();
   }
 
   function aplicarColunas() {
     const app = document.querySelector('.aplicativo');
     // O CSS usa data-coluna-<nome>="oculta" para esconder a coluna.
-    for (const nome of ordemColunas) {
+    for (const nome of ORDEM_PADRAO) {
       app.setAttribute(`data-coluna-${nome}`, colunas[nome] ? 'visivel' : 'oculta');
     }
-    const quantidade = 2 + ordemColunas.filter(nome => colunas[nome]).length;
+    const quantidade = 1 + ordemColunas.filter(nome => colunas[nome]).length;
     espacoSuperior.firstElementChild.colSpan = quantidade;
     espacoInferior.firstElementChild.colSpan = quantidade;
     ajustarLarguras();
@@ -1629,7 +1905,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
   function ajustarLarguras() {
     const padrao = { titulo: 360, canal: 142, duracao: 96, adicionado: 126, estado: 96, resumo: 280, 'resumo-estado': 122 };
-    const visiveis = ['titulo', ...ordemColunas.filter(nome => colunas[nome])];
+    const visiveis = ordemColunas.filter(nome => colunas[nome]);
     const medidas = Object.fromEntries(visiveis.map(nome => [nome, larguras[nome] ?? padrao[nome]]));
     const livres = visiveis.filter(nome => ['titulo', 'resumo'].includes(nome) && larguras[nome] === undefined);
     const soma = () => 46 + Object.values(medidas).reduce((total, valor) => total + valor, 0);
@@ -1673,6 +1949,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   async function resumirComPadrao() {
     try {
       const { padrao } = await estilos.garantir();
+      // Padrão desconhecido: nada é gerado em outro estilo. O menu mostra as
+      // opções e o motivo; a escolha é explícita e vale só para esta geração.
+      if (!padrao) { menuEstilos.abrir(); return; }
       aoResumir?.([...selecionados], { estilo: padrao });
     } catch {
       // Erro recuperável: o menu reabre, mostra o motivo e oferece nova leitura.
@@ -1683,13 +1962,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function ligar() {
     menuEstilos = criarMenuEstilo({
       gatilho: $('#gerar-resumos-estilo'),
-      garantirEstilos: () => estilos.garantir(),
+      garantirEstilos: opcoes => estilos.garantir(opcoes),
       aoEscolher: id => aoResumir?.([...selecionados], { estilo: id }),
       id: 'menu-estilo-biblioteca',
       rotulo: 'Estilos de resumo para a seleção',
     });
     $('#gerar-resumos-selecao').addEventListener('click', () => { void resumirComPadrao(); });
     lerPreferencias();
+    // Aplica a ordem salva ao cabeçalho antes de montar a lista do painel.
+    for (const nome of ordemColunas) tabela.tHead.rows[0].append(tabela.querySelector(`th[data-coluna="${nome}"]`));
     montarColunas();
     montarAltura();
     aplicarModo(modo);
@@ -1700,11 +1981,19 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       agendar();
       salvarVisual();
     });
+    // "Restaurar ordem padrão" mexe SÓ na ordem: visibilidade e larguras ficam.
+    $('#restaurar-ordem').addEventListener('click', () => {
+      if (ordemColunas.join() === ORDEM_PADRAO.join()) return;
+      definirOrdem([...ORDEM_PADRAO], { foco: { nome: ORDEM_PADRAO[0], direcao: 'baixo' } });
+    });
     $('#restaurar-visualizacao').addEventListener('click', () => {
       colunas = { ...colunasPadrao };
       larguras = {};
       aplicarFonteResumo(FONTE_PADRAO, { salvar: false });
       aplicarAlturaAmpliada(ALTURAS_PADRAO.ampliado);
+      // "Restaurar padrões" volta tudo, inclusive a ordem das colunas.
+      ordemColunas = [...ORDEM_PADRAO];
+      for (const nome of ordemColunas) tabela.tHead.rows[0].append(tabela.querySelector(`th[data-coluna="${nome}"]`));
       montarColunas();
       salvarVisual();
     });
@@ -1731,6 +2020,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-resumo']) {
       $('#' + id).addEventListener('change', () => void carregar({ reset: true }));
     }
+    // Situação do resumo: qualquer caixa marcada recarrega a lista.
+    $('#filtro-situacoes-opcoes').addEventListener('change', () => void carregar({ reset: true }));
+    $('#filtro-situacoes-tentar').addEventListener('click', () => void carregarSituacoes());
 
     $('#limpar-filtros').addEventListener('click', limparFiltros);
 
@@ -1747,6 +2039,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const painel = $('#painel-colunas');
       painel.hidden = !abrir;
       $('#abrir-colunas').setAttribute('aria-expanded', String(abrir));
+      // Reabrir mostra a ordem vigente (ela pode ter mudado em outra tela).
+      if (abrir) montarListaColunas();
     };
     $('#abrir-colunas').addEventListener('click', () => mostrarVisualizacao($('#painel-colunas').hidden));
     const fecharVisualizacao = () => {
@@ -1771,7 +2065,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         try {
           sessionStorage.setItem('contextflow.biblioteca.ordem', JSON.stringify({ campo: ordenacao, direcao }));
         } catch { /* idem */ }
-        void carregar({ reset: true });
+        void carregar({ reset: true, manterAviso: true });
       });
     }
 
@@ -1962,6 +2256,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     },
 
     /**
+     * O filtro atual esconde este vídeo? A pergunta é feita ao motor com os
+     * MESMOS parâmetros da lista mais `videoId`: a interface não reimplementa
+     * a regra de filtro. Serve para avisar de um vídeo que acabou de entrar
+     * sem limpar nada.
+     */
+    async videoEscondidoPeloFiltro(videoId) {
+      const p = consulta();
+      p.set('videoId', videoId);
+      p.set('limite', '1');
+      const resposta = await api(`/api/biblioteca?${p}`);
+      return !(resposta.total > 0);
+    },
+
+    /**
      * Reconcilia com o registro definitivo: quando a API já devolve o vídeo,
      * a provisória equivalente sai (a deduplicação por `videoId` em
      * `itensVisiveis` também cobre o caso de o reload chegar antes).
@@ -2027,6 +2335,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     ligar,
     carregar,
     carregarOpcoes,
+    carregarSituacoes,
     recarregarOpcoes: carregarOpcoes,
     /** Usado pela árvore para selecionar filtros e recarregar. */
     aplicarFiltro(parametro, valor) {

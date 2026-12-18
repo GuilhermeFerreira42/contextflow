@@ -94,6 +94,36 @@ chave é o rótulo `Pronto`, `Gerando`, `Falhou` ou `Sem resumo`. `GET
 consultar a lista. `GET /api/resumos/configuracao` sempre devolve `estiloPadrao`;
 a interface trata a ausência como falha recuperável.
 
+**Regressão de estilos, filtros, colunas e importações (SPEC
+`f6-regressao-estilos-filtros-colunas-importacoes`).** A leitura de catálogo e
+preferência de estilos distingue catálogo indisponível de preferência
+indisponível: `GET /api/resumos/estilos` devolve `contratoEstilos` e `GET
+/api/resumos/configuracao` nunca falha por configuração salva inválida — devolve
+`configuracao: null`, `configuracaoInvalida: { motivo }` e `estiloPadrao`
+resolvido por `estiloPadraoSalvo`; `somenteEstilo` e `somentePrompt` devolvem
+409 quando o arquivo salvo é inválido. O HTML servido leva `<meta
+name="contextflow-contrato" content="N">` (`CONTRATO_ESTILOS`) para a interface
+comparar com a própria constante. `GET /api/biblioteca` aceita `situacoes` (ids
+do catálogo de `GET /api/biblioteca/situacoes-resumo`, separados por vírgula; id
+desconhecido é 422) e `videoId` (`^[A-Za-z0-9_-]{1,150}$`, combinado aos demais
+filtros); cada vídeo traz `situacaoResumo`/`situacaoResumoId` e, quando a
+transcrição não está pronta, `transcricao: { estado, motivo, codigoMotivo }`. A
+situação do resumo é decidida por uma regra única (`sqlSituacaoResumo` e o
+espelho `rotuloSituacaoResumo`). `GET /api/trabalhos/:id` e `/itens` trazem
+`contadores` com as oito categorias (`total = naFila + executando + adicionados
++ jaExistentes + atualizados + semLegenda + falhos + cancelados`; `concluidos` é
+a quantidade de itens com vídeo na Biblioteca), `classificacao` (só em
+`importar-video`), `descoberto` (falso apenas no pai de playlist ainda em
+leitura) e `resumoAutomatico` (resultado próprio, com `estado`, `trabalhoId` e
+`mensagem`). `GET /api/trabalhos/:id/itens` aceita `resultado` (uma das oito
+categorias) e `ordem=finalizados`; valor inválido é 422. `POST
+/api/trabalhos/:id/repetir` devolve 202 só quando o trabalho volta à fila (200
+com o trabalho inalterado nos demais casos) e, em item `sem-legenda`, força nova
+busca de legenda. A classificação (`trabalhos/classificacao.ts`) é do motor; a
+interface exibe. As rotas de `/api/trabalhos` e `/api/ingestao` e a execução de
+um item de importação vivem em `trabalhos/rotas.ts`, `ingestao/rotas.ts` e
+`trabalhos/processar-importacao.ts`; `aplicacao.ts` compõe.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

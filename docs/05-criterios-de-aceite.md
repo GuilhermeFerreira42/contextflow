@@ -20,6 +20,18 @@
 
 ## Status de execução (atualizado a cada fatia)
 
+**Regressão de estilos, filtros, colunas e importações (base `be4f903`, Linux,
+18/12/2026):** SPEC `specs/f6-regressao-estilos-filtros-colunas-importacoes.md`
+implementada em `1a9ee48` (SPEC e fatias 1 a 3), `1171e4e` (fatia 4), `bcf9780`
+(corridas da interface) e `a0449d7` (fatia 5), na branch
+`arena/031ac07a-contextflow`. 351 testes aprovados e nenhum ignorado, 57/57 CDP e
+as 16 suítes E2E aprovadas (187 cenários), entre elas as novas
+`test:e2e:resultado-importacao` (8/8), `test:e2e:estilos-recuperacao` (9/9),
+`test:e2e:filtro-situacao` (9/9) e `test:e2e:ordem-colunas` (10/10); typecheck,
+build e nove verificações de fumaça aprovados. Provedor HTTP controlado e
+ingestão simulada; nenhum serviço real; Chromium headless 141. Branch não enviada
+ao GitHub. Evidências em `../Continuidade de Projeto/revisao-f6-2026-12-18/`.
+
 **Revisão da Biblioteca e de Importações (base `e4dd546`, Linux, 17/12/2026):** SPEC
 `specs/f6-revisao-biblioteca-importacoes.md` implementada em `6c99999` (motor),
 `a516f77` (proteção do estilo padrão), `1d285f3` (interface) e `81447a9`

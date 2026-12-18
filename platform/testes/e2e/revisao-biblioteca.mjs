@@ -862,7 +862,7 @@ try {
     await salvarPadrao('bullets');
   });
 
-  await teste('Motor sem estiloPadrao: erro recuperável bloqueia a ação dependente, sem gerar em outro estilo', async () => {
+  await teste('Motor sem estiloPadrao: opções continuam, ação dependente bloqueada, sem gerar em outro estilo', async () => {
     const rota = '**/api/resumos/configuracao';
     await page.route(rota, async r => {
       if (r.request().method() !== 'GET') return r.continue();
@@ -876,33 +876,39 @@ try {
     await selecionar('ep-4');
     const chamadas = modo.chamadas, trabalhos = await resumosNaFila(), estimativas = corpos.estimar.length;
     await page.locator('#gerar-resumos-selecao').click();
-    await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').waitFor();
-    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').innerText(), /O motor não informou o estilo padrão\. Reinicie o aplicativo/);
+    // Catálogo lido, preferência não: as opções continuam e nada é gerado.
+    await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').waitFor();
+    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').innerText(), /O motor não informou o estilo padrão\. Reinicie o aplicativo/);
     assert.equal(await page.locator('#dialogo-resumos[open]').count(), 0, 'sem preferência, a confirmação não abre');
-    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 0);
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9, 'as nove opções continuam na tela');
+    assert.equal(await page.locator('#menu-estilo-biblioteca [data-padrao="sim"]').count(), 0, 'nenhum estilo marcado como padrão');
     assert.equal(corpos.estimar.length, estimativas, 'nenhuma estimativa foi pedida');
     await page.screenshot({ path: join(evidencia, 'revisao-07-motor-sem-estilo-padrao.png') });
     await page.keyboard.press('Escape');
-    // A seta falha do mesmo jeito.
+    // A seta mostra o mesmo aviso e as mesmas opções.
     await page.locator('#gerar-resumos-estilo').click();
-    await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').waitFor();
+    await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').waitFor();
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9);
     await page.keyboard.press('Escape');
-    // Adicionar link: resumo automático bloqueado, nada é enfileirado.
+    // Adicionar link: opções com marcador de escolha; sem escolher, nada é enfileirado.
     await abrirAdicionar();
     await page.locator('#adicionar-resumir').check();
-    await page.locator('#adicionar-estilo-erro').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#adicionar-estilo-erro').innerText(), /O motor não informou o estilo padrão/);
+    await page.waitForFunction(() => document.querySelector('#adicionar-estilo').options.length === 10);
+    assert.equal(await page.locator('#adicionar-estilo').inputValue(), '', 'nenhum estilo pré-selecionado');
+    assert.match(await page.locator('#adicionar-estilo-nota').innerText(), /O motor não informou o estilo padrão/);
+    assert.equal(await page.locator('#adicionar-estilo-tentar').isVisible(), true);
     await page.locator('#adicionar-url').fill('https://youtu.be/impvideo002');
     const naFila = (await req('/api/trabalhos?limite=100')).itens.length;
     await page.locator('#confirmar-adicionar').click();
-    await page.waitForFunction(() => document.querySelector('#adicionar-resultado').textContent.includes('O estilo de resumo não foi carregado'));
+    await page.waitForFunction(() => document.querySelector('#adicionar-resultado').textContent.includes('Escolha um estilo de resumo válido'));
     assert.equal((await req('/api/trabalhos?limite=100')).itens.length, naFila, 'nada foi enfileirado');
     await page.locator('#cancelar-adicionar').click();
-    // Configurações: seletor indisponível, com "Tentar de novo".
+    // Configurações: nove estilos mais o marcador, aviso com "Tentar de novo".
     await page.locator('[data-aba="configuracoes"]').click();
     await page.locator('#ia-estilo-erro').waitFor({ state: 'visible' });
     assert.match(await page.locator('#ia-estilo-erro').innerText(), /O motor não informou o estilo padrão/);
-    assert.equal(await page.locator('#ia-estilo-padrao').isDisabled(), true);
+    assert.equal(await page.locator('#ia-estilo-padrao option').count(), 10);
+    assert.equal(await page.locator('#ia-estilo-padrao').inputValue(), '');
     // Recuperação: o motor volta a responder com o campo.
     await page.unroute(rota);
     await page.locator('#ia-estilo-tentar').click();

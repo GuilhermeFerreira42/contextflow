@@ -12,13 +12,36 @@ export function criarRedimensionamentoColunas({ tabela, limites, obterPreferenci
     aoAlterar(atual.nome, cancelar || atual.valor === atual.inicio ? atual.anterior : atual.valor, { salvar: true });
   }
 
-  function sincronizar() {
-    for (const { cabecalho, controle, nome } of controles) {
+  function medir() {
+    for (const { cabecalho, controle } of controles) {
       if (cabecalho.offsetParent === null) continue;
       const largura = Math.round(cabecalho.getBoundingClientRect().width);
       controle.setAttribute('aria-valuenow', String(largura));
       controle.setAttribute('aria-valuetext', `${largura} pixels`);
     }
+  }
+
+  /**
+   * Largura de referência para o próximo ajuste. O retângulo logo depois de
+   * uma mudança ainda pode trazer o valor antigo quando o CSS anima a largura
+   * (é o caso da regra de movimento reduzido); a largura inline é o alvo e
+   * não passa pela transição.
+   */
+  function larguraAtual(cabecalho) {
+    const estilo = cabecalho.style.width;
+    const alvo = estilo.endsWith('px') ? parseFloat(estilo) : NaN;
+    return Number.isFinite(alvo) ? alvo : cabecalho.getBoundingClientRect().width;
+  }
+
+  /**
+   * A leitura logo depois da mudança de largura ainda pode ver o valor antigo
+   * quando o CSS anima a largura (a regra de movimento reduzido dá uma
+   * transição mínima a tudo). Por isso a medição é confirmada no quadro
+   * seguinte e ao fim de qualquer transição de largura do cabeçalho.
+   */
+  function sincronizar() {
+    medir();
+    requestAnimationFrame(medir);
   }
 
   function ligar() {
@@ -40,7 +63,7 @@ export function criarRedimensionamentoColunas({ tabela, limites, obterPreferenci
         evento.preventDefault();
         evento.stopPropagation();
         controle.focus({ preventScroll: true });
-        const inicio = cabecalho.getBoundingClientRect().width;
+        const inicio = larguraAtual(cabecalho);
         arraste = { nome, alvo: controle, ponteiro: evento.pointerId, x: evento.clientX,
           inicio, valor: inicio, anterior: obterPreferencia(nome) };
         controle.setPointerCapture(evento.pointerId);
@@ -62,7 +85,7 @@ export function criarRedimensionamentoColunas({ tabela, limites, obterPreferenci
       });
       controle.addEventListener('keydown', evento => {
         if (evento.key === 'Escape' && arraste) { evento.preventDefault(); terminar(true); return; }
-        const atual = cabecalho.getBoundingClientRect().width;
+        const atual = larguraAtual(cabecalho);
         const passo = evento.shiftKey ? 50 : 10;
         const valor = { ArrowLeft: atual - passo, ArrowRight: atual + passo, Home: minimo, End: maximo }[evento.key];
         if (valor === undefined) return;
@@ -73,6 +96,11 @@ export function criarRedimensionamentoColunas({ tabela, limites, obterPreferenci
       cabecalho.append(controle);
       controles.push({ cabecalho, controle, nome });
     }
+    const aoTerminar = evento => {
+      if (evento.propertyName === 'width' && evento.target.matches?.('th[data-coluna]')) medir();
+    };
+    tabela.addEventListener('transitionend', aoTerminar);
+    tabela.addEventListener('transitioncancel', aoTerminar);
     sincronizar();
   }
   return { ligar, sincronizar };

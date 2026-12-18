@@ -46,8 +46,29 @@ export interface Video {
   playlistIds?: string[];
   /** F5: atalho para UI evitar join com tabela resumos. */
   temResumo?: boolean;
-  /** F6: estado do resumo exibido, sem carregar seu texto na consulta. */
+  /** F6: estado mais recente do resumo (versões + linhas legadas), sem carregar seu texto na consulta. */
   estadoResumo?: EstadoResumo;
+  /**
+   * Rótulo da situação do resumo ("Pronto", "Gerando", "Falhou", "Sem resumo"),
+   * decidido pelo motor — a grade exibe este valor, não classifica por conta própria.
+   */
+  situacaoResumo?: string;
+  /** Id da situação no catálogo de `GET /api/biblioteca/situacoes-resumo`. */
+  situacaoResumoId?: string;
+  /**
+   * Situação da transcrição na consulta da Biblioteca, sem segmentos. Só vem
+   * quando a transcrição NÃO está pronta: é o que permite à grade dizer por
+   * que um vídeo está `parcial` em vez de mostrar só o selo.
+   */
+  transcricao?: SituacaoTranscricao;
+}
+
+/** Situação da transcrição de um vídeo, como a consulta da Biblioteca a informa. */
+export interface SituacaoTranscricao {
+  estado: EstadoTranscricao;
+  /** Motivo legível da ausência/falha. Nunca vazio em `indisponivel`. */
+  motivo: string | null;
+  codigoMotivo?: string | null;
 }
 
 export interface SegmentoTranscricao {
@@ -143,6 +164,55 @@ export interface Trabalho {
   atualizadoEm: string;
 }
 
+/**
+ * Resultado real de um item de importação (`classificarTrabalho`, no motor).
+ * A interface exibe este valor; não classifica por conta própria.
+ *
+ *  - `adicionado`     — o vídeo foi criado por esta importação;
+ *  - `ja-existente`   — o vídeo já existia e nada foi alterado (nunca é falha);
+ *  - `atualizado`     — o vídeo já existia e teve metadados/transcrição gravados;
+ *  - `sem-legenda`    — vídeo gravado, legenda ausente ou falha ao obtê-la;
+ *  - `falhou`         — falha real: o vídeo não foi gravado;
+ *  - `cancelado`, `na-fila`, `executando` — estados do trabalho.
+ */
+export type ResultadoItem =
+  | 'na-fila' | 'executando'
+  | 'adicionado' | 'ja-existente' | 'atualizado'
+  | 'sem-legenda' | 'falhou' | 'cancelado';
+
+/** Efeito de uma importação sobre o vídeo — gravado no resultado pela ingestão. */
+export type EfeitoImportacao = 'adicionado' | 'atualizado' | 'ja-existente';
+
+/** Estado do resumo automático pedido na importação — resultado próprio, à parte da importação. */
+export type EstadoResumoAutomatico =
+  | 'na-fila' | 'executando' | 'pronto' | 'falhou' | 'cancelado'
+  /** Não foi gerado: `mensagem` diz o motivo. */
+  | 'nao-gerado'
+  /** O trabalho de resumo saiu do histórico; o motor não afirma mais nada. */
+  | 'desconhecido';
+
+export interface ResultadoResumoAutomatico {
+  estado: EstadoResumoAutomatico;
+  trabalhoId: string | null;
+  /** Motivo de não ter sido gerado, ou erro da geração. */
+  mensagem: string | null;
+}
+
+export interface ContadoresTrabalho {
+  total: number;
+  naFila: number;
+  executando: number;
+  adicionados: number;
+  jaExistentes: number;
+  atualizados: number;
+  semLegenda: number;
+  /** Falhas reais: itens sem vídeo gravado. Legenda ausente/falha é `semLegenda`. */
+  falhos: number;
+  cancelados: number;
+  /** Itens com vídeo na Biblioteca agora (não é a soma das categorias). */
+  concluidos: number;
+}
+
 export interface TrabalhoDetalhado extends Trabalho {
   titulo: string;
   fase: string;
@@ -159,7 +229,23 @@ export interface TrabalhoDetalhado extends Trabalho {
   resultado: unknown;
   iniciadoEm: string | null;
   finalizadoEm: string | null;
-  contadores: { total: number; concluidos: number; falhos: number; cancelados: number; semLegenda: number };
+  /**
+   * Contagem dos itens por resultado real. Invariante:
+   * `total = naFila + executando + adicionados + jaExistentes + atualizados + semLegenda + falhos + cancelados`.
+   */
+  contadores: ContadoresTrabalho;
+  /**
+   * Resultado real deste item (`importar-video`). Ausente em pais de
+   * playlist/lote e em trabalhos de resumo, que não são itens.
+   */
+  classificacao?: ResultadoItem;
+  /**
+   * A leitura da playlist terminou? Enquanto falso, o total ainda não é
+   * conhecido: a interface mostra itens encontrados, sem percentual.
+   */
+  descoberto: boolean;
+  /** Resultado do resumo automático pedido na importação; `null` quando não foi pedido. */
+  resumoAutomatico: ResultadoResumoAutomatico | null;
   /**
    * IDs dos trabalhos de resumo criados pela importação deste trabalho e dos
    * seus itens. Leitura: acompanhar essas gerações não gera nem repete nada.

@@ -1,7 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { EstadoTrabalho, TipoTrabalho, TrabalhoDetalhado } from '@contextflow/compartilhado';
+import type { EstadoResumoAutomatico, EstadoTrabalho, ResultadoItem, TipoTrabalho, TrabalhoDetalhado } from '@contextflow/compartilhado';
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../nucleo/erros.ts';
+import { RESULTADOS_ITEM, classificarTrabalho, contarResultados, terminados } from '../modulos/trabalhos/classificacao.ts';
 import type { Banco } from './banco.ts';
+
+/** Item de um pai, já classificado pelo resultado real. */
+interface ItemClassificado {
+    id: string;
+    estado: EstadoTrabalho;
+    classificacao: ResultadoItem;
+    /** O vídeo deste item está na Biblioteca agora. */
+    naBiblioteca: boolean;
+}
 export interface RegistroTrabalho {
     id: string;
     tipo: TipoTrabalho;
@@ -47,11 +57,10 @@ export class RepositorioTrabalhos {
     }
     detalhe(id: string): TrabalhoDetalhado {
         const r = this.registro(id);
-        const filhos = this.banco.db.prepare(`SELECT COUNT(*) total,
-      COALESCE(SUM(estado='concluido'),0) concluidos, COALESCE(SUM(estado='falhou'),0) falhos,
-      COALESCE(SUM(estado='cancelado'),0) cancelados,
-      COALESCE(SUM(estado='concluido' AND json_extract(resultado,'$.transcricao.estado')='indisponivel'),0) semLegenda FROM trabalhos WHERE pai_id=?`).get(id) as unknown as TrabalhoDetalhado['contadores'];
+        const temItens = r.pai_id === null && (r.tipo === 'importar-playlist' || r.tipo === 'importar-lote');
+        const contadores = contarResultados(temItens ? this.#filhosClassificados(r.id) : []);
         const resultado = r.resultado ? JSON.parse(r.resultado) : null;
+        const classificacao = r.tipo === 'importar-video' ? classificarTrabalho({ estado: r.estado, resultado }) : undefined;
         const escopo = JSON.parse(r.escopo);
         /*
          * Resumos automáticos pedidos na importação: o do próprio trabalho e
@@ -81,7 +90,72 @@ export class RepositorioTrabalhos {
             paiId: r.pai_id, videoId: resultado?.video?.id ?? resultado?.videoId ?? escopo.videoId ?? null, resultado,
             videoIdBiblioteca: videoBiblioteca?.id ?? null,
             cancelamentoSolicitado: Boolean(r.cancelamento), erroCodigo: r.erro_codigo,
-            iniciadoEm: r.iniciado_em, finalizadoEm: r.finalizado_em, contadores: { ...filhos }, resumosAutomaticos };
+            iniciadoEm: r.iniciado_em, finalizadoEm: r.finalizado_em, contadores,
+            ...(classificacao ? { classificacao } : {}),
+            // Só o pai de uma playlist tem fase de descoberta; para os demais
+            // trabalhos (lote, item, vídeo avulso, resumo) não há o que
+            // descobrir e o valor precisa dizer isso, ou a interface os
+            // trataria como "lendo playlist".
+            descoberto: r.tipo === 'importar-playlist' && r.pai_id === null ? Boolean(r.descoberto) : true,
+            resumoAutomatico: this.#resumoAutomatico(resultado),
+            resumosAutomaticos };
+    }
+    /**
+     * Itens de um pai classificados pelo resultado real (`classificarTrabalho`).
+     *
+     * A regra é uma só, em TS: o SQL só extrai do JSON o que a classificação
+     * lê. `naBiblioteca` é o fato do presente (o vídeo está na Biblioteca
+     * agora), separado da categoria (o que a importação fez).
+     */
+    #filhosClassificados(paiId: string, apenasFinalizados = false): ItemClassificado[] {
+        const linhas = this.banco.db.prepare(`SELECT t.id, t.estado,
+      json_extract(t.resultado,'$.video.id') AS video_id,
+      json_extract(t.resultado,'$.transcricao.estado') AS transcricao_estado,
+      json_extract(t.resultado,'$.efeito') AS efeito,
+      json_extract(t.resultado,'$.criado') AS criado,
+      EXISTS(SELECT 1 FROM videos v WHERE v.youtube_id = t.youtube_id) AS na_biblioteca
+      FROM trabalhos t WHERE t.pai_id = ?${apenasFinalizados ? ' AND t.finalizado_em IS NOT NULL' : ''}
+      ORDER BY ${apenasFinalizados ? 't.finalizado_em DESC, t.id DESC' : 't.criado_em DESC, t.id DESC'}`).all(paiId) as unknown as {
+            id: string;
+            estado: EstadoTrabalho;
+            video_id: string | null;
+            transcricao_estado: string | null;
+            efeito: string | null;
+            criado: number | null;
+            na_biblioteca: number;
+        }[];
+        return linhas.map(l => ({
+            id: l.id,
+            estado: l.estado,
+            naBiblioteca: Boolean(l.na_biblioteca),
+            classificacao: classificarTrabalho({
+                estado: l.estado,
+                resultado: {
+                    video: l.video_id === null ? null : { id: l.video_id },
+                    transcricao: l.transcricao_estado === null ? null : { estado: l.transcricao_estado },
+                    efeito: l.efeito,
+                    criado: l.criado === null ? undefined : Boolean(l.criado),
+                },
+            }),
+        }));
+    }
+    /**
+     * Resultado do resumo automático pedido na importação — resultado próprio,
+     * lido do trabalho de resumo. Nunca é o estado da importação: um resumo
+     * que falha ou não é gerado não transforma uma importação bem-sucedida.
+     */
+    #resumoAutomatico(resultado: unknown): TrabalhoDetalhado['resumoAutomatico'] {
+        const pedido = (resultado as { resumoAutomatico?: { trabalhoId?: unknown; mensagem?: unknown } } | null)?.resumoAutomatico;
+        if (!pedido || typeof pedido !== 'object')
+            return null;
+        const trabalhoId = typeof pedido.trabalhoId === 'string' ? pedido.trabalhoId : null;
+        if (!trabalhoId)
+            return { estado: 'nao-gerado', trabalhoId: null, mensagem: typeof pedido.mensagem === 'string' ? pedido.mensagem : 'O resumo automático não foi gerado.' };
+        const resumo = this.banco.db.prepare('SELECT estado,erro FROM trabalhos WHERE id=?').get(trabalhoId) as { estado: string; erro: string | null } | undefined;
+        if (!resumo)
+            return { estado: 'desconhecido', trabalhoId, mensagem: 'O registro do resumo automático foi removido do histórico.' };
+        const estado: EstadoResumoAutomatico = resumo.estado === 'concluido' ? 'pronto' : resumo.estado as EstadoResumoAutomatico;
+        return { estado, trabalhoId, mensagem: resumo.estado === 'falhou' ? resumo.erro : null };
     }
     pagina(op: {
         estado?: string;
@@ -90,17 +164,44 @@ export class RepositorioTrabalhos {
         limite?: number;
         paiId?: string;
         raizes?: boolean;
+        /** Filtra os itens de um pai pelo resultado real (`classificarTrabalho`). */
+        resultado?: string;
+        /** `finalizados`: só itens terminais, do que terminou por último para o primeiro. */
+        ordem?: string;
     } = {}) {
         const limite = op.limite ?? 50;
         if (!Number.isInteger(limite) || limite < 1 || limite > 100)
             throw new ErroValidacao('Limite deve estar entre 1 e 100.');
+        if (op.ordem !== undefined && op.ordem !== 'finalizados')
+            throw new ErroValidacao('Ordem de itens inválida.');
+        if (op.resultado !== undefined && !(RESULTADOS_ITEM as readonly string[]).includes(op.resultado))
+            throw new ErroValidacao('Resultado de item inválido.');
+        if (op.estado && !['na-fila', 'executando', 'concluido', 'falhou', 'cancelado'].includes(op.estado))
+            throw new ErroValidacao('Estado de trabalho inválido.');
+        /*
+         * Filtro por resultado e ordem de finalizados são resolvidos sobre os
+         * itens classificados do pai (a categoria não é uma coluna): o cursor
+         * é a posição do último item entregue nessa mesma ordem.
+         */
+        if (op.paiId && (op.resultado !== undefined || op.ordem === 'finalizados')) {
+            this.registro(op.paiId);
+            const alvo = this.#filhosClassificados(op.paiId, op.ordem === 'finalizados')
+                .filter(i => (!op.estado || i.estado === op.estado) && (!op.resultado || i.classificacao === op.resultado));
+            let inicio = 0;
+            if (op.cursor) {
+                const posicao = alvo.findIndex(i => i.id === op.cursor);
+                if (posicao < 0)
+                    throw new ErroValidacao('Cursor inválido. Recarregue a consulta.');
+                inicio = posicao + 1;
+            }
+            const pagina = alvo.slice(inicio, inicio + limite + 1);
+            return { itens: pagina.slice(0, limite).map(i => this.detalhe(i.id)), proximoCursor: pagina.length > limite ? pagina[limite - 1]!.id : null };
+        }
         const clausulas: string[] = [];
         const args: (string | number)[] = [];
         if (op.ativos)
             clausulas.push("estado IN ('na-fila','executando')");
         if (op.estado) {
-            if (!['na-fila', 'executando', 'concluido', 'falhou', 'cancelado'].includes(op.estado))
-                throw new ErroValidacao('Estado de trabalho inválido.');
             clausulas.push('estado=?');
             args.push(op.estado);
         }
@@ -138,8 +239,11 @@ export class RepositorioTrabalhos {
                 return existe.id;
         }
         const id = randomUUID(), agora = new Date().toISOString();
-        this.banco.db.prepare(`INSERT INTO trabalhos(id,tipo,estado,escopo,youtube_id,pai_id,criado_em,atualizado_em)
-      VALUES(?,?,'na-fila',?,?,?,?,?)`).run(id, tipo, JSON.stringify(escopo), youtubeId, paiId, agora, agora);
+        // No lote a descoberta é o próprio aceite: os itens nascem junto com o
+        // pai, então o total é conhecido desde o início e o progresso é real.
+        const descoberto = tipo === 'importar-lote' && paiId === null;
+        this.banco.db.prepare(`INSERT INTO trabalhos(id,tipo,estado,escopo,youtube_id,pai_id,descoberto,fase,criado_em,atualizado_em)
+      VALUES(?,?,'na-fila',?,?,?,?,?,?,?)`).run(id, tipo, JSON.stringify(escopo), youtubeId, paiId, descoberto ? 1 : 0, descoberto ? 'aguardando-itens' : 'aguardando', agora, agora);
         return id;
     }
     requisicao(chave: string, operacao: string, corpo: unknown, acao: () => string): string {
@@ -262,14 +366,35 @@ export class RepositorioTrabalhos {
     repetir(id: string, chave: string): string {
         return this.requisicao(chave, 'repetir', { id }, () => {
             const r = this.registro(id);
-            if (!['falhou', 'cancelado'].includes(r.estado))
+            /*
+             * Recuperação de `sem-legenda`: o vídeo está gravado e a legenda
+             * pode ter voltado. Um item que CONCLUIU sem legenda também pode
+             * ser repetido — é a recuperação que a interface oferece. As
+             * demais conclusões não se repetem.
+             */
+            const semLegenda = r.estado === 'concluido'
+                && classificarTrabalho({ estado: r.estado, resultado: r.resultado ? JSON.parse(r.resultado) : null }) === 'sem-legenda';
+            if (!['falhou', 'cancelado'].includes(r.estado) && !semLegenda)
                 return id;
             const ids = this.banco.db.prepare('SELECT id FROM trabalhos WHERE pai_id=? AND estado IN (\'falhou\',\'cancelado\')').all(id) as unknown as {
                 id: string;
             }[];
+            const agora = new Date().toISOString();
             for (const f of [...ids, { id }])
                 this.banco.db.prepare(`UPDATE trabalhos SET estado='na-fila',cancelamento=0,
-        fase='aguardando',erro=NULL,erro_codigo=NULL,erro_http=NULL,resultado=NULL,finalizado_em=NULL,progresso=NULL,atualizado_em=? WHERE id=?`).run(new Date().toISOString(), f.id);
+        fase='aguardando',erro=NULL,erro_codigo=NULL,erro_http=NULL,resultado=NULL,finalizado_em=NULL,progresso=NULL,atualizado_em=? WHERE id=?`).run(agora, f.id);
+            /*
+             * Item repetido dentro de um pai já encerrado: o pai volta à fila
+             * (com os itens que já terminaram preservados) para agregar de
+             * novo. Sem isto, o item seria reprocessado e o resumo do pai
+             * ficaria congelado no resultado anterior.
+             */
+            if (r.pai_id) {
+                const pai = this.registro(r.pai_id);
+                if (terminais.has(pai.estado))
+                    this.banco.db.prepare(`UPDATE trabalhos SET estado='na-fila',cancelamento=0,fase='aguardando-itens',
+          erro=NULL,erro_codigo=NULL,erro_http=NULL,finalizado_em=NULL,progresso=NULL,atualizado_em=? WHERE id=?`).run(agora, pai.id);
+            }
             return id;
         });
     }
@@ -287,13 +412,15 @@ export class RepositorioTrabalhos {
                 if (ativos.has(p.id))
                     continue;
                 const r = this.registro(p.id);
-                const d = this.detalhe(p.id), c = d.contadores;
                 if (!r.descoberto && !r.cancelamento)
                     continue;
-                const terminados = c.concluidos + c.falhos + c.cancelados;
-                this.banco.db.prepare('UPDATE trabalhos SET progresso=? WHERE id=?').run(r.descoberto ? (c.total ? terminados / c.total : 1) : null, p.id);
-                if (terminados === c.total)
-                    this.#terminal(p.id, r.cancelamento ? 'cancelado' : c.falhos || c.cancelados ? 'falhou' : 'concluido', c.falhos ? 'Alguns itens falharam.' : null, c.falhos ? 'itens_falharam' : null);
+                const c = contarResultados(this.#filhosClassificados(p.id));
+                const fim = terminados(c);
+                this.banco.db.prepare('UPDATE trabalhos SET progresso=? WHERE id=?').run(r.descoberto ? (c.total ? fim / c.total : 1) : null, p.id);
+                // O pai só falha por falha REAL de item: legenda ausente ou
+                // falha de legenda é `sem-legenda` e item cancelado não é falha.
+                if (fim === c.total)
+                    this.#terminal(p.id, r.cancelamento ? 'cancelado' : c.falhos ? 'falhou' : 'concluido', c.falhos ? 'Alguns itens falharam.' : null, c.falhos ? 'itens_falharam' : null);
             }
         });
     }

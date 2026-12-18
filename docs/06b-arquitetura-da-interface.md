@@ -32,12 +32,17 @@ platform/src/interface/publico/
 ├── estilos/
 │   └── principal.css           tema completo, sem importação externa
 └── js/
-    ├── aplicacao.js            entrada: navegação, importações, configurações
+    ├── aplicacao.js            entrada: navegação, composição dos módulos, boot
     ├── biblioteca.js           tabela virtualizada, seleção, lote, colunas
     ├── painel-leitura.js       painel sobreposto de leitura
     ├── arvore-organizacao.js   árvore lateral (Explorer)
     ├── adicionar-link.js       janela de importação rápida
     ├── importar-lote.js        envio de lista de links colados
+    ├── importacao-ui.js        formulários de Importações, mensagens e resultado
+    ├── entradas-biblioteca.js  entradas na Biblioteca, aviso de filtro, "Abrir na Biblioteca"
+    ├── linhas-provisorias.js   linha provisória da janela Adicionar link
+    ├── faixa-atividade.js      faixa de atividade da Biblioteca e rótulos de fase
+    ├── resultados-importacao.js rótulos e contadores por resultado de importação
     ├── resumos.js              confirmação de estimativa, histórico, estilo padrão
     ├── menu-estilo.js          menu da seta do botão dividido
     ├── trabalhos.js            tabela de Importações e itens de trabalho
@@ -238,8 +243,40 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
 - **Abrir na Biblioteca**: `trabalhos.js` mostra
   `button.botao-abrir-biblioteca[data-acao="biblioteca"][data-video-id]` nas
   ações do trabalho e dentro de `.item-filho-lado` quando o item traz
-  `videoIdBiblioteca`. `aplicacao.js` (`abrirNaBiblioteca`) troca para a
-  Biblioteca, abre o painel pelo ID e espera a lista, sem limpar filtros.
+  `videoIdBiblioteca`. `entradas-biblioteca.js` (`abrirNaBiblioteca`) troca para
+  a Biblioteca, abre o painel pelo ID e espera a lista, sem limpar filtros.
+
+### Regressão de estilos, filtros, colunas e importações (SPEC `f6-regressao-estilos-filtros-colunas-importacoes`)
+
+- **Opções de estilo (prioridade 0).** `resumos.js` (`garantirEstilos`) distingue
+  catálogo indisponível de preferência indisponível; `motorDesatualizado()` compara
+  o `<meta name="contextflow-contrato">` do HTML servido com `CONTRATO_ESTILOS`, e
+  `aplicacao.js` mostra `#aviso-versao` quando diferem. Os quatro pontos de entrada
+  (Biblioteca, painel, Configurações, Adicionar link) mostram erro recuperável com
+  "Tentar de novo" em vez de perder as opções.
+- **Filtro de situação do resumo.** `#filtro-situacoes-opcoes` é preenchido por
+  `GET /api/biblioteca/situacoes-resumo`; a grade exibe `video.situacaoResumo` no
+  selo da coluna "Situação do resumo" e não classifica por conta própria. Cada
+  situação marcada vira chip em "Filtros ativos" e entra no contador.
+- **Ordem das colunas.** Em `biblioteca.js`, `ordemColunas` é a ordem das células e
+  do cabeçalho; `ligarArraste` trata ponteiro, teclado e toque pela alça
+  `.coluna-alca`, `moverColuna` trata os botões, e `definirOrdem` redesenha e grava
+  em `contextflow.biblioteca.visual`. "Restaurar ordem padrão" mexe só na ordem.
+- **Resultado de playlist/lote.** `resultados-importacao.js` é a fonte única de
+  rótulos e contadores; `trabalhos.js` desenha a sub-linha do pai ("Lendo playlist ·
+  N itens encontrados" enquanto `descoberto` é falso; depois `${terminados}/${total}`
+  e as categorias), os selos filtráveis e o "Repetir" de `falhou`, `cancelado` e
+  `sem-legenda`; `acompanhamento.js` e `faixa-atividade.js` não mostram percentual
+  durante a descoberta.
+- **Appearance progressiva.** `entradas-biblioteca.js` recarrega a Biblioteca quando
+  um item novo termina, ancorada no primeiro item visível (`capturarAncora` e
+  `posicaoDaAncora`, em `biblioteca.js`), e avisa em `#aviso-entrada-biblioteca`
+  quando `videoEscondidoPeloFiltro` diz que o filtro atual esconde o vídeo;
+  "Abrir na Biblioteca" abre o painel pelo id, sem limpar filtros.
+  `linhas-provisorias.js` acompanha a importação da janela Adicionar link.
+- **Organização.** `aplicacao.js` ficou com estado da sessão, navegação, costura
+  entre módulos e boot; `importacao-ui.js` responde pelos formulários de Importações
+  e pela mensagem de resultado do último trabalho pedido ali.
 
 ## Árvore lateral
 
@@ -289,7 +326,9 @@ não entram no banco. A F8 é quem trata preferências persistidas de verdade.
 `npm run test:e2e` — os 57 cenários são a rede de proteção — e as suítes
 Playwright que usam os mesmos controles, em especial
 `npm run test:e2e:estilo-padrao`, `npm run test:e2e:estilos`,
-`npm run test:e2e:leitura` e `npm run test:e2e:revisao`.
+`npm run test:e2e:leitura`, `npm run test:e2e:revisao`,
+`npm run test:e2e:resultado-importacao`, `npm run test:e2e:filtro-situacao`,
+`npm run test:e2e:ordem-colunas` e `npm run test:e2e:estilos-recuperacao`.
 
 ## Acessibilidade
 

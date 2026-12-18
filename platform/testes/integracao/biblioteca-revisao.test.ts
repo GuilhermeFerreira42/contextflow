@@ -17,7 +17,8 @@ import { carregarConfig } from '../../src/motor/src/nucleo/configuracao.ts';
 import { ErroDominio } from '../../src/motor/src/nucleo/erros.ts';
 import { Banco } from '../../src/motor/src/persistencia/banco.ts';
 import { RepositorioBibliotecaSqlite } from '../../src/motor/src/modulos/biblioteca/repositorio-sqlite.ts';
-import { CAMPOS_ORDENACAO, rotuloSituacaoResumo } from '../../src/motor/src/modulos/biblioteca/repositorio.ts';
+import { CAMPOS_ORDENACAO } from '../../src/motor/src/modulos/biblioteca/repositorio.ts';
+import { rotuloSituacaoResumo } from '../../src/motor/src/modulos/biblioteca/situacao-resumo.ts';
 import { textoVisivel } from '../../src/motor/src/modulos/biblioteca/texto-visivel.ts';
 
 type Estado = 'pendente' | 'processando' | 'pronto' | 'erro';

@@ -10,6 +10,15 @@
   <body>
     <a class="pular-conteudo" href="#conteudo">Pular para o conteúdo</a>
 
+    <!--
+      Versão: aparece quando o motor em execução é anterior a esta interface
+      (a interface é lida do disco; o motor é o processo). Reiniciar resolve.
+    -->
+    <div class="aviso-versao" id="aviso-versao" role="alert" hidden>
+      <strong>O motor em execução é anterior a esta interface.</strong>
+      Reinicie o aplicativo para carregar as duas partes da mesma versão. Até lá, as opções de estilo aparecem, mas a preferência padrão não pode ser lida.
+    </div>
+
     <div class="aplicativo" data-tela="biblioteca" data-barra="expandida">
       <!-- ================================================== barra lateral -->
       <aside class="barra-lateral" id="barra-lateral-id" aria-label="Navegação e organização">
@@ -165,6 +174,16 @@
                 <option value="sem">Sem resumo</option>
               </select>
             </label>
+            <!--
+              Situação do resumo (múltipla): ids e rótulos vêm de
+              GET /api/biblioteca/situacoes-resumo; a interface não classifica.
+            -->
+            <fieldset class="filtro-situacoes" id="filtro-situacoes">
+              <legend>Situação do resumo</legend>
+              <div class="filtro-situacoes-opcoes" id="filtro-situacoes-opcoes"></div>
+              <p class="filtro-situacoes-erro" id="filtro-situacoes-erro" hidden></p>
+              <button type="button" class="botao-secundario" id="filtro-situacoes-tentar" hidden>Tentar de novo</button>
+            </fieldset>
           </div>
 
           <!-- Barra de ferramentas: seleção, colunas, modo -->
@@ -249,6 +268,16 @@
           -->
           <div class="faixa-atividade" id="atividade-biblioteca" role="status" aria-live="polite" hidden></div>
           <p id="resultado-biblioteca" role="status" aria-live="polite"></p>
+          <!--
+            Vídeo que acabou de entrar e o filtro atual esconde (SPEC f6, item 4).
+            A interface avisa e oferece "Abrir na Biblioteca" — que abre o painel
+            do vídeo pelo id, SEM limpar filtros, busca ou ordenação.
+          -->
+          <div id="aviso-entrada-biblioteca" class="aviso-entrada" role="status" aria-live="polite" hidden>
+            <span id="aviso-entrada-texto"></span>
+            <button type="button" class="botao-secundario" id="abrir-entrada-biblioteca" data-acao="abrir-entrada">Abrir na Biblioteca</button>
+            <button type="button" class="botao-icone" id="fechar-aviso-entrada" aria-label="Dispensar aviso" title="Dispensar aviso">✕</button>
+          </div>
 
           <section class="painel-colunas painel-visualizacao" id="painel-colunas" aria-labelledby="titulo-visualizacao" hidden>
             <div class="visualizacao-cabecalho">
@@ -261,10 +290,13 @@
             <div class="visualizacao-grupos">
               <div class="visualizacao-grupo visualizacao-colunas" role="group" aria-labelledby="rotulo-colunas">
                 <div class="visualizacao-colunas-topo">
-                  <h3 class="painel-titulo" id="rotulo-colunas">Colunas visíveis</h3>
-                  <button type="button" class="botao-secundario" id="restaurar-larguras" title="Arraste as divisórias da tabela para ajustar a largura; duplo clique restaura uma coluna">Restaurar larguras</button>
+                  <h3 class="painel-titulo" id="rotulo-colunas">Colunas</h3>
+                  <div class="visualizacao-colunas-acoes">
+                    <button type="button" class="botao-secundario" id="restaurar-ordem" title="Voltar à ordem padrão das colunas; visibilidade e larguras não mudam">Restaurar ordem padrão</button>
+                    <button type="button" class="botao-secundario" id="restaurar-larguras" title="Arraste as divisórias da tabela para ajustar a largura; duplo clique restaura uma coluna">Restaurar larguras</button>
+                  </div>
                 </div>
-                <div class="colunas-lista" id="colunas-lista"></div>
+                <div class="colunas-lista" id="colunas-lista" role="list" aria-labelledby="rotulo-colunas"></div>
               </div>
               <div class="visualizacao-grupo ajuste-altura" id="ajuste-altura">
                 <label class="painel-titulo" for="altura-linhas">Altura das linhas</label>

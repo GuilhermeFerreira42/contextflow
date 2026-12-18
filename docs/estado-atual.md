@@ -4,7 +4,162 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Entrega — revisão da Biblioteca e de Importações (implementada; aceite humano pendente)
+## Entrega — SPEC F6: estilos, filtros, colunas, resultado de playlist/lote e appearance progressiva (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, o proprietário pediu a regressão das opções de estilo
+(prioridade 0) e cinco itens: filtro de situação do resumo, ordem das colunas,
+resultado de playlist/lote, appearance progressiva e organização modular. A
+[SPEC](specs/f6-regressao-estilos-filtros-colunas-importacoes.md) foi escrita
+antes de qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`, sobre `be4f903` (`contextflow_node`, PR #3). F7,
+F8 e sincronização continuam fora do escopo. A branch **não foi enviada ao
+GitHub**: não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `1a9ee48` | SPEC e fatias 1 a 3: prioridade 0, filtro de situação, ordem de colunas |
+| `1171e4e` | fatia 4: resultado de playlist/lote e appearance progressiva (itens 3 e 4) |
+| `bcf9780` | duas corridas da interface, encontradas na validação da fatia 4 |
+| `a0449d7` | fatia 5: organização modular das partes tocadas (item 5) |
+| este | fatia 6: validação completa, documentação, continuidade e relatório |
+
+As fatias 1 a 3 estão em um único commit porque o ambiente foi recriado no meio
+do trabalho: os commits individuais e os logs de E2E da primeira sessão não
+existem neste clone. As mudanças estavam preservadas na árvore de trabalho e
+foram regravadas em `1a9ee48`, revalidadas sem navegador (typecheck, `npm
+test`, build e fumaça). A validação em navegador real dessas fatias é a da
+árvore completa, feita a partir da fatia 4.
+
+**Prioridade 0 — as opções de estilo não podem desaparecer.** Duas causas,
+ambas reproduzidas em Chromium real: (1) a interface é lida do disco a cada
+requisição e o motor é o processo em memória — um motor iniciado antes de
+16/12 não devolve `estiloPadrao`; (2) a leitura da configuração salva valida o
+arquivo com as regras de hoje e recusa um arquivo aceito pela regra anterior, o
+que derrubava catálogo, lista de provedores e o próprio salvamento. Correção:
+`garantirEstilos()` distingue catálogo indisponível (erro recuperável com
+"Tentar de novo"; nada é gerado) de preferência indisponível (as nove opções
+continuam visíveis, nenhuma marcada como padrão, com aviso e "Tentar de novo";
+a ação que depende do padrão global fica bloqueada até escolha explícita); o
+motor injeta `<meta name="contextflow-contrato">` no HTML servido e
+`GET /api/resumos/estilos` devolve `contratoEstilos`, e a interface mostra uma
+faixa pedindo reinício quando os contratos diferem; `GET
+/api/resumos/configuracao` nunca falha por configuração salva inválida
+(`configuracaoInvalida` com motivo e `estiloPadrao` resolvido pela regra
+tolerante). Suíte nova `test:e2e:estilos-recuperacao` (9/9) e
+`estilos-recuperacao.test.ts`.
+
+**Item 1 — filtro de situação do resumo.** `GET /api/biblioteca` aceita
+`situacoes` (ids separados por vírgula); o catálogo vem de `GET
+/api/biblioteca/situacoes-resumo`; cada vídeo traz `situacaoResumo` e
+`situacaoResumoId`, e a grade exibe esse valor. A regra é única:
+`sqlSituacaoResumo` (SQLite) e seu espelho `rotuloSituacaoResumo` (memória)
+decidem o rótulo, e filtro e ordenação usam a mesma expressão. Combina com os
+demais filtros, vale para o conjunto inteiro antes da paginação, atualiza
+contador e chips e preserva a seleção. Suíte nova `test:e2e:filtro-situacao`
+(9/9) e `filtro-situacao.test.ts`.
+
+**Item 2 — ordem das colunas.** No painel Visualização, cada coluna tem alça
+de arraste e botões "mover para cima/baixo" (teclado e toque); a coluna de
+seleção fica fixa e todas as demais são reordenáveis. A ordem persiste na
+navegação, no recarregamento e ao reabrir o painel
+(`contextflow.biblioteca.visual.ordemColunas`); ocultar uma coluna preserva
+posição e largura, e "Restaurar ordem padrão" restaura só a ordem. Sem arraste
+de cabeçalho. Suíte nova `test:e2e:ordem-colunas` (10/10).
+
+**Item 3 — resultado de playlist e lote.** Cada item é classificado pelo
+resultado real (`classificarTrabalho`): `na-fila`, `executando`, `adicionado`,
+`ja-existente`, `atualizado`, `sem-legenda`, `falhou`, `cancelado`. Vídeo já
+existente nunca é falha; vídeo gravado sem legenda é `sem-legenda`, com motivo
+e "Repetir". `contadores` tem as oito categorias e `total` é a soma delas;
+`concluidos` é "itens com vídeo na Biblioteca". Enquanto a playlist está sendo
+lida, `descoberto` é falso e a interface mostra "Lendo playlist · N itens
+encontrados", sem percentual. O resumo automático tem resultado próprio
+(`resumoAutomatico`) e nunca transforma importação bem-sucedida em falha.
+`GET /api/trabalhos/:id/itens` aceita `resultado` e `ordem=finalizados` (valores
+inválidos: 422). Suíte nova `test:e2e:resultado-importacao` (8/8, desktop e
+tela estreita), `resultado-importacao.test.ts` (10) e `classificacao.test.ts` (8).
+
+**Item 4 — appearance progressiva.** Cada vídeo entra na Biblioteca assim que
+sua gravação termina; a lista é recarregada ancorada no primeiro item visível,
+sem mexer em filtro, ordenação, seleção ou posição. Vídeo sem transcrição
+aparece com estado parcial e motivo (`Video.transcricao` na consulta). Se o
+filtro atual esconde o vídeo novo, a interface avisa e oferece "Abrir na
+Biblioteca" sem limpar filtros (`GET /api/biblioteca?videoId=`, combinado aos
+demais filtros). Mesma suíte do item 3.
+
+**Item 5 — organização modular.** Só extração, sem mudança de regra: no motor,
+`trabalhos/processar-importacao.ts`, `trabalhos/rotas.ts` e
+`ingestao/rotas.ts` (`aplicacao.ts` de 684 para 547 linhas); na interface,
+`importacao-ui.js`, `entradas-biblioteca.js`, `linhas-provisorias.js` e
+`faixa-atividade.js` (`aplicacao.js` de 1268 para 877 linhas). Sem segunda
+fila nem catálogo paralelo.
+
+**Corridas da interface (`bcf9780`), fora do escopo da SPEC.** (1) Repetir um
+trabalho pelo cartão de acompanhamento com um ciclo da fila em andamento: a
+leitura que chegava era a de antes do clique, o acompanhamento parava e a
+conclusão passava despercebida (prévia do resumo desatualizada até recarregar).
+(2) Trabalho que termina antes de o primeiro ciclo da fila o ver em andamento
+(importação instantânea, vídeo já existente): a conclusão não era reconciliada
+e o resultado ficava em "Adicionado à fila". As duas têm cenário de E2E que
+falha sem a correção.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, sobre a árvore final):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 351 testes, 351 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:resultado-importacao` | 8/8 (novo) |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 (novo) |
+| `npm run test:e2e:filtro-situacao` | 9/9 (novo) |
+| `npm run test:e2e:ordem-colunas` | 10/10 (novo) |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 16 suítes E2E e 187 cenários, todos aprovados, sem exceção de JavaScript
+na página.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface (o `tsconfig` exclui a
+  interface); os módulos novos passaram por `node --check` e pelas suítes E2E.
+- Carga paralela não repetida depois da correção das corridas: antes dela, com
+  duas suítes `test:e2e:resumos` em paralelo em dois núcleos, 1 de 12
+  execuções falhou por tempo. Nas execuções sequenciais seguintes, 9/9.
+- Branch local, sem PR. Aceite humano pendente. O vídeo de pré-homologação
+  (item 8 do pedido) não foi produzido: depende de autorização.
+
+**Evidências (fora do Git):** `Continuidade de Projeto/revisao-f6-2026-12-18/`
+— `base-reconstruida/` (logs de `1a9ee48`), `item-3-4-resultado-entradas/`
+(fatia 4), `item-5-organizacao-modular/` (fatia 5), `item-6-validacao-final/`
+(validação final) e `relatorio-entrega.md`. Cada pasta de fatia tem
+`typecheck.log`, `npm-test.log`, `build.log`, `verificar.log`,
+`e2e-resumo.txt` (código de saída por suíte), `e2e-<suíte>.log` e `capturas/`.
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre envio ao GitHub e PR; autorizar ou
+não o vídeo de pré-homologação. F7 e F8 não foram iniciadas e exigem SPEC
+própria.
+
+## Entrega anterior — revisão da Biblioteca e de Importações (17/12/2026; aceite humano pendente)
 
 Em 17/12/2026, o proprietário pediu cinco correções pontuais sobre a entrega de
 16/12/2026 (base `e4dd546`, já integrada em `contextflow_node` pelo PR #2). A

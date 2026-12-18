@@ -52,9 +52,11 @@ try {
     const geometria = await painel.evaluate(el => ({ altura: el.getBoundingClientRect().height, grupos: [...el.querySelectorAll('.visualizacao-grupo')].map(g => ({ x:g.getBoundingClientRect().x,y:g.getBoundingClientRect().y,w:g.getBoundingClientRect().width })) }));
     assert.equal(geometria.grupos.length, 3);
     assert.ok(geometria.grupos.every(g => Math.abs(g.y - geometria.grupos[0].y) < 2));
-    assert.ok(geometria.altura < 185, `painel alto demais: ${geometria.altura}`);
+    // A lista de ordem ocupa uma linha por coluna (7 × 26 px, alvo de toque).
+    assert.ok(geometria.altura < 310, `painel alto demais: ${geometria.altura}`);
     const aberto = await pagina.locator('#biblioteca-viewport').boundingBox();
     assert.ok(fechado.height - aberto.height > 100, 'tabela deve ceder espaço ao painel');
+    assert.ok(aberto.height >= 3 * 136, `com o painel aberto cabem menos de três linhas ampliadas: ${aberto.height}px`);
     console.log(`Medidas desktop: painel=${geometria.altura}px, tabela aberta=${aberto.height}px, tabela recolhida=${fechado.height}px`);
     await pagina.screenshot({ path: join(evidencia, 'desktop-aberto.png') });
     await pagina.locator('#fechar-visualizacao').click(); await esperar();

@@ -7,7 +7,7 @@ import { CLAUSULA_LEGADO_SEM_VERSAO } from '../../persistencia/repositorio-resum
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
 import { ConfiguracaoResumos, type ConfigResumo } from './configuracao.ts';
 import { ClienteProvedor, dividirTexto, tokensConservadores, type UsoIA } from './provedores.ts';
-import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo } from './estilos.ts';
+import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo, CONTRATO_ESTILOS } from './estilos.ts';
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const revisaoTranscricao = (t: Transcricao) => hash({ idioma: t.idioma, origem: t.origem, segmentos: t.segmentos });
@@ -59,7 +59,12 @@ export class ServicoResumos {
     this.#transcricoes = op.transcricoes;
   }
   async #config(): Promise<ConfigResumo> {
-    const c = await this.configuracao.obter();
+    let c: ConfigResumo | null;
+    try { c = await this.configuracao.obter(); }
+    catch (erro) {
+      // Arquivo salvo que a leitura atual recusa: mensagem de domínio, não de validação crua.
+      throw new ErroDominio('configuracao_invalida', `A configuração de IA salva é inválida: ${erro instanceof Error ? erro.message : 'erro desconhecido'} Corrija em Configurações.`, 422);
+    }
     if (!c) throw new ErroDominio('provedor_nao_configurado', 'Configure o provedor de resumos em Configurações antes de continuar.', 412);
     return c;
   }
@@ -67,7 +72,7 @@ export class ServicoResumos {
     const c = await this.#config();
     return this.cliente.testar(c, await this.configuracao.chave(c));
   }
-  estilos() { return { estilos: listarEstilos() }; }
+  estilos() { return { estilos: listarEstilos(), contratoEstilos: CONTRATO_ESTILOS }; }
   #existente(s: Snapshot) {
     return this.#banco.db.prepare(`SELECT 1 FROM resumos WHERE video_id=? AND provedor=? AND modelo=? AND versao_prompt=? AND revisao_transcricao=? AND estado='pronto'`).get(...chaveResumo(s));
   }

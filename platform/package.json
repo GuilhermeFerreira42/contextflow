@@ -24,6 +24,9 @@
     "test:e2e:resumos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resumos-f6.mjs",
     "test:e2e:estilos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-resumo.mjs",
     "test:e2e:estilo-padrao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilo-padrao-selecao.mjs",
+    "test:e2e:estilos-recuperacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-recuperacao.mjs",
+    "test:e2e:filtro-situacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/filtro-situacao.mjs",
+    "test:e2e:ordem-colunas": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/ordem-colunas.mjs",
     "test:e2e:revisao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/revisao-biblioteca.mjs",
     "test:e2e:leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/leitura-grade.mjs",
     "verificar": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning scripts/verificar.mjs",
@@ -31,7 +34,8 @@
     "test:e2e:miniatura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/miniatura-adaptativa.mjs",
     "test:e2e:capas": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/recuperacao-miniaturas.mjs",
     "test:e2e:visualizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/painel-visualizacao.mjs",
-    "test:e2e:estabilizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estabilizacao-f6b.mjs"
+    "test:e2e:estabilizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estabilizacao-f6b.mjs",
+    "test:e2e:resultado-importacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resultado-importacao.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

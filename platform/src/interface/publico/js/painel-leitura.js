@@ -610,6 +610,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     if (!videoAtual) return;
     try {
       const { padrao } = await estilosUI.garantir();
+      // Padrão desconhecido: nada é gerado em outro estilo (ver `menu-estilo.js`).
+      if (!padrao) { menuEstilos.abrir(); return; }
       aoResumir?.(videoAtual.id, { estilo: padrao });
     } catch {
       menuEstilos.abrir();
@@ -619,7 +621,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
   function ligar() {
     menuEstilos = criarMenuEstilo({
       gatilho: $('#painel-resumir-estilo'),
-      garantirEstilos: () => estilosUI.garantir(),
+      garantirEstilos: opcoes => estilosUI.garantir(opcoes),
       aoEscolher: id => { if (videoAtual) aoResumir?.(videoAtual.id, { estilo: id }); },
       id: 'menu-estilo-painel',
       rotulo: 'Estilos de resumo para este vídeo',

@@ -881,12 +881,60 @@ body {
 .painel-visualizacao .visualizacao-grupo { min-width: 0; margin: 0; padding: 0 0 0 16px; border-top: 0; border-left: 1px solid var(--borda); }
 .painel-visualizacao .visualizacao-grupo:first-child { border: 0; padding: 0; }
 .painel-visualizacao .painel-titulo { display: block; margin: 0 0 10px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.visualizacao-colunas-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.visualizacao-colunas-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-bottom: 6px; }
 .visualizacao-colunas-topo .painel-titulo { margin: 0; }
-.painel-visualizacao #restaurar-larguras { margin: 0; padding: 2px 0; min-height: 22px; font-size: 10.5px; border-color: transparent; background: transparent; }
-.painel-visualizacao .colunas-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 7px 10px; }
-.painel-visualizacao .coluna-opcao { min-width: 0; font-size: 11.5px; line-height: 1.3; align-items: flex-start; }
-.painel-visualizacao .coluna-opcao input { flex-shrink: 0; margin-top: 1px; }
+.visualizacao-colunas-acoes { display: flex; align-items: center; gap: 10px; }
+.painel-visualizacao #restaurar-larguras,
+.painel-visualizacao #restaurar-ordem { margin: 0; padding: 2px 0; min-height: 22px; font-size: 10.5px; border-color: transparent; background: transparent; }
+/* Ordem das colunas: uma linha por coluna, na ordem em que aparecem na grade. */
+.painel-visualizacao .colunas-lista { display: flex; flex-direction: column; gap: 1px; max-width: 340px; }
+.painel-visualizacao .coluna-opcao {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  cursor: default;
+  user-select: none;
+}
+.painel-visualizacao .coluna-opcao input { flex-shrink: 0; margin: 0; }
+.painel-visualizacao .coluna-opcao.arrastando { background: var(--grafite-800); border-color: var(--azul); }
+.painel-visualizacao .coluna-alca {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  flex: 0 0 auto;
+  color: var(--texto-fraco);
+  cursor: grab;
+  touch-action: none;
+}
+.painel-visualizacao .coluna-opcao.arrastando .coluna-alca { cursor: grabbing; }
+.painel-visualizacao .coluna-alca svg { width: 13px; height: 13px; }
+.painel-visualizacao .coluna-visibilidade { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.painel-visualizacao .coluna-visibilidade span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.painel-visualizacao .coluna-mover {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--texto-fraco);
+  cursor: pointer;
+}
+.painel-visualizacao .coluna-mover svg { width: 12px; height: 12px; }
+.painel-visualizacao .coluna-mover:hover:not(:disabled) { color: var(--texto-forte); background: var(--grafite-800); }
+.painel-visualizacao .coluna-mover:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+.painel-visualizacao .coluna-mover:disabled { opacity: 0.3; cursor: default; }
 .visualizacao-limite { display: block; margin-top: 8px; font-size: 10.5px; color: var(--texto-fraco); }
 .painel-visualizacao .altura-linha-controle, .painel-visualizacao .fonte-controle { gap: 6px; }
 .painel-visualizacao .botao-restaurar-fonte { margin-left: 0; }
@@ -1042,6 +1090,26 @@ body {
   font: inherit;
   font-size: 12px;
 }
+
+/* Situação do resumo: múltipla escolha por caixas de seleção. */
+.filtro-situacoes {
+  margin: 0;
+  padding: 1px 10px 6px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  font-size: 12px;
+  color: var(--texto-fraco);
+}
+.filtro-situacoes legend { padding: 0 4px; }
+.filtro-situacoes-opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.filtro-situacoes-opcoes .filtro-checkbox { font-size: 12px; }
+.filtro-situacoes-erro { margin: 4px 0; color: var(--erro); }
+.filtro-situacoes[hidden] { display: none; }
 
 .filtro-checkbox {
   display: inline-flex;
@@ -3316,6 +3384,42 @@ dialog p {
 .item-filho .trabalho-meta {
   overflow-wrap: anywhere;
 }
+/* Resultado do resumo automático: é uma linha própria, com o motivo quando existe. */
+.item-filho .resumo-automatico {
+  margin-top: 2px;
+}
+.item-filho .resumo-automatico[data-estado='falhou'] { color: var(--erro); }
+.item-filho .resumo-automatico[data-estado='pronto'] { color: var(--sucesso); }
+.botao-repetir-item {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+/* Resumo por categoria do pai: total ao lado e um selo-botão por resultado. */
+.contagem-itens-total {
+  margin-right: 4px;
+  font-size: 11.5px;
+  color: var(--texto-fraco);
+}
+.contagem-itens-trabalho button.selo {
+  font-family: inherit;
+  cursor: pointer;
+}
+.contagem-itens-trabalho button.selo:hover {
+  border-color: currentColor;
+}
+.contagem-itens-trabalho button.selo[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 55%, transparent);
+}
+.contagem-itens-trabalho button.selo:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+.acompanhamento-resumo {
+  margin: 0;
+  font-size: 11px;
+  color: var(--texto-fraco);
+  overflow-wrap: anywhere;
+}
 
 /* Barra de ferramentas da tabela: pesquisa, filtros e ações em lote. */
 .barra-trabalhos {
@@ -3495,6 +3599,37 @@ tr.linha-provisoria.provisoria-falhou > td:first-child {
 @media (prefers-reduced-motion: reduce) {
   .miniatura-vazia-provisoria { animation: none; }
   .miniatura-progresso::after { animation: none; width: 100%; }
+}
+
+/* ------------------------- aviso de entrada escondida pelo filtro (SPEC f6) */
+/*
+ * Vídeo novo que o filtro atual não mostra. O aviso é discreto, fica ao lado
+ * da faixa de atividade e oferece a ação que resolve sem limpar nada. O texto
+ * diz o que aconteceu; a cor é só reforço.
+ */
+.aviso-entrada {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--alerta) 38%, transparent);
+  border-radius: var(--raio);
+  background: var(--alerta-fraco);
+  color: var(--texto);
+  font-size: 12.5px;
+}
+.aviso-entrada[hidden] { display: none; }
+.aviso-entrada > span {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+/* Motivo de vídeo sem transcrição, na sub-linha (o selo "Parcial" não diz por quê). */
+.video-motivo {
+  color: var(--alerta);
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------ cartão de acompanhamento */
@@ -4063,6 +4198,17 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
   overflow-wrap: anywhere;
 }
 .menu-estilo-erro { color: var(--erro); }
+.menu-estilo-aviso {
+  margin: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--aviso, #b8860b);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--texto);
+}
+.menu-estilo-aviso p { margin: 0 0 6px; }
+.menu-estilo-aviso [data-acao='tentar'] { margin: 0; }
 .menu-estilo [data-acao='tentar'] { margin: 0 10px 8px; }
 
 /* "Adicionar link": checkbox, aviso de cobrança e seletor de estilo. */
@@ -4107,3 +4253,14 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
   .botao-dividido-seta { min-width: 34px; }
   .menu-estilo-item { padding: 9px 10px; }
 }
+
+/* Faixa de versão: motor em execução anterior à interface carregada. */
+.aviso-versao {
+  padding: 10px 16px;
+  background: var(--aviso-suave, #fff4d6);
+  border-bottom: 1px solid var(--aviso, #b8860b);
+  color: var(--texto-forte);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.aviso-versao[hidden] { display: none; }
