@@ -25,7 +25,25 @@ mkdirSync(evidencia, { recursive: true });
 const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado'];
 const TOTAL = 600; // mais de uma página: a grade carrega 500 por vez
 
-const app = criarAplicacao(carregarConfig({ ...process.env, CONTEXTFLOW_DADOS: pasta, CONTEXTFLOW_PORTA: '0', CONTEXTFLOW_AMBIENTE: 'teste' }));
+/*
+ * Duplo de yt-dlp com um portão: um lote importado pela interface fica
+ * "executando" enquanto o teste segura a inspeção. É o que permite medir o
+ * cartão de acompanhamento com um trabalho ativo de verdade.
+ */
+let soltarRetido;
+const retido = new Promise(ok => { soltarRetido = ok; });
+const executor = {
+  async disponivel() { return { disponivel: true, versao: 'fixture', caminho: 'fixture' }; },
+  async inspecionar(entrada) {
+    await retido;
+    const id = new URL(entrada).searchParams.get('v') ?? 'retido';
+    return { id, titulo: `Vídeo ${id}`, canalId: 'canal-alfa', canalNome: 'Canal Alfa', duracaoSegundos: 120,
+      miniaturaUrl: null, publicadoEm: null, legendasManuais: [], legendasAutomaticas: ['pt'] };
+  },
+  async baixarLegenda() { return { idioma: 'pt', origem: 'manual', segmentos: [{ inicioMs: 0, fimMs: 4000, texto: 'Texto de teste.' }] }; },
+  async descobrirPlaylist() {},
+};
+const app = criarAplicacao(carregarConfig({ ...process.env, CONTEXTFLOW_DADOS: pasta, CONTEXTFLOW_PORTA: '0', CONTEXTFLOW_AMBIENTE: 'teste' }), { executorYtdlp: executor });
 app.iniciarPersistencia();
 for (let i = 0; i < TOTAL; i++) {
   const id = `ordem-${String(i).padStart(3, '0')}`;
@@ -387,6 +405,150 @@ try {
     assert.equal(await page.locator('th[data-coluna="resumo"]').isVisible(), true, 'valor não booleano é ignorado');
     await conferirGrade(['canal', 'resumo', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado']);
     await page.evaluate(() => localStorage.removeItem('contextflow.biblioteca.visual'));
+  });
+
+  await teste('Mover preserva seleção, posição da lista, virtualização, leitura e modos', async () => {
+    await irParaBiblioteca();
+    const estado = () => page.evaluate(() => {
+      const v = document.querySelector('#biblioteca-viewport');
+      const linhas = [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')];
+      return { topo: v.scrollTop, primeiro: linhas[0]?.dataset.id ?? null, desenhadas: linhas.length,
+        ids: linhas.map(tr => tr.dataset.id),
+        selecionadas: linhas.filter(tr => tr.classList.contains('selecionada')).map(tr => tr.dataset.id) };
+    });
+    const doTopo = (await estado()).primeiro;
+
+    /** Dois quadros: o virtualizador redesenha a janela no quadro seguinte ao scroll. */
+    const assentar = () => page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
+
+    // Janela virtual no meio da lista: só as linhas em torno são desenhadas.
+    await page.evaluate(() => { const v = document.querySelector('#biblioteca-viewport'); v.scrollTop = 120 * 136; });
+    await page.waitForFunction(id => document.querySelector('#corpo-biblioteca tr[data-id]')?.dataset.id !== id, doTopo);
+    await assentar();
+    const meio = await estado();
+    assert.ok(meio.desenhadas > 5 && meio.desenhadas < 60, `janela virtual: ${meio.desenhadas} linhas de ${TOTAL}`);
+    // Duas linhas já inteiramente visíveis: marcá-las não rola a lista (o
+    // clique em linha fora da tela rolaria, e o teste mede a posição).
+    const visiveis = await page.evaluate(() => {
+      const v = document.querySelector('#biblioteca-viewport').getBoundingClientRect();
+      return [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')]
+        .filter(tr => { const r = tr.getBoundingClientRect(); return r.top >= v.top + 38 && r.bottom <= v.bottom; })
+        .map(tr => tr.dataset.id);
+    });
+    assert.ok(visiveis.length >= 3, `linhas inteiras na tela: ${visiveis.length}`);
+    const [a, b] = [visiveis[0], visiveis[2]];
+    for (const id of [a, b]) await page.locator(`#corpo-biblioteca tr[data-id="${id}"] input[type="checkbox"]`).check();
+    await assentar();
+    const antes = await estado();
+    assert.equal(antes.topo, 120 * 136, 'marcar não rolou a lista');
+    assert.deepEqual(antes.selecionadas, [a, b]);
+    assert.match(await page.locator('#contador-selecao').innerText(), /^2 selecionados/);
+
+    await abrirPainel();
+    await mover('canal', 'baixo');
+    await mover('canal', 'baixo');
+    const esperada = ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado'];
+    assert.deepEqual(await ordemPainel(), esperada);
+    await conferirGrade(esperada, a);
+    await assentar();
+    const depois = await estado();
+    assert.equal(depois.topo, antes.topo, 'a posição da lista não mudou');
+    assert.equal(depois.primeiro, antes.primeiro, 'a janela virtual continuou no mesmo lugar');
+    assert.deepEqual(depois.selecionadas, [a, b], 'a seleção ficou');
+    assert.match(await page.locator('#contador-selecao').innerText(), /^2 selecionados/);
+
+    // Leitura: o painel abre com o resumo do vídeo e fechar não mexe na lista.
+    await page.locator(`#corpo-biblioteca tr[data-id="${a}"] .abrir-painel`).click();
+    await page.locator('#painel-leitura').waitFor({ state: 'visible' });
+    await page.waitForFunction(t => document.querySelector('#painel-titulo').textContent.trim() === t, `Vídeo ${a.slice(-3)}`);
+    await page.waitForFunction(t => document.querySelector('#painel-resumo').textContent.includes(t), `Resumo do vídeo ${Number(a.slice(-3))}.`);
+    await page.locator('#fechar-painel').click();
+    await page.locator('#painel-leitura').waitFor({ state: 'hidden' });
+    await assentar();
+    const aposLeitura = await estado();
+    assert.equal(aposLeitura.topo, antes.topo);
+    assert.deepEqual(aposLeitura.selecionadas, [a, b]);
+
+    // Modos: no topo da lista, a primeira linha fica visível nos dois.
+    await page.evaluate(() => { document.querySelector('#biblioteca-viewport').scrollTop = 0; });
+    await page.waitForFunction(id => document.querySelector('#corpo-biblioteca tr[data-id]')?.dataset.id === id, doTopo);
+    await page.locator('button[data-modo="compacto"]').click();
+    assert.equal(await page.locator('#corpo-biblioteca tr[data-id]').first().evaluate(el => Math.round(el.getBoundingClientRect().height)), 64);
+    await conferirGrade(esperada, doTopo);
+    assert.match(await page.locator('#contador-selecao').innerText(), /^2 selecionados/);
+    await page.locator('button[data-modo="ampliado"]').click();
+    await conferirGrade(esperada, doTopo);
+
+    // De volta ao meio: as linhas marcadas continuam marcadas.
+    await page.evaluate(topo => { document.querySelector('#biblioteca-viewport').scrollTop = topo; }, antes.topo);
+    await page.waitForFunction(id => document.querySelector('#corpo-biblioteca tr[data-id]')?.dataset.id === id, antes.primeiro);
+    assert.deepEqual((await estado()).selecionadas, [a, b]);
+    await page.locator('#limpar-selecao').click();
+    await page.screenshot({ path: join(evidencia, 'ordem-colunas-05-selecao-preservada.png') });
+  });
+
+  await teste('Cartão de acompanhamento com trabalho ativo não cobre o painel: 1440×1000 e 390×844', async () => {
+    /** Controles do painel cobertos pelo cartão ou por outro elemento. */
+    const cobertos = seletor => page.evaluate(sel => {
+      const cartao = document.querySelector('#cartao-acompanhamento').getBoundingClientRect();
+      return [...document.querySelectorAll(sel)].filter(el => {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return false;
+        const peloCartao = cartao.width > 0 && r.left < cartao.right && r.right > cartao.left && r.top < cartao.bottom && r.bottom > cartao.top;
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const topo = x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight ? document.elementFromPoint(x, y) : null;
+        return peloCartao || (topo && !el.contains(topo) && !topo.contains(el));
+      }).map(el => el.getAttribute('aria-label') || el.textContent.trim() || el.className);
+    }, seletor);
+    try {
+      await irParaBiblioteca();
+      // Lote pela interface: o trabalho fica retido no duplo e o cartão aparece.
+      await page.locator('#abrir-adicionar-link').click();
+      await page.locator('#dialogo-adicionar').waitFor({ state: 'visible' });
+      if (!(await page.locator('#urls-lote-biblioteca').isVisible())) await page.locator('#painel-lote-biblioteca summary').click();
+      await page.locator('#urls-lote-biblioteca').fill(['https://youtu.be/ordemret001', 'https://youtu.be/ordemret002', 'https://youtu.be/ordemret003'].join('\n'));
+      await page.locator('#formulario-lote-biblioteca button').click();
+      await page.locator('#dialogo-adicionar').waitFor({ state: 'hidden' });
+      await page.locator('#cartao-acompanhamento').waitFor({ state: 'visible' });
+      const itens = await page.locator('#acompanhamento-lista .acompanhamento-item').count();
+      assert.ok(itens >= 1, 'o cartão acompanha o lote');
+      assert.equal(await (await req('/api/trabalhos?raizes=1&limite=5')).itens.some(t => !['concluido', 'falhou', 'cancelado'].includes(t.estado)), true, 'o trabalho está ativo');
+
+      for (const [largura, altura] of [[1440, 1000], [390, 844]]) {
+        await page.setViewportSize({ width: largura, height: altura });
+        await abrirPainel();
+        await page.locator('#painel-colunas').scrollIntoViewIfNeeded();
+        assert.equal(await page.locator('#cartao-acompanhamento').isHidden(), true, `${largura}px: com o painel aberto, o cartão sai da frente`);
+        assert.deepEqual(await cobertos('#painel-colunas button, #painel-colunas input, #painel-colunas .coluna-alca'), [], `${largura}px: nenhum controle do painel coberto`);
+        // Os botões continuam alcançáveis com o cartão presente na tela.
+        await mover('canal', 'baixo');
+        assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+        await mover('canal', 'cima');
+        await page.screenshot({ path: join(evidencia, `ordem-colunas-06-cartao-${largura}.png`) });
+        await fecharPainel();
+        assert.equal(await page.locator('#cartao-acompanhamento').isVisible(), true, `${largura}px: o cartão volta ao fechar o painel`);
+        assert.equal(await page.locator('#acompanhamento-lista .acompanhamento-item').count(), itens, 'com o mesmo conteúdo');
+
+        // O painel de filtros segue a mesma regra.
+        await page.locator('#abrir-filtros').click();
+        await page.locator('#painel-filtros').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#cartao-acompanhamento').isHidden(), true, `${largura}px: filtros abertos, cartão fora da frente`);
+        assert.deepEqual(await cobertos('#painel-filtros select, #painel-filtros input, #painel-filtros button'), []);
+        await page.locator('#abrir-filtros').click();
+        assert.equal(await page.locator('#cartao-acompanhamento').isVisible(), true);
+        const estouro = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.ok(estouro <= 0, `${largura}px: sem rolagem horizontal (${estouro}px)`);
+      }
+    } finally {
+      soltarRetido();
+    }
+    // O lote termina e o cartão sai da tela para os cenários seguintes.
+    await page.waitForFunction(async () => {
+      const j = await (await fetch('/api/trabalhos?raizes=1&limite=5')).json();
+      return j.dados.itens.every(t => ['concluido', 'falhou', 'cancelado'].includes(t.estado));
+    });
+    if (await page.locator('#acompanhamento-fechar').isVisible()) await page.locator('#acompanhamento-fechar').click();
+    await page.locator('#cartao-acompanhamento').waitFor({ state: 'hidden' });
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => {

@@ -3648,6 +3648,19 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
   display: none;
 }
 
+/*
+ * Painel aberto (Filtros ou Visualização) é a superfície que está sendo
+ * operada: o cartão de acompanhamento, que flutua por cima, sai da frente e
+ * volta ao mesmo estado quando o painel fecha. Sem isso, em tela estreita
+ * (medido em 390×844) o cartão cobre os botões de mover coluna e os controles
+ * de altura. A regra lê o estado real dos painéis (`hidden`) e não cria
+ * atributo nem estado paralelo; o módulo do cartão continua intacto.
+ */
+body:has(#painel-filtros:not([hidden])) .cartao-acompanhamento,
+body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
+  display: none;
+}
+
 .cartao-acompanhamento {
   position: fixed;
   right: 18px;
