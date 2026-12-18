@@ -32,8 +32,12 @@ npm run verificar      # fumaça: sobe o motor, checa endpoints, derruba
 As suítes Playwright por tema ficam em `npm run test:e2e:<nome>`:
 `refinamentos`, `resumos`, `estilos`, `leitura`, `pos-f6`, `miniatura`, `capas`,
 `visualizacao`, `estabilizacao`, `estilo-padrao` (SPEC
-`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`) e `revisao` (SPEC
-`docs/specs/f6-revisao-biblioteca-importacoes.md`). Todas precisam de um
+`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`), `revisao` (SPEC
+`docs/specs/f6-revisao-biblioteca-importacoes.md`), `resultado-importacao`,
+`estilos-recuperacao`, `filtro-situacao`, `ordem-colunas`, `ordenacao-titulo`
+(SPEC `docs/specs/f6-ajustes-ordem-ordenacao-situacao.md`) e, da entrega de
+18/12/2026, `selecao-resultados` e `notificacoes` (SPEC
+`docs/specs/f7-selecao-resultados-notificacoes.md`). Todas precisam de um
 Chromium acessível em `CHROME_BIN`; `CONTEXTFLOW_EVIDENCIAS` aponta a pasta de
 capturas.
 
@@ -70,7 +74,7 @@ src/
 ├── compartilhado/   # tipos e contratos — usado por motor e interface
 ├── motor/           # API HTTP + regras de negócio (Node.js)
 │   ├── nucleo/      # bootstrap, config, logging, erros
-│   ├── modulos/     # biblioteca, ingestao, trabalhos, resumos, configuracao
+│   ├── modulos/     # biblioteca, ingestao, trabalhos, resumos, configuracao, notificacoes
 │   ├── persistencia/
 │   └── integracoes/ # yt-dlp, provedores de IA
 ├── interface/       # frontend web local servido pelo motor
@@ -134,6 +138,10 @@ Ao migrar uma base existente, o próprio SQLite cria snapshot consistente em
 conteúdo do WAL; falha de backup impede a migração. Preserve banco e backups fora
 do Git. Rollback de F4 para F3 remove histórico da fila, preservando conteúdo;
 detalhes e provas em `../docs/specs/f4-trabalhos.md`.
+
+A migração 8 cria a tabela `notificacoes` (avisos de término de importação e de
+resumo). "Limpar tudo" no painel de notificações remove só as notificações:
+vídeos, resumos, coleções e histórico de trabalhos não são apagados.
 | `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
 
 Ver `../docs/specs/` para o contrato de cada fatia e

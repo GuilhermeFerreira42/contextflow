@@ -15,7 +15,7 @@ globais permanecem nos documentos canônicos.
 | **F5-UI — Reformulação da interface** | Biblioteca centrada, linhas com resumo, colunas, painel sobreposto, árvore lateral, Adicionar link | 🟨 **implementada e testada** (`9e7ce02`, `3db2e48`); homologação humana pendente. SPEC em `specs/f5-ui-reformulacao.md` |
 | **F6 — IA para resumos** | provedores/configuração, resumos persistidos, custos/erros, múltiplas seleções | 🟨 **implementada e testada no Windows**, sobre `9094137`, após autorização de avançar; SPEC final em `specs/f6-resumos.md`. Provedores HTTP controlados; conta/modelo real e aceite humano pendentes |
 | **F6 — Estilos, leitura integral e estilo padrão** | nove estilos com versões imutáveis, abas/histórico/fixação, leitura integral na grade, preferência global e escolha pontual de estilo | 🟨 **implementada e testada em 16/12/2026** (Linux; provedor HTTP controlado e ingestão simulada), sobre `contextflow_node` em `eb14dd9`; aceite humano pendente. SPECs em `specs/f6-presets-e-rolagem-resumos.md` e `specs/f6-estilo-padrao-e-selecao-resumos.md` |
-| **F7 — Leitura avançada** | resumos/transcrições/ambos, expansão, leitor completo, retorno sem perda de estado | F5–6; textos longos. **Nota:** a leitura na linha e o painel sobreposto já existem desde a F5-UI; a F7 acrescenta o que falta (ver SPEC) |
+| **F7 — Leitura avançada** | resumos/transcrições/ambos, expansão, leitor completo, retorno sem perda de estado | F5–6; textos longos. **Nota:** a leitura na linha e o painel sobreposto já existem desde a F5-UI; a F7 acrescenta o que falta (ver SPEC). **Não iniciada.** O rótulo "F7" do pedido de 18/12/2026 (SPEC `f7-selecao-resultados-notificacoes.md`) é outra entrega: seleção de todos os resultados, subtítulo e notificações |
 | **F8 — Configuração e acabamento** | preferências, segurança, navegação, feedback consistente, texto de ajuda | F1–7; exportação só se aprovada na SPEC |
 | **F9 — End-to-end e entrega** | smoke, regressão, instalação Windows/Linux, roteiro de homologação V1 | todas; aceite do escopo |
 
@@ -67,6 +67,17 @@ exigem SPEC própria.
 branch ainda não foi enviada ao GitHub. O próximo passo é o aceite humano; o
 vídeo de pré-homologação depende de autorização; F7 e F8 não foram iniciadas e
 exigem SPEC própria.
+
+**Atualização vigente (18/12/2026, F7 do pedido):** a SPEC
+`specs/f7-selecao-resultados-notificacoes.md` — "Selecionar todos os resultados",
+remoção do subtítulo da Biblioteca e notificações persistentes — foi
+implementada e validada tecnicamente na branch `arena/031ac07a-contextflow`,
+sobre `6ce8dcb`: `3bfbc90` (SPEC), `2beb8bf` (subtítulo), `3120426` (seleção),
+`d80d151` (notificações no motor), `34fd0d7` (alinhamento de testes), `9e66b0d`
+(notificações na interface) e `c892de3` (testes). A branch foi enviada ao
+GitHub. O próximo passo é o aceite humano; o vídeo de pré-homologação foi
+produzido fora do Git. Esta entrega usa o rótulo F7 do pedido e **não** é a
+"F7 — Leitura avançada" deste plano, que continua não iniciada; F8 também.
 
 ### Ajuste de escopo registrado na F3
 

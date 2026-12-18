@@ -16,16 +16,25 @@ simulada; aceite humano pendente.
 ordem das colunas, resultado de playlist/lote, appearance progressiva e
 organização modular (SPEC `specs/f6-regressao-estilos-filtros-colunas-importacoes.md`),
 implementadas e testadas em Linux com provedor HTTP controlado e ingestão
-simulada, na branch `arena/031ac07a-contextflow` (ainda não enviada ao GitHub);
-aceite humano pendente.
+simulada, na branch `arena/031ac07a-contextflow` (enviada ao GitHub em
+18/12/2026); aceite humano pendente.
 **Ainda em 18/12/2026 (ajustes da revisão F6):** ordem das colunas no painel
 Visualização (o cartão de acompanhamento sai da frente do painel), ordenação por
 título em qualquer ponto do cabeçalho "Vídeo" e filtro "Situação do resumo"
 (Todos, Pronto, Gerando, Falhou, Sem resumo) no lugar do filtro "Resumo"
 (SPEC `specs/f6-ajustes-ordem-ordenacao-situacao.md`), implementados e testados
 em Linux com provedor HTTP controlado e ingestão simulada, na mesma branch
-`arena/031ac07a-contextflow` (ainda não enviada ao GitHub); aceite humano
+`arena/031ac07a-contextflow` (enviada ao GitHub em 18/12/2026); aceite humano
 pendente.
+**Ainda em 18/12/2026 (F7 do pedido):** "Selecionar todos os resultados" sobre
+o conjunto inteiro da consulta, remoção do subtítulo da Biblioteca e
+notificações persistentes com sino logo após a busca (SPEC
+`specs/f7-selecao-resultados-notificacoes.md`), implementados e testados em
+Linux com provedor HTTP controlado e ingestão simulada, na branch
+`arena/031ac07a-contextflow` (enviada ao GitHub em 18/12/2026); o vídeo de
+pré-homologação foi entregue fora do Git; aceite humano pendente. A
+"F7 — Leitura avançada" do plano mestre continua não iniciada: o rótulo F7
+deste pedido é outra entrega.
 Base documental: pacote `ContextFlow_Pacote_Execucao_V1` (2026-11-18). Estado vivo em
 `docs/estado-atual.md`.
 
@@ -112,7 +121,8 @@ As SPECs de cada fatia estão em `docs/specs/` (`f1-esqueleto.md`,
 As SPECs de F6 estão em `docs/specs/f6-*.md`; a mais recente é
 `f6-ajustes-ordem-ordenacao-situacao.md`, implementada em 18/12/2026 (antes
 dela, no mesmo dia, `f6-regressao-estilos-filtros-colunas-importacoes.md`; a
-anterior, `f6-revisao-biblioteca-importacoes.md`, em 17/12/2026).
+anterior, `f6-revisao-biblioteca-importacoes.md`, em 17/12/2026). A SPEC da
+entrega de 18/12/2026 é `f7-selecao-resultados-notificacoes.md`.
 
 ## Regra de execução
 
