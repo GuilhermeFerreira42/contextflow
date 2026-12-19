@@ -1,3 +1,52 @@
+# Retomada vigente — F8, fatia 2: estado de leitura e coluna "Resumo em" — 19/12/2026
+
+Base `b5010f7` (registro do pedido de 19/12/2026), sobre a fatia 1 `404343e`,
+branch `arena/031ac07a-contextflow`, enviada ao GitHub; sem PR. Segunda das
+quatro fatias autorizadas pelo proprietário (problemas 2 e 6). A
+[SPEC da fatia 2](../../docs/specs/f8-estado-de-leitura-e-resumo-em.md) foi
+escrita antes de qualquer mudança de comportamento; implementação, testes,
+validação, documentação canônica e este registro entram em um único commit.
+
+O que mudou: cada vídeo tem estado de leitura gravado (`videos.lido_em`,
+migração 9), marcado só manualmente pelo botão da linha ou do painel de
+leitura (`PATCH /api/biblioteca/:id/lido`, idempotente; abrir o painel não
+marca), com ponto discreto no título e filtro "Leitura" (Não lidos / Lidos). A
+coluna "Resumo em" mostra a data e a hora em que o resumo exibido ficou pronto,
+com valor gravado em `videos.resumo_em` por gatilhos do banco (a mesma regra
+que decide o texto de "Conteúdo do resumo"), ordenável (sem resumo no fim nas
+duas direções, com posição calculada pelo motor) e filtrável por período
+(Hoje, Última hora, Intervalo). A coluna entra logo depois de "Conteúdo do
+resumo" (decisão do proprietário) e no painel Visualização; quem já tem ordem
+gravada recebe a coluna nova nesse lugar, sem desmontar a ordem, e as demais
+colunas que faltarem continuam indo para o fim.
+
+Validação em Linux (Node v22.22.3, Chromium headless 158.0.8127.0, provedor
+HTTP controlado, ingestão simulada): 426 testes aprovados e nenhum ignorado (12
+novos e 2 do laço sobre `CAMPOS_ORDENACAO`), 21 suítes E2E com 240 de 241
+cenários aprovados — a única falha é "Arrastar por toque em tela estreita" em
+`ordem-colunas`, que também ocorre na base `e8e5b76` neste ambiente e na
+máquina do proprietário (assunto da fatia 4); typecheck, build e fumaça OK.
+
+Limitações: nenhum serviço real; só Chromium headless em Linux; Windows não
+executado; a suíte nova não cobre tela estreita; `typecheck` não cobre o
+JavaScript da interface; em 1440×1000 a coluna "Resumo em" fica fora da área
+visível (tabela de 1.404 px em 1.146 px visíveis; a rolagem horizontal já
+existia nessa largura) e tudo cabe sem rolagem a partir de cerca de 1.700 px
+de janela. Detalhes no [estado canônico](../../docs/estado-atual.md) e na SPEC
+(§7).
+
+Evidências (fora do Git): `f8-fatia2-2026-12-19/` — `capturas/` (oito capturas
+da suíte nova) e `e2e-logs/` (saída das 21 suítes).
+
+Próxima ação: fatia 3 (problemas 4 e 5), depois a fatia 4 (problema 1), na
+mesma branch e sem pausar. A fatia 4 precisa tentar entrada de mouse real
+(xdotool/Xvfb ou equivalente) e dizer com clareza se não for possível. A
+aceitação da F7 continua pendente e intocada.
+
+---
+
+> Registro de 19/12/2026: a situação vigente é a da seção acima (F8, fatia 2).
+
 # Retomada vigente — F8, fatia 1: a Biblioteca se atualiza por linha — 19/12/2026
 
 Base `e8e5b76` (entrega do vídeo da F7), branch `arena/031ac07a-contextflow`,

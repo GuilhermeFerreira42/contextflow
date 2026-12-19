@@ -174,6 +174,25 @@ de posição. `GET /api/biblioteca/:id/resumo` só carrega a transcrição (para
 calcular `desatualizado`) quando o cliente pede `?desatualizado=1`; sem o
 parâmetro, a resposta não traz esse campo. Nenhuma migração.
 
+**Estado de leitura e "Resumo em" (SPEC `f8-estado-de-leitura-e-resumo-em`,
+fatia 2).** Migração 9: `videos.lido_em` e `videos.resumo_em` (ISO-8601;
+`NULL` = não lido, sem resumo pronto). `resumo_em` é o `atualizado_em` do
+resumo exibido — versão fixada pronta, senão a pronta mais recente (texto mais
+longo como desempate), mais as linhas legadas sem versão —, a mesma expressão
+de `sqlTextoResumoExibido` trocando o texto pelo instante
+(`sqlResumoExibidoEm`); a migração preenche o acervo e nove gatilhos em
+`resumos_versoes`, `resumos_selecoes` e `resumos` mantêm o valor. `Video` ganha
+`lidoEm?` e `resumoEm?`; `FiltroBiblioteca` ganha `lido?`, `resumoDe?` e
+`resumoAte?`; `CAMPOS_ORDENACAO` ganha `resumo_em`. `GET /api/biblioteca`,
+`/api/biblioteca/ids` e `/api/biblioteca/posicao` aceitam `lido=1|0`,
+`resumoDe` e `resumoAte` (ISO-8601, semiaberto `[de, até)`; valor inválido é
+422). `PATCH /api/biblioteca/:id/lido` com `{ "lido": true | false }` →
+`{ videoId, lido, lidoEm }`; vídeo inexistente é 404, corpo inválido é 422; a
+ação é idempotente (informa o estado desejado, não alterna) e é a única coisa
+que escreve `lido_em`. Ordenação `resumo_em`: `resumo_em DIREÇÃO, criado_em
+DESC, id ASC`, com os sem resumo no fim nas duas direções, no cursor
+paginado, no cálculo de posição e no repositório em memória.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

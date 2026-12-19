@@ -383,7 +383,7 @@ try {
     await page.locator('#painel-colunas').waitFor({ state: 'visible' });
     await page.locator('#colunas-lista [data-coluna-item="canal"] [data-direcao="cima"]').click();
     await page.locator('#fechar-visualizacao').click();
-    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     assert.equal(await page.locator('th[data-ordenacao="titulo"]').getAttribute('aria-sort'), 'descending', 'mover não muda a ordenação');
     assert.equal(await primeiroId(), desc[0]);
 
@@ -397,13 +397,13 @@ try {
     await page.waitForFunction(w => Math.round(document.querySelector('th[data-coluna="titulo"]').getBoundingClientRect().width) === w, largura + 60);
     assert.equal(await page.locator('th[data-ordenacao="titulo"]').getAttribute('aria-sort'), 'descending', 'redimensionar não muda a ordenação');
     assert.equal(await primeiroId(), desc[0]);
-    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
 
     // O cabeçalho Vídeo, agora em outra posição, continua ordenando (Z–A → A–Z).
     await ordenar(() => clicarCabecalho('titulo', 0.5), asc[0]);
     await conferirSeta('titulo', 'asc');
     assert.equal(await larguraColuna('titulo'), largura + 60, 'a largura ficou');
-    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
 
     // Outra coluna de dados ordena normalmente; Vídeo deixa de ser a ordenada.
     const duracao = await ordemDaApi({ ordenacao: 'duracao', ordenacaoDirecao: 'asc' });
@@ -431,7 +431,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#biblioteca-viewport')?.getAttribute('aria-busy') === 'false');
     assert.equal(await primeiroId(), asc[0]);
     await conferirSeta('titulo', 'asc');
-    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     assert.equal(await larguraColuna('titulo'), largura + 80);
   });
 

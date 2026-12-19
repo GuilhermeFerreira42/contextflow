@@ -36,11 +36,24 @@ export interface FiltroBiblioteca {
   importadoDe?: string;
   importadoAte?: string;
   /**
-   * Campo de ordenação. `resumo` ordena pelo texto da versão exibida (células
-   * vazias sempre por último) e `resumo_estado` pelo rótulo exibido na coluna
-   * "Situação do resumo".
+   * F8, fatia 2: filtro de leitura. `true` = só lidos (`lido_em` preenchido);
+   * `false` = só não lidos; ausente = todos.
    */
-  ordenacao?: 'criado_em' | 'titulo' | 'canal' | 'duracao' | 'estado' | 'resumo' | 'resumo_estado';
+  lido?: boolean;
+  /**
+   * F8, fatia 2: recorte pelo instante do resumo exibido (coluna "Resumo em"),
+   * ISO 8601, intervalo semiaberto `[resumoDe, resumoAte)`. Vídeo sem resumo
+   * pronto nunca entra. Aditivo: quem não passar continua vendo tudo.
+   */
+  resumoDe?: string;
+  resumoAte?: string;
+  /**
+   * Campo de ordenação. `resumo` ordena pelo texto da versão exibida (células
+   * vazias sempre por último), `resumo_estado` pelo rótulo exibido na coluna
+   * "Situação do resumo" e `resumo_em` pelo instante gravado em que o resumo
+   * exibido ficou pronto (sem resumo sempre por último).
+   */
+  ordenacao?: 'criado_em' | 'titulo' | 'canal' | 'duracao' | 'estado' | 'resumo' | 'resumo_estado' | 'resumo_em';
   /** F5: direção da ordenação. */
   ordenacaoDirecao?: 'asc' | 'desc';
 }
@@ -90,11 +103,17 @@ export interface RepositorioBiblioteca {
    * `id`), então inserir a linha em `posicao` reproduz a ordem do motor.
    */
   posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca>;
+  /**
+   * F8, fatia 2: marca o vídeo como lido (grava a data/hora atual) ou não
+   * lido (zera). Informa o estado desejado — não alterna. Vídeo inexistente
+   * é erro de domínio `nao_encontrado` (404).
+   */
+  definirLido(id: IdVideo, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }>;
   contagem(): Promise<number>;
   remover(id: IdVideo): Promise<void>;
 }
 
-export const CAMPOS_ORDENACAO = ['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado'] as const;
+export const CAMPOS_ORDENACAO = ['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado', 'resumo_em'] as const;
 
 export function ordemBiblioteca(filtro: FiltroBiblioteca) {
   const campo = filtro.ordenacao ?? 'criado_em';
@@ -109,6 +128,7 @@ const compararTexto = (a: string, b: string) => {
 };
 export function compararVideos(a: Video, b: Video, filtro: FiltroBiblioteca): number {
   const { campo, direcao } = ordemBiblioteca(filtro);
+  const sinal = direcao === 'asc' ? 1 : -1;
   let principal: number;
   switch (campo) {
     case 'titulo': principal = compararTexto(a.titulo, b.titulo); break;
@@ -118,9 +138,18 @@ export function compararVideos(a: Video, b: Video, filtro: FiltroBiblioteca): nu
     case 'resumo_estado': principal = compararTexto(rotuloSituacaoResumo(a), rotuloSituacaoResumo(b)); break;
     // O repositório em memória não guarda texto de resumo: a ordem fica pelo desempate estável.
     case 'resumo': principal = 0; break;
+    case 'resumo_em': {
+      const x = a.resumoEm ?? null, y = b.resumoEm ?? null;
+      if (x === null || y === null) {
+        // Sem resumo vai para o fim nas duas direções (espelho do SQLite).
+        if (x !== y) return x === null ? 1 : -1;
+        principal = 0;
+      } else principal = x < y ? -1 : x > y ? 1 : 0;
+      break;
+    }
     default: principal = a.criadoEm < b.criadoEm ? -1 : a.criadoEm > b.criadoEm ? 1 : 0;
   }
-  if (principal) return principal * (direcao === 'asc' ? 1 : -1);
+  if (principal) return principal * sinal;
   if (a.criadoEm !== b.criadoEm) return a.criadoEm > b.criadoEm ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }

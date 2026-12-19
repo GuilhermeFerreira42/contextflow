@@ -31,6 +31,13 @@ pendente. Logs, capturas e medições ficam em
 `Continuidade de Projeto/f8-fatia1-2026-12-19/`, fora do Git, e o registro de
 leitura no topo de `Continuidade de Projeto/LEIA-ME.md`.
 
+A fatia 2, "estado de leitura por vídeo e coluna Resumo em" (problemas 2 e 6),
+tem [SPEC](../docs/specs/f8-estado-de-leitura-e-resumo-em.md) própria, foi
+implementada e validada tecnicamente em 19/12/2026 na mesma branch, enviada ao
+GitHub; o aceite do proprietário está pendente. Logs e capturas ficam em
+`Continuidade de Projeto/f8-fatia2-2026-12-19/`, fora do Git, e o registro de
+leitura no topo de `Continuidade de Projeto/LEIA-ME.md`.
+
 Em 18/12/2026, o proprietário pediu "Selecionar todos os resultados", a remoção
 do subtítulo da Biblioteca, notificações persistentes com sino logo após a busca
 e a organização modular. A

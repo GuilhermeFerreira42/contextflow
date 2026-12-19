@@ -196,6 +196,12 @@ for (const campo of CAMPOS_ORDENACAO) {
             const va = ta === null ? 1 : 0, vb = tb === null ? 1 : 0;
             if (va !== vb) return va - vb; // vazias por último nas duas direções
             if (ta !== null && tb !== null && ta !== tb) return compararTexto(ta, tb) * (direcao === 'asc' ? 1 : -1);
+          } else if (campo === 'resumo_em') {
+            // F8, fatia 2: a coluna gravada `resumo_em` (gatilhos da migração 9); sem resumo por último.
+            const ta = a.resumoEm ?? null, tb = b.resumoEm ?? null;
+            const va = ta === null ? 1 : 0, vb = tb === null ? 1 : 0;
+            if (va !== vb) return va - vb;
+            if (ta !== null && tb !== null && ta !== tb) return compararTexto(ta, tb) * (direcao === 'asc' ? 1 : -1);
           } else {
             const ka = chave(a), kb = chave(b);
             const c = typeof ka === 'number' && typeof kb === 'number' ? ka - kb : compararTexto(String(ka), String(kb));

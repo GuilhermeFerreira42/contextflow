@@ -82,6 +82,8 @@ export interface OpcoesAplicacao {
  */
 function filtroDaConsulta(consulta: URLSearchParams) {
   if (consulta.has('temResumo') && !['0','1'].includes(consulta.get('temResumo')!)) throw new ErroValidacao('temResumo deve ser 0 ou 1.');
+  // F8, fatia 2: filtro de leitura (1 = lidos, 0 = não lidos).
+  if (consulta.has('lido') && !['0','1'].includes(consulta.get('lido')!)) throw new ErroValidacao('lido deve ser 0 ou 1.');
   return {
     busca: consulta.get('busca') ?? undefined,
     videoId: consulta.get('videoId') ?? undefined,
@@ -93,6 +95,9 @@ function filtroDaConsulta(consulta: URLSearchParams) {
     situacoes: consulta.get('situacoes') ?? undefined,
     importadoDe: consulta.get('importadoDe') ?? undefined,
     importadoAte: consulta.get('importadoAte') ?? undefined,
+    lido: consulta.get('lido') === '1' ? true : consulta.get('lido') === '0' ? false : undefined,
+    resumoDe: consulta.get('resumoDe') ?? undefined,
+    resumoAte: consulta.get('resumoAte') ?? undefined,
   };
 }
 
@@ -239,6 +244,17 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       const video = await biblioteca.obter(id);
       miniaturas.aplicarEmVideos([video]);
       return video;
+    })
+    /*
+     * SPEC f8, fatia 2: estado de leitura por vídeo. Informa o estado
+     * desejado (`lido: true | false`) — não alterna — e devolve a data/hora
+     * gravada. Regerar o resumo não passa por aqui.
+     */
+    .patchar('/api/biblioteca/:id/lido', async ({ requisicao }) => {
+      const id = requisicao.caminho.split('/')[3]!;
+      const corpo = requisicao.corpo as { lido?: unknown } | undefined;
+      if (typeof corpo?.lido !== 'boolean') throw new ErroValidacao('Informe lido (verdadeiro ou falso).');
+      return biblioteca.definirLido(id, corpo.lido);
     })
     .postar('/api/biblioteca/lote', async ({ requisicao }) => {
       const corpo = requisicao.corpo as { acao: import('@contextflow/compartilhado').AcaoLote; ids: string[]; colecaoId?: string; chaveRequisicao?: string } | undefined;

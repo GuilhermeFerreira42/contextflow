@@ -61,6 +61,20 @@ export interface Video {
    * que um vídeo está `parcial` em vez de mostrar só o selo.
    */
   transcricao?: SituacaoTranscricao;
+  /**
+   * F8, fatia 2: data/hora em que o vídeo foi marcado como lido (ISO-8601);
+   * `null`/ausente = não lido. Só a ação explícita escreve aqui: regerar o
+   * resumo não volta o vídeo para "não lido". Sempre presente na consulta da
+   * Biblioteca.
+   */
+  lidoEm?: string | null;
+  /**
+   * F8, fatia 2: instante em que o resumo EXIBIDO na grade ficou pronto
+   * (coluna "Resumo em"); `null`/ausente = sem resumo pronto. Valor gravado
+   * em `videos.resumo_em` pelos gatilhos da migração 9. Sempre presente na
+   * consulta da Biblioteca.
+   */
+  resumoEm?: string | null;
 }
 
 /** Situação da transcrição de um vídeo, como a consulta da Biblioteca a informa. */

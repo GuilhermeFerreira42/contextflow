@@ -383,6 +383,33 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
 - **Leitura do resumo.** A grade pede `GET /api/biblioteca/:id/resumo` sem
   `desatualizado`; só `painel-leitura.js` pede `?desatualizado=1`.
 
+### Estado de leitura e coluna "Resumo em" (SPEC `f8-estado-de-leitura-e-resumo-em`, fatia 2)
+
+- **Lido na linha.** `biblioteca.js` desenha o botão `.alternar-lido` ao lado
+  do título (`aria-pressed`, rótulo "Marcar como lido"/"Marcar como não
+  lido") e marca a linha com `tr[data-lido="true"]`; o ponto antes do título é
+  desenhado por CSS. `definirLido` chama `PATCH /api/biblioteca/:id/lido` e
+  `aplicarLido` atualiza a linha — ou recarrega a lista, ancorada, quando o
+  vídeo sai do filtro "Leitura" ativo.
+- **Lido no painel.** `painel-leitura.js` mostra `#painel-lido` nas ações, com
+  o mesmo estado; abrir o painel não marca nada. `aplicacao.js` liga
+  `aoMudarLido` do painel a `bibliotecaUI.aplicarLido` e `aoFixar` a
+  `bibliotecaUI.atualizarAposResumo` (fixar ou desafixar uma versão troca o
+  resumo exibido e, com ele, o "Resumo em" da linha).
+- **Filtros.** `#filtro-leitura` (`nao-lidos` | `lidos`) e
+  `#filtro-resumo-periodo` (`hoje` | `ultima-hora` | `intervalo`, com
+  `#filtro-resumo-de` e `#filtro-resumo-ate` em `#filtro-resumo-intervalo`).
+  `intervaloResumo()` calcula o intervalo semiaberto no fuso de quem está na
+  tela e o envia como `resumoDe`/`resumoAte`; os dois viram chips removíveis.
+- **Coluna.** `th[data-coluna="resumo-em"][data-ordenacao="resumo_em"]`,
+  `td[data-coluna="resumo-em"]` com `dataHora()` (`dd/mm/aaaa hh:mm`, montado
+  à mão, sem depender de ICU) ou `—`. Entra em `ORDEM_PADRAO` logo depois de
+  `resumo` e em `COLUNAS_NOVAS`: quem tem ordem gravada sem ela a recebe nesse
+  lugar, sem desmontar a ordem; as demais colunas que faltarem continuam indo
+  para o fim. Com a grade ordenada por `resumo_em`, o resumo concluído move a
+  linha pela posição que o motor informa (`inserirVideos`), sem recarregar a
+  lista; com filtro de situação ou de período ativo, a lista é recarregada.
+
 ## Árvore lateral
 
 Quatro grupos, cada um alimentado por uma rota própria:

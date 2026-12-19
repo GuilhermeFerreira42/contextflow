@@ -9,9 +9,146 @@
 Os sete problemas relatados pelo proprietário, o texto original e as decisões
 de produto das quatro fatias estão em
 [`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
-qualquer fatia. Resumo: fatia 1 (problemas 3 e 7) entregue; fatia 2 (2 e 6),
+qualquer fatia. Resumo: fatias 1 (problemas 3 e 7) e 2 (2 e 6) entregues;
 fatia 3 (4 e 5) e fatia 4 (1) em sequência, sem pausar. Sem PR; a aceitação da
 F7 não é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+
+## Entrega — F8, fatia 2: estado de leitura por vídeo e coluna "Resumo em" (19/12/2026; implementada; aceite humano pendente)
+
+Segunda das quatro fatias autorizadas pelo proprietário em 19/12/2026
+(problemas 2 e 6). A
+[SPEC](specs/f8-estado-de-leitura-e-resumo-em.md) foi escrita antes de qualquer
+mudança de comportamento e implementada sobre `b5010f7` (registro do pedido),
+sobre a fatia 1 `404343e`. A aceitação da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| este | SPEC, migração 9, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Lido por vídeo, só manual.** `videos.lido_em` (migração 9; `NULL` = não
+  lido). Botão de alternar ao lado do título na linha da Biblioteca e botão
+  "Marcar como lido" nas ações do painel de leitura; abrir o painel não marca
+  nada. Ponto discreto antes do título quando o vídeo está lido.
+  `PATCH /api/biblioteca/:id/lido` com `{ "lido": true | false }` →
+  `{ videoId, lido, lidoEm }` (404 para vídeo inexistente, 422 para corpo
+  inválido, idempotente). Regerar o resumo, reimportar ou fixar outra versão
+  não volta o vídeo para "não lido".
+- **Filtro "Leitura"** no painel de filtros: Todos, Não lidos, Lidos; vira chip
+  removível e conta no número do botão Filtros. Com o filtro ativo, alternar
+  um vídeo que sai do conjunto recarrega a lista ancorada.
+- **Coluna "Resumo em"**: data e hora (`dd/mm/aaaa hh:mm`) em que o resumo
+  exibido na grade ficou pronto; `—` quando não há resumo pronto. O valor é
+  **gravado** em `videos.resumo_em` por gatilhos do banco (a mesma regra que
+  decide o texto de "Conteúdo do resumo": versão fixada pronta, senão a pronta
+  mais recente, texto mais longo como desempate, mais as linhas legadas sem
+  versão), então ordenar e filtrar leem uma coluna. A migração preenche o
+  acervo existente.
+- **Ordenação e filtro por período.** Ordenar por "Resumo em" põe os mais
+  recentes primeiro (o inverso no segundo clique), com os sem resumo no fim nas
+  duas direções; a posição de uma linha é calculada pelo motor também nesta
+  ordenação. Filtro "Resumo em": Qualquer data, Hoje, Última hora, Intervalo
+  (dois campos de data, dias inteiros), com limites calculados na interface no
+  fuso de quem está na tela e enviados como intervalo ISO semiaberto.
+- **Posição e preferência salva.** A coluna entra logo depois de "Conteúdo do
+  resumo" (decisão do proprietário) e no painel Visualização (ordem, ocultar,
+  redimensionar). Quem já tem ordem gravada recebe a coluna nova nesse lugar,
+  sem desmontar a ordem; as demais colunas que faltarem continuam indo para o
+  fim, como antes.
+- **Resumo concluído com a grade ordenada por "Resumo em"** move a linha pela
+  posição que o motor informa, sem recarregar a lista; com filtro de situação
+  ou de período ativo, a lista é recarregada de forma ancorada.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158.0.8127.0 fora do
+repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 426 testes, 426 aprovados, 0 falhas, 0 ignorados (412 antes; 12 novos e 2 do laço sobre `CAMPOS_ORDENACAO`) |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:estado-leitura` | 11/11 (nova; os onze critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:atualizacao-biblioteca` | 8/8 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+
+São 21 suítes E2E (241 cenários): 240 aprovados e uma falha preexistente,
+"Arrastar por toque em tela estreita (390×844)" em `ordem-colunas`. Ela também
+ocorre na base `e8e5b76` neste ambiente (11/12, mesmo erro) e na máquina do
+proprietário; é o assunto da fatia 4.
+
+**Defeitos encontrados na validação e corrigidos.**
+
+- Na ordenação `resumo_em`, a posição entre vídeos sem resumo vinha um a
+  menos: o desempate comparava com `=` um valor `NULL`. Passou a comparar com
+  `IS`.
+- `definirLido` sobrescrevia `lido_em` a cada chamada; passou a ser idempotente
+  (`COALESCE(lido_em, agora)` ao marcar, `NULL` ao desmarcar).
+- `Date.parse('2026-02-30')` vira 02/03; `instanteIso` confere ano, mês e dia
+  antes de aceitar uma data.
+- A data e hora da célula saía com vírgula em alguns ICU ("19/12/2026, 17:28");
+  `dataHora()` monta `dd/mm/aaaa hh:mm` à mão.
+- A primeira regra para ordem gravada punha toda coluna que faltava depois da
+  antecessora padrão, mudando a regra da F6 ("o que falta volta ao fim");
+  corrigida para valer só para a coluna nova. Um roteiro de depuração fora do
+  repositório mostrou em seguida a coluna nova duplicada na ordem; a lista de
+  "falta" passou a excluir `COLUNAS_NOVAS`.
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`biblioteca-revisao.test.ts` (ordem esperada de `resumo_em` no laço sobre
+`CAMPOS_ORDENACAO`), `repositorio-sqlite.test.ts` (a leitura traz `lidoEm` e
+`resumoEm`), `ordem-colunas` (ordem padrão, contagens do painel e listas
+esperadas), `painel-visualizacao` (teto de altura do painel, uma linha a mais),
+`revisao-biblioteca` (`resumo_em` na lista de cabeçalhos e no laço de
+ordenação), `filtro-situacao` (seis seletores no painel de filtros) e
+`ordenacao-titulo` (ordem do cabeçalho).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado. A suíte nova não cobre
+  tela estreita.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- **Em janelas estreitas a coluna "Resumo em" fica fora da área visível.** Com
+  as larguras padrão, a tabela tem 1.404 px de conteúdo; em 1440×1000 a área
+  visível tem 1.146 px e a coluna fica à direita, alcançável pela rolagem
+  horizontal da tabela (que já existia: antes desta fatia, a última coluna já
+  ficava fora da tela nessa largura). Sem rolagem horizontal, tudo cabe a
+  partir de cerca de 1.700 px de largura de janela. A posição da coluna foi
+  decisão do proprietário; quem quiser vê-la antes pode ocultar ou reordenar
+  colunas no painel Visualização.
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Próxima ação:** fatia 3 (problemas 4 e 5: "Já estava na Biblioteca",
+contadores de playlist/lote, aviso antes de enfileirar, separação das
+notificações), depois a fatia 4 (problema 1), na mesma branch e sem pausar. A
+fatia 4 precisa tentar entrada de mouse real (xdotool/Xvfb ou equivalente) e
+dizer com clareza se não for possível.
+
+> A seção abaixo (F8, fatia 1) passa a ser registro. A situação vigente é a
+> desta seção.
 
 ## Entrega — F8, fatia 1: a Biblioteca se atualiza por linha (19/12/2026; implementada; aceite humano pendente)
 

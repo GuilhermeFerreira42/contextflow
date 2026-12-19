@@ -1920,6 +1920,66 @@ input[type='checkbox'] {
   font-size: 11px;
   color: var(--texto-fraco);
 }
+
+/* ------------------------------------- F8, fatia 2: leitura por vídeo ----
+ * O botão ao lado do título alterna lido/não lido; o ponto antes do título
+ * (`tr[data-lido="true"]`) é o sinal discreto. */
+.titulo-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.titulo-linha .titulo-video { min-width: 0; flex: 1 1 auto; }
+.alternar-lido {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--texto-fraco);
+  cursor: pointer;
+}
+.alternar-lido svg { width: 15px; height: 15px; }
+.alternar-lido .marca { opacity: 0; transition: opacity 0.15s; }
+.alternar-lido:hover { color: var(--texto-forte); }
+.alternar-lido[aria-pressed='true'] { color: var(--azul); }
+.alternar-lido[aria-pressed='true'] .marca { opacity: 1; }
+.alternar-lido:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+#corpo-biblioteca tr[data-lido='true'] .titulo-video::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--azul);
+  vertical-align: middle;
+}
+.tabela-biblioteca tbody td[data-coluna='resumo-em'] { white-space: nowrap; }
+#painel-lido[data-lido='true'] { border-color: var(--azul); color: var(--texto-forte); }
+
+/* Período do resumo exibido: os dois campos de data aparecem juntos. */
+.filtro-intervalo {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.filtro-select input[type='date'] {
+  padding: 5px 9px;
+  background: var(--grafite-850);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  color: var(--texto);
+  font: inherit;
+  font-size: 12px;
+}
 .video-sub .ponto-sep {
   color: var(--grafite-600);
 }
@@ -2211,6 +2271,7 @@ input[type='checkbox'] {
 .aplicativo[data-coluna-adicionado='oculta'] [data-coluna='adicionado'],
 .aplicativo[data-coluna-estado='oculta'] [data-tela-nome='biblioteca'] [data-coluna='estado'],
 .aplicativo[data-coluna-resumo='oculta'] [data-coluna='resumo'],
+.aplicativo[data-coluna-resumo-em='oculta'] [data-coluna='resumo-em'],
 .aplicativo[data-coluna-resumo-estado='oculta'] [data-coluna='resumo-estado'] {
   display: none;
 }

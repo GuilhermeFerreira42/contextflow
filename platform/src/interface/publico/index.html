@@ -210,6 +210,42 @@
               <p class="filtro-situacoes-erro" id="filtro-situacoes-erro" hidden></p>
               <button type="button" class="botao-secundario" id="filtro-situacoes-tentar" hidden>Tentar de novo</button>
             </fieldset>
+            <!--
+              Leitura (SPEC f8, fatia 2): o vídeo é lido ou não lido. O estado
+              é manual — abrir o painel de leitura não marca nada.
+            -->
+            <label class="filtro-select">
+              <span>Leitura</span>
+              <select id="filtro-leitura">
+                <option value="">Todos</option>
+                <option value="nao-lidos">Não lidos</option>
+                <option value="lidos">Lidos</option>
+              </select>
+            </label>
+            <!--
+              Período do resumo exibido na grade (coluna "Resumo em"). Os
+              limites são calculados a cada consulta, no fuso de quem está na
+              tela, e enviados ao motor como intervalo semiaberto.
+            -->
+            <label class="filtro-select">
+              <span>Resumo em</span>
+              <select id="filtro-resumo-periodo">
+                <option value="">Qualquer data</option>
+                <option value="hoje">Hoje</option>
+                <option value="ultima-hora">Última hora</option>
+                <option value="intervalo">Intervalo</option>
+              </select>
+            </label>
+            <div class="filtro-intervalo" id="filtro-resumo-intervalo" hidden>
+              <label class="filtro-select">
+                <span>De</span>
+                <input type="date" id="filtro-resumo-de" />
+              </label>
+              <label class="filtro-select">
+                <span>Até</span>
+                <input type="date" id="filtro-resumo-ate" />
+              </label>
+            </div>
           </div>
 
           <!-- Barra de ferramentas: seleção, colunas, modo -->
@@ -384,6 +420,11 @@
                   </th>
                   <th scope="col" data-ordenacao="resumo" data-coluna="resumo">
                     <button type="button">Conteúdo do resumo <span class="seta-ordenacao" aria-hidden="true"></span></button>
+                  </th>
+                  <!-- SPEC f8, fatia 2: quando o resumo exibido na grade ficou
+                       pronto. Valor gravado no banco (videos.resumo_em). -->
+                  <th scope="col" data-ordenacao="resumo_em" data-coluna="resumo-em">
+                    <button type="button">Resumo em <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <!-- A célula mostra o ESTADO do resumo (Pronto / Gerando /
                        Sem resumo / Falhou). O cabeçalho dizia só "Resumo", o
@@ -705,6 +746,9 @@
                 <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
                      a ação principal usa o estilo padrão; a seta abre o
                      catálogo para uma escolha pontual deste vídeo. -->
+                <!-- SPEC f8, fatia 2: marcar/desmarcar leitura. Abrir o painel
+                     não marca nada; o estado é só o que o usuário registra. -->
+                <button type="button" class="botao-secundario" id="painel-lido">Marcar como lido</button>
                 <div class="botao-dividido" role="group" aria-label="Gerar resumo deste vídeo">
                   <button type="button" class="botao-secundario botao-dividido-principal" id="painel-resumir">Gerar resumo</button>
                   <button type="button" class="botao-secundario botao-dividido-seta" id="painel-resumir-estilo"><span class="visualmente-oculto">Escolher estilo para gerar resumo</span><span class="seta-para-baixo" aria-hidden="true"></span></button>

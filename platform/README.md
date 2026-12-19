@@ -39,7 +39,8 @@ As suítes Playwright por tema ficam em `npm run test:e2e:<nome>`:
 18/12/2026, `selecao-resultados` e `notificacoes` (SPEC
 `docs/specs/f7-selecao-resultados-notificacoes.md`) e, de 19/12/2026,
 `atualizacao-biblioteca` (SPEC
-`docs/specs/f8-atualizacao-biblioteca-por-linha.md`). Todas precisam de um
+`docs/specs/f8-atualizacao-biblioteca-por-linha.md`) e `estado-leitura` (SPEC
+`docs/specs/f8-estado-de-leitura-e-resumo-em.md`). Todas precisam de um
 Chromium acessível em `CHROME_BIN`; `CONTEXTFLOW_EVIDENCIAS` aponta a pasta de
 capturas.
 

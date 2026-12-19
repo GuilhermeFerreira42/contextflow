@@ -32,6 +32,8 @@ interface LinhaVideo {
   transcricao_estado?: EstadoTranscricao;
   transcricao_motivo?: string | null;
   transcricao_codigo?: string | null;
+  lido_em: string | null;
+  resumo_em: string | null;
 }
 
 function paraVideo(linha: LinhaVideo): Video {
@@ -50,6 +52,9 @@ function paraVideo(linha: LinhaVideo): Video {
     atualizadoEm: linha.atualizado_em,
     temResumo: Boolean(linha.tem_resumo),
     colecaoIds: linha.colecao_ids ? JSON.parse(linha.colecao_ids) : [],
+    // F8, fatia 2: colunas gravadas (migração 9); `null` = não lido / sem resumo.
+    lidoEm: linha.lido_em ?? null,
+    resumoEm: linha.resumo_em ?? null,
     ...(linha.resumo_estado ? { estadoResumo: linha.resumo_estado } : {}),
     // A situação vem da expressão SQL (regra única); o id sai do catálogo pelo rótulo.
     situacaoResumo: linha.situacao_resumo,
@@ -70,6 +75,7 @@ function paraVideo(linha: LinhaVideo): Video {
 const COLUNAS = `id, youtube_id, titulo, canal_id, canal_nome, duracao_segundos, url,
                  miniatura_url, publicado_em, estado, criado_em, atualizado_em,
                  (${sqlResumoPronto('videos.id')}) AS tem_resumo, colecao_ids,
+                 lido_em, resumo_em,
                  ${sqlEstadoResumo('videos.id')} AS resumo_estado,
                  ${sqlSituacaoResumo('videos.id')} AS situacao_resumo,
                  (SELECT tr.estado FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_estado,
@@ -81,17 +87,20 @@ const COLUNAS = `id, youtube_id, titulo, canal_id, canal_nome, duracao_segundos,
  * cálculo de posição (SPEC f8, fatia 1): as duas precisam concordar, ou a
  * linha inserida na posição informada ficaria fora da ordem da lista.
  *
- * `semTexto` marca a única coluna com célula vazia ("Conteúdo do resumo"),
- * que vai para o fim nas duas direções.
+ * `semTexto` marca as colunas com célula vazia ("Conteúdo do resumo" e
+ * "Resumo em"), que vão para o fim nas duas direções. "Resumo em" é a coluna
+ * GRAVADA `resumo_em` (migração 9): ordenar por ela não calcula nada por linha.
  */
 function expressaoDaOrdenacao(campo: string): { expressao: string; semTexto: string | null } {
   const expressoes: Record<string, string> = { criado_em: 'criado_em', titulo: 'titulo COLLATE NOCASE',
     canal: "COALESCE(canal_nome,'') COLLATE NOCASE", duracao: 'COALESCE(duracao_segundos,-1)', estado: 'estado COLLATE NOCASE',
     resumo: `cf_texto_visivel(${sqlTextoResumoExibido('videos.id')}) COLLATE NOCASE`,
-    resumo_estado: `(${sqlSituacaoResumo('videos.id')}) COLLATE NOCASE` };
+    resumo_estado: `(${sqlSituacaoResumo('videos.id')}) COLLATE NOCASE`,
+    resumo_em: 'resumo_em' };
   const expressao = expressoes[campo];
   if (!expressao) throw new ErroDominio('validacao', 'Ordenação inválida.', 422);
-  return { expressao, semTexto: campo === 'resumo' ? `(${expressao} IS NULL OR ${expressao} = '')` : null };
+  const semTexto = campo === 'resumo' ? `(${expressao} IS NULL OR ${expressao} = '')` : campo === 'resumo_em' ? '(resumo_em IS NULL)' : null;
+  return { expressao, semTexto };
 }
 
 export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
@@ -239,6 +248,18 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
         condicoes.push('criado_em < ?');
         params.push(filtro.importadoAte);
       }
+      // F8, fatia 2: leitura e período do resumo exibido — colunas gravadas.
+      if (filtro.lido !== undefined) {
+        condicoes.push(filtro.lido ? 'lido_em IS NOT NULL' : 'lido_em IS NULL');
+      }
+      if (filtro.resumoDe) {
+        condicoes.push('resumo_em >= ?');
+        params.push(filtro.resumoDe);
+      }
+      if (filtro.resumoAte) {
+        condicoes.push('resumo_em < ?');
+        params.push(filtro.resumoAte);
+      }
     return { condicoes, params };
   }
 
@@ -258,7 +279,8 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
    *
    * Ordenar por "Conteúdo do resumo" ou "Situação do resumo" é recusado: as
    * duas expressões são calculadas por linha e a contagem custaria o mesmo
-   * que recarregar a lista — a interface recarrega nesses casos.
+   * que recarregar a lista — a interface recarrega nesses casos. "Resumo em"
+   * é aceito: o valor é gravado.
    */
   async posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca> {
     const { condicoes, params } = this.#condicoes(filtro);
@@ -268,26 +290,38 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
     if (campo === 'resumo' || campo === 'resumo_estado') {
       throw new ErroDominio('validacao', 'A posição não é calculada para esta ordenação.', 422);
     }
-    const { expressao } = expressaoDaOrdenacao(campo);
+    const { expressao, semTexto } = expressaoDaOrdenacao(campo);
     // Na ordem descendente, quem vem antes tem valor MAIOR (o cursor da
     // listagem usa o comparador oposto porque procura o que vem depois).
     const comparador = direcao === 'asc' ? '<' : '>';
     // "Vem antes" na ordem `expressao DIREÇÃO, criado_em DESC, id ASC`
-    // (para `criado_em` a ordem é `criado_em DIREÇÃO, id ASC`).
+    // (para `criado_em` a ordem é `criado_em DIREÇÃO, id ASC`). Com célula
+    // vazia (`semTexto`), o vazio vem depois de tudo: quem tem valor vem
+    // antes de quem não tem, e a referência sem valor só conta os com valor.
+    const desempate = `((${expressao}) = ? AND (criado_em > ? OR (criado_em = ? AND id < ?)))`;
+    // Com célula vazia, o desempate usa `IS` (aceita NULL): entre dois vídeos
+    // sem resumo, quem vem antes é o de `criado_em` maior, como na listagem.
+    const desempateSemTexto = `((${expressao}) IS ? AND (criado_em > ? OR (criado_em = ? AND id < ?)))`;
     const antes = campo === 'criado_em'
       ? `(criado_em ${comparador} ? OR (criado_em = ? AND id < ?))`
-      : `((${expressao}) ${comparador} ? OR ((${expressao}) = ? AND (criado_em > ? OR (criado_em = ? AND id < ?))))`;
+      : semTexto
+        ? `((${semTexto}) < ? OR ((${semTexto}) = ? AND ((${expressao}) ${comparador} ? OR ${desempateSemTexto})))`
+        : `((${expressao}) ${comparador} ? OR ${desempate})`;
     const contaAntes = this.db.prepare(`SELECT COUNT(*) n FROM videos ${onde ? `${onde} AND ` : 'WHERE '}${antes}`);
     const passaFiltro = this.db.prepare(`SELECT COUNT(*) n FROM videos ${onde ? `${onde} AND ` : 'WHERE '}videos.id = ?`);
-    const referencia = this.db.prepare(`SELECT id, criado_em, ${expressao} AS valor FROM videos WHERE id = ?`);
+    const referencia = this.db.prepare(`SELECT id, criado_em, ${expressao} AS valor${semTexto ? `, ${semTexto} AS sem_texto` : ''} FROM videos WHERE id = ?`);
 
     const itens: PosicaoVideo[] = [];
     for (const id of ids) {
       const video = await this.porId(id);
       if (!video) { itens.push({ videoId: id, posicao: null, video: null }); continue; }
       if (!Number((passaFiltro.get(...params as never[], id) as { n: number }).n)) { itens.push({ videoId: id, posicao: null, video }); continue; }
-      const ref = referencia.get(id) as { id: string; criado_em: string; valor: string | number | null };
-      const valores = campo === 'criado_em' ? [ref.criado_em, ref.criado_em, ref.id] : [ref.valor, ref.valor, ref.criado_em, ref.criado_em, ref.id];
+      const ref = referencia.get(id) as { id: string; criado_em: string; valor: string | number | null; sem_texto?: number };
+      const valores = campo === 'criado_em'
+        ? [ref.criado_em, ref.criado_em, ref.id]
+        : semTexto
+          ? [ref.sem_texto, ref.sem_texto, ref.valor, ref.valor, ref.criado_em, ref.criado_em, ref.id]
+          : [ref.valor, ref.valor, ref.criado_em, ref.criado_em, ref.id];
       const posicao = Number((contaAntes.get(...params as never[], ...(valores as never[])) as { n: number }).n);
       itens.push({ videoId: id, posicao, video });
     }
@@ -304,7 +338,7 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
 
     const total = Number(this.db.prepare(`SELECT COUNT(*) n FROM videos ${condicoes.length ? 'WHERE '+condicoes.join(' AND ') : ''}`).get(...params as never[])!.n);
     const { campo, direcao } = ordemBiblioteca(filtro);
-    // Só "Conteúdo do resumo" tem célula vazia: ela vai para o fim nas duas direções.
+    // "Conteúdo do resumo" e "Resumo em" têm célula vazia: ela vai para o fim nas duas direções.
     const { expressao, semTexto } = expressaoDaOrdenacao(campo);
     const direcaoSql = direcao === 'asc' ? 'ASC' : 'DESC';
     const comparador = direcao === 'asc' ? '>' : '<';
@@ -339,6 +373,19 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   }
 
   async remover(id: IdVideo): Promise<void> { this.db.prepare('DELETE FROM videos WHERE id=?').run(id); }
+
+  /**
+   * F8, fatia 2: marca como lido (grava a data/hora atual) ou não lido
+   * (zera). Informa o estado desejado — não alterna. Marcar de novo um vídeo
+   * já lido preserva a data da leitura: é o que torna a ação idempotente.
+   */
+  async definirLido(id: IdVideo, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }> {
+    const agora = new Date().toISOString();
+    const resultado = this.db.prepare('UPDATE videos SET lido_em = CASE WHEN ? THEN COALESCE(lido_em, ?) ELSE NULL END WHERE id = ?').run(lido ? 1 : 0, agora, id);
+    if (resultado.changes === 0) throw new ErroDominio('nao_encontrado', `Vídeo inexistente: ${id}`, 404);
+    const linha = this.db.prepare('SELECT lido_em FROM videos WHERE id = ?').get(id) as { lido_em: string | null };
+    return { videoId: id, lido, lidoEm: linha.lido_em };
+  }
 
   async contagem(): Promise<number> {
     const linha = this.db.prepare('SELECT COUNT(*) AS n FROM videos').get() as unknown as { n: number };

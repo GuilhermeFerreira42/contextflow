@@ -194,8 +194,9 @@ try {
     await abrirFiltros();
     // O seletor antigo (Com resumo / Sem resumo) não existe mais.
     assert.equal(await page.locator('#filtro-resumo').count(), 0, 'o filtro "Resumo" foi substituído');
-    assert.equal(await page.locator('#painel-filtros label.filtro-select', { hasText: 'Resumo' }).count(), 0);
-    assert.equal(await page.locator('#painel-filtros select').count(), 4, 'Estado, Canal, Playlist e Coleção');
+    // Não há mais o seletor "Resumo" (Com resumo / Sem resumo). No lugar: "Leitura" e "Resumo em" (período).
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#painel-filtros select')]
+      .map(s => s.previousElementSibling.textContent.trim())), ['Estado', 'Canal', 'Playlist', 'Coleção', 'Leitura', 'Resumo em']);
     // Todos mais as quatro situações que a coluna usa.
     assert.deepEqual(await page.locator('#filtro-situacoes-opcoes label').allInnerTexts(), ['Todos', 'Pronto', 'Gerando', 'Falhou', 'Sem resumo']);
     assert.equal(await page.locator('#filtro-situacoes-opcoes input[type="checkbox"]').count(), 5);

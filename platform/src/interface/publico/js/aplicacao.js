@@ -193,9 +193,11 @@ const painelUIReal = criarPainel({
   api,
   aoResumir: (id, opcoes) => resumosUI.abrir([id], opcoes),
   aoHistorico: (id, opcoes) => resumosUI.abrirHistorico(id, opcoes),
-  // Fixar ou desafixar uma versão muda o que a grade mostra: descartar a prévia
-  // e redesenhar a linha.
-  aoFixar: videoId => bibliotecaUI.invalidarResumos([videoId]),
+  // Fixar ou desafixar uma versão muda o que a grade mostra (texto e
+  // "Resumo em"): descartar a prévia e redesenhar a linha.
+  aoFixar: videoId => bibliotecaUI.atualizarAposResumo(videoId),
+  // Leitura marcada no painel: a linha da Biblioteca acompanha (SPEC f8, fatia 2).
+  aoMudarLido: (videoId, lidoEm) => bibliotecaUI.aplicarLido(videoId, lidoEm),
   estilos: estilosUI,
 });
 painelUI = painelUIReal;

@@ -166,15 +166,15 @@ function semear() {
   const bd = app.banco.db;
   const repo = new RepositorioBibliotecaSqlite(bd);
   const transcricoes = new RepositorioTranscricoesSqlite(bd);
-  const versao = (id, videoId, estado, texto) => bd.prepare(`INSERT INTO resumos_versoes
+  const versao = (id, videoId, estado, texto, quando = '2026-02-01T00:00:00.000Z') => bd.prepare(`INSERT INTO resumos_versoes
     (id,video_id,estilo,revisao_instrucoes,revisao_transcricao,provedor,modelo,texto,estado,erro,trabalho_id,criado_em,atualizado_em)
-    VALUES(?,?,'bullets','v1','t1','teste','modelo',?,?,?,NULL,'2026-02-01T00:00:00.000Z','2026-02-01T00:00:00.000Z')`)
-    .run(id, videoId, texto, estado, estado === 'erro' ? 'Falha controlada.' : null);
+    VALUES(?,?,'bullets','v1','t1','teste','modelo',?,?,?,NULL,'2026-02-01T00:00:00.000Z',?)`)
+    .run(id, videoId, texto, estado, estado === 'erro' ? 'Falha controlada.' : null, quando);
   /** Linha legada (tabela `resumos`): o que existia antes das versões por estilo. */
-  const legado = (videoId, estado, texto) => bd.prepare('INSERT INTO resumos VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(videoId, 'teste', 'modelo', 'v1', 't1', texto, estado, estado === 'erro' ? 'Falha controlada.' : null, '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
-  const registrar = (video, categoria, textoVisivel, estadoResumo) => dados.push({
-    ...video, categoria, temResumo: textoVisivel !== null, textoVisivel,
+  const legado = (videoId, estado, texto, quando = '2026-02-01T00:00:00.000Z') => bd.prepare('INSERT INTO resumos VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(videoId, 'teste', 'modelo', 'v1', 't1', texto, estado, estado === 'erro' ? 'Falha controlada.' : null, '2026-02-01T00:00:00.000Z', quando);
+  const registrar = (video, categoria, textoVisivel, estadoResumo, resumoEm = null) => dados.push({
+    ...video, categoria, temResumo: textoVisivel !== null, textoVisivel, resumoEm,
     situacao: textoVisivel !== null ? 'Pronto' : estadoResumo === 'processando' ? 'Gerando' : estadoResumo === 'erro' ? 'Falhou' : 'Sem resumo',
   });
 
@@ -190,14 +190,16 @@ function semear() {
     };
     repo.inserirSincrono(video);
     const resto = i % 20;
+    // Instante do resumo exibido ("Resumo em"): varia por vídeo, para a coluna ter o que ordenar.
+    const resumoEm = new Date(Date.UTC(2026, 1, 1 + (i * 3) % 27, (i * 5) % 24, (i * 11) % 60)).toISOString();
     if (resto === 0) {            // versão pronta
       const bruto = BRUTOS[(i / 20) % 4](i);
-      versao(`v-${i}`, id, 'pronto', bruto); legado(id, 'pronto', bruto);
-      registrar(video, 'pronto', semMarcadores(bruto), 'pronto');
+      versao(`v-${i}`, id, 'pronto', bruto, resumoEm); legado(id, 'pronto', bruto, resumoEm);
+      registrar(video, 'pronto', semMarcadores(bruto), 'pronto', resumoEm);
     } else if (resto === 10) {    // pronto só na tabela legada, sem versão
       const bruto = BRUTOS[((i - 10) / 20 + 2) % 4](i);
-      legado(id, 'pronto', bruto);
-      registrar(video, 'legado', semMarcadores(bruto), 'pronto');
+      legado(id, 'pronto', bruto, resumoEm);
+      registrar(video, 'legado', semMarcadores(bruto), 'pronto', resumoEm);
     } else if (resto === 5) {     // geração pendente/em andamento
       versao(`v-${i}`, id, 'pendente', null); legado(id, 'processando', null);
       registrar(video, 'pendente', null, 'processando');
@@ -251,18 +253,20 @@ function ordemEsperada(campo, direcao) {
       case 'duracao': return d.duracaoSegundos ?? -1;
       case 'estado': return d.estado;
       case 'resumo': return d.textoVisivel;
+      case 'resumo_em': return d.resumoEm; // instante do resumo exibido (ISO) ou null
       default: return d.situacao;
     }
   };
   const sinal = direcao === 'asc' ? 1 : -1;
   return [...dados].sort((a, b) => {
     const ka = chave(a), kb = chave(b);
-    if (campo === 'resumo') {
+    if (campo === 'resumo' || campo === 'resumo_em') {
       // Célula vazia vai para o fim nas duas direções.
       const va = ka === null ? 1 : 0, vb = kb === null ? 1 : 0;
       if (va !== vb) return va - vb;
     }
-    const c = typeof ka === 'number' && typeof kb === 'number' ? ka - kb : compararTexto(String(ka ?? ''), String(kb ?? ''));
+    const c = campo === 'resumo_em' ? Date.parse(ka) - Date.parse(kb)
+      : typeof ka === 'number' && typeof kb === 'number' ? ka - kb : compararTexto(String(ka ?? ''), String(kb ?? ''));
     if (c) return c * sinal;
     if (a.criadoEm !== b.criadoEm) return a.criadoEm > b.criadoEm ? -1 : 1;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -281,7 +285,7 @@ function textoEsperadoNaTela(campo, d) {
     default: return d.situacao;
   }
 }
-const COLUNA_NA_TELA = { criado_em: 'adicionado', resumo_estado: 'resumo-estado' };
+const COLUNA_NA_TELA = { criado_em: 'adicionado', resumo_estado: 'resumo-estado', resumo_em: 'resumo-em' };
 
 /* ------------------------------------------- leitura de PNG (sem dependência) */
 
@@ -395,6 +399,10 @@ try {
         : tr?.querySelector(`td[data-coluna="${coluna}"]`);
     return alvo?.textContent.replace(/\s+/g, ' ').trim() ?? null;
   }, [id, COLUNA_NA_TELA[campo] ?? campo]);
+  /** "Resumo em" na tela: data e hora do resumo exibido, no fuso de quem está na tela (régua própria, via Intl). */
+  const dataHoraNaTela = iso => page.evaluate(iso => new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(iso)).replace(',', ' ').replace(/\s+/g, ' ').trim(), iso);
   const confirmarHabilitado = async () => {
     await page.locator('#dialogo-resumos[open]').waitFor();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
@@ -613,7 +621,7 @@ try {
     await irParaBiblioteca();
     const CAMPOS = [
       ['titulo', 'Vídeo'], ['canal', 'Canal'], ['duracao', 'Duração'], ['criado_em', 'Adicionado'],
-      ['estado', 'Estado'], ['resumo', 'Conteúdo do resumo'], ['resumo_estado', 'Situação do resumo'],
+      ['estado', 'Estado'], ['resumo', 'Conteúdo do resumo'], ['resumo_em', 'Resumo em'], ['resumo_estado', 'Situação do resumo'],
     ];
     assert.deepEqual((await page.locator('th[data-ordenacao] button').allTextContents()).map(t => t.trim()), CAMPOS.map(([, rotulo]) => rotulo));
     assert.equal(await page.locator('th.col-selecao[data-ordenacao]').count(), 0, 'a coluna de seleção não ordena');
@@ -668,9 +676,12 @@ try {
         if (campo === 'resumo') {
           await page.waitForFunction(id => (document.querySelector(`#corpo-biblioteca tr[data-id="${id}"] .celula-resumo .resumo-linha`)?.textContent ?? '').trim().length > 0, esperado[0]);
         }
-        assert.equal(await textoDaColuna(esperado[0], campo), textoEsperadoNaTela(campo, primeiro), `${rotulo} ${direcao}: primeira célula`);
+        const naTela = campo === 'resumo_em'
+          ? d => (d.resumoEm ? dataHoraNaTela(d.resumoEm) : Promise.resolve('—'))
+          : d => Promise.resolve(textoEsperadoNaTela(campo, d));
+        assert.equal(await textoDaColuna(esperado[0], campo), await naTela(primeiro), `${rotulo} ${direcao}: primeira célula`);
         await irAoFim(esperado.at(-1));
-        assert.equal(await textoDaColuna(esperado.at(-1), campo), textoEsperadoNaTela(campo, ultimo), `${rotulo} ${direcao}: última célula`);
+        assert.equal(await textoDaColuna(esperado.at(-1), campo), await naTela(ultimo), `${rotulo} ${direcao}: última célula`);
         if (campo === 'resumo') {
           assert.equal(primeiro.textoVisivel !== null, true);
           assert.equal(ultimo.textoVisivel, null, 'célula vazia no fim');
@@ -684,6 +695,10 @@ try {
     const asc = ordemEsperada('resumo', 'asc'), desc = ordemEsperada('resumo', 'desc');
     assert.deepEqual(asc.slice(COM.length), desc.slice(COM.length), 'vazias no fim nas duas direções');
     assert.deepEqual([...asc.slice(0, COM.length)].sort(), COM);
+    // Resumo em: as duas direções terminam nos mesmos vídeos sem resumo.
+    const ascEm = ordemEsperada('resumo_em', 'asc'), descEm = ordemEsperada('resumo_em', 'desc');
+    assert.deepEqual(ascEm.slice(COM.length), descEm.slice(COM.length), 'sem resumo no fim nas duas direções');
+    assert.deepEqual([...ascEm.slice(0, COM.length)].sort(), COM);
 
     // Volta à ordem padrão (Adicionado, decrescente).
     const adicionado = page.locator('th[data-ordenacao="criado_em"]');

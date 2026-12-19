@@ -22,7 +22,7 @@ const pasta = mkdtempSync(join(raiz, 'testes/.tmp/ordem-colunas-'));
 const evidencia = resolve(process.env.CONTEXTFLOW_EVIDENCIAS ?? pasta);
 mkdirSync(evidencia, { recursive: true });
 
-const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado'];
+const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
 const TOTAL = 600; // mais de uma página: a grade carrega 500 por vez
 
 /*
@@ -139,9 +139,9 @@ try {
     await abrirPainel();
     assert.deepEqual(await ordemPainel(), ORDEM_PADRAO);
     assert.deepEqual(await page.locator('#colunas-lista .coluna-opcao').first().locator('label').innerText(), 'Vídeo');
-    assert.equal(await page.locator('#colunas-lista input[type="checkbox"]').count(), 6, 'só Vídeo não tem caixa: está sempre visível');
-    assert.equal(await page.locator('#colunas-lista .coluna-alca').count(), 7);
-    assert.deepEqual(await page.locator('#colunas-lista .coluna-mover').count(), 14);
+    assert.equal(await page.locator('#colunas-lista input[type="checkbox"]').count(), 7, 'só Vídeo não tem caixa: está sempre visível');
+    assert.equal(await page.locator('#colunas-lista .coluna-alca').count(), 8);
+    assert.deepEqual(await page.locator('#colunas-lista .coluna-mover').count(), 16);
     // Extremos desabilitados; "Restaurar ordem" só age quando há o que restaurar.
     assert.equal(await page.locator('#colunas-lista [data-coluna-item="titulo"] [data-direcao="cima"]').isDisabled(), true);
     assert.equal(await page.locator('#colunas-lista [data-coluna-item="titulo"] [data-direcao="baixo"]').isEnabled(), true);
@@ -159,26 +159,29 @@ try {
     const botao = page.getByRole('button', { name: 'Mover Canal para cima' });
     await botao.focus();
     await page.keyboard.press('Enter');
-    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
-    await conferirGrade(['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    await conferirGrade(['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     assert.equal(await page.locator('#colunas-lista [data-coluna-item="canal"] [data-direcao="cima"]').isDisabled(), true, 'no topo, "para cima" desabilita');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Mover Canal para baixo', 'o foco ficou na coluna movida, no botão que ainda age');
     assert.equal(await page.locator('#restaurar-ordem').isEnabled(), true);
-    assert.deepEqual((await preferencia()).ordemColunas, ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual((await preferencia()).ordemColunas, ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
 
-    // Espaço também move; "Conteúdo do resumo" desce para o fim.
+    // Espaço também move; "Conteúdo do resumo" desce um lugar (passa "Resumo em")…
     const baixo = page.getByRole('button', { name: 'Mover Conteúdo do resumo para baixo' });
     await baixo.focus();
     await page.keyboard.press('Space');
-    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado', 'resumo']);
+    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-em', 'resumo', 'resumo-estado']);
+    // …e, mais um passo, vai para o fim (passa "Situação do resumo").
+    await page.keyboard.press('Space');
+    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-em', 'resumo-estado', 'resumo']);
     // No fim, "para baixo" desabilita e o foco passa para o botão que ainda age.
     assert.equal(await page.locator('#colunas-lista [data-coluna-item="resumo"] [data-direcao="baixo"]').isDisabled(), true);
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Mover Conteúdo do resumo para cima');
     // Clique também vale (toque e mouse chegam ao mesmo botão).
     await mover('duracao', 'baixo');
     await mover('duracao', 'baixo');
-    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'adicionado', 'estado', 'duracao', 'resumo-estado', 'resumo']);
-    await conferirGrade(['canal', 'titulo', 'adicionado', 'estado', 'duracao', 'resumo-estado', 'resumo']);
+    assert.deepEqual(await ordemPainel(), ['canal', 'titulo', 'adicionado', 'estado', 'duracao', 'resumo-em', 'resumo-estado', 'resumo']);
+    await conferirGrade(['canal', 'titulo', 'adicionado', 'estado', 'duracao', 'resumo-em', 'resumo-estado', 'resumo']);
     await page.screenshot({ path: join(evidencia, 'ordem-colunas-02-movida.png') });
   });
 
@@ -219,15 +222,15 @@ try {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * passo) / 6 }] });
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await esperarOrdem(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
-    assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-estado'], 'Canal passou Duração com o dedo');
+    await esperarOrdem(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'], 'Canal passou Duração com o dedo');
     assert.equal(await page.locator('#colunas-lista .arrastando').count(), 0, 'o arraste terminou');
-    await conferirGrade(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+    await conferirGrade(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     // Toque no botão também move.
     await page.locator('#colunas-lista [data-coluna-item="adicionado"] [data-direcao="cima"]').tap();
-    await esperarOrdem(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado']);
-    assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado']);
-    await conferirGrade(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado']);
+    await esperarOrdem(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    await conferirGrade(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     const estouro = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(estouro <= 0, `sem rolagem horizontal (${estouro}px)`);
     await page.screenshot({ path: join(evidencia, 'ordem-colunas-04-toque-estreita.png') });
@@ -261,7 +264,7 @@ try {
     await abrirPainel();
     await mover('estado', 'cima');
     await mover('estado', 'cima');
-    const esperada = ['titulo', 'canal', 'estado', 'duracao', 'adicionado', 'resumo', 'resumo-estado'];
+    const esperada = ['titulo', 'canal', 'estado', 'duracao', 'adicionado', 'resumo', 'resumo-em', 'resumo-estado'];
     assert.deepEqual(await ordemPainel(), esperada);
     await fecharPainel();
 
@@ -299,7 +302,7 @@ try {
     await mover('canal', 'baixo');
     await mover('canal', 'baixo');
     const comCanal = await ordemPainel();
-    assert.deepEqual(comCanal, ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado']);
+    assert.deepEqual(comCanal, ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     const largura = (await preferencia()).larguras.canal;
 
     // Ocultar, mexer na ordem com ela escondida e mostrar de novo.
@@ -308,7 +311,7 @@ try {
     await mover('estado', 'cima');
     await mover('estado', 'cima');
     await mover('estado', 'cima');
-    assert.deepEqual(await ordemPainel(), ['titulo', 'estado', 'duracao', 'adicionado', 'canal', 'resumo', 'resumo-estado']);
+    assert.deepEqual(await ordemPainel(), ['titulo', 'estado', 'duracao', 'adicionado', 'canal', 'resumo', 'resumo-em', 'resumo-estado']);
     await page.locator('#colunas-lista [data-coluna-item="canal"] input').check();
     assert.equal(await page.locator('th[data-coluna="canal"]').isVisible(), true);
     await esperarLargura('canal', largura);
@@ -335,7 +338,7 @@ try {
     await mover('resumo', 'cima');
     await mover('resumo', 'cima');
     await mover('resumo', 'cima');
-    const customizada = ['resumo', 'titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo-estado'];
+    const customizada = ['resumo', 'titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo-em', 'resumo-estado'];
     assert.deepEqual(await ordemPainel(), customizada);
     await conferirGrade(customizada);
 
@@ -399,11 +402,12 @@ try {
       larguras: { canal: 5000, resumo: -3 },
     })));
     await irParaBiblioteca({ limpar: false });
-    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'resumo', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado']);
+    // "Resumo em" não existia quando a ordem foi gravada: entra no lugar padrão, logo depois de "Conteúdo do resumo".
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'canal', 'resumo', 'resumo-em', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado']);
     assert.equal(await page.locator('th[data-coluna="canal"]').isVisible(), false, 'a visibilidade válida vale');
     assert.equal(await page.locator('th[data-coluna="titulo"]').isVisible(), true, 'Vídeo nunca some');
     assert.equal(await page.locator('th[data-coluna="resumo"]').isVisible(), true, 'valor não booleano é ignorado');
-    await conferirGrade(['canal', 'resumo', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado']);
+    await conferirGrade(['canal', 'resumo', 'resumo-em', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo-estado']);
     await page.evaluate(() => localStorage.removeItem('contextflow.biblioteca.visual'));
   });
 
@@ -447,7 +451,7 @@ try {
     await abrirPainel();
     await mover('canal', 'baixo');
     await mover('canal', 'baixo');
-    const esperada = ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-estado'];
+    const esperada = ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
     assert.deepEqual(await ordemPainel(), esperada);
     await conferirGrade(esperada, a);
     await assentar();
@@ -522,7 +526,7 @@ try {
         assert.deepEqual(await cobertos('#painel-colunas button, #painel-colunas input, #painel-colunas .coluna-alca'), [], `${largura}px: nenhum controle do painel coberto`);
         // Os botões continuam alcançáveis com o cartão presente na tela.
         await mover('canal', 'baixo');
-        assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-estado']);
+        assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
         await mover('canal', 'cima');
         await page.screenshot({ path: join(evidencia, `ordem-colunas-06-cartao-${largura}.png`) });
         await fecharPainel();

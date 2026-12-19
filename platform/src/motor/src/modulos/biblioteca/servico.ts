@@ -24,7 +24,27 @@ export interface ParametrosConsulta {
   /** Situações do resumo (múltipla), separadas por vírgula: ids de `SITUACOES_RESUMO`. */
   situacoes?: string;
   importadoDe?: string; importadoAte?: string;
+  /** F8, fatia 2: `true` = só lidos, `false` = só não lidos, ausente = todos. */
+  lido?: boolean;
+  /** F8, fatia 2: período do resumo exibido (coluna "Resumo em"), ISO 8601, semiaberto. */
+  resumoDe?: string; resumoAte?: string;
   ordenacao?: string; ordenacaoDirecao?: string; cursor?: string; limite?: string;
+}
+
+/** Data/hora ISO 8601 válida (com ou sem hora). O texto é comparado no banco. */
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+function instanteIso(valor: string, campo: string): string {
+  // `Date.parse` aceita 30/02 e 31/04 (rola para o mês seguinte): a data do
+  // calendário é conferida componente a componente.
+  const partes = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor);
+  const ano = Number(partes?.[1]), mes = Number(partes?.[2]), dia = Number(partes?.[3]);
+  const calendario = new Date(Date.UTC(ano, mes - 1, dia));
+  const dataExiste = Boolean(partes) && calendario.getUTCFullYear() === ano
+    && calendario.getUTCMonth() === mes - 1 && calendario.getUTCDate() === dia;
+  if (!DATA_ISO.test(valor) || !dataExiste || Number.isNaN(Date.parse(valor))) {
+    throw new ErroValidacao(`${campo} deve ser uma data/hora ISO 8601 válida.`);
+  }
+  return valor;
 }
 
 interface DependenciasBiblioteca {
@@ -57,6 +77,9 @@ export class ServicoBiblioteca {
       ...(entrada.temResumo !== undefined ? {temResumo:entrada.temResumo} : {}),
       ...(situacoes.length ? {situacoes:[...new Set(situacoes)] as SituacaoResumoId[]} : {}),
       ...(entrada.importadoDe ? {importadoDe:entrada.importadoDe} : {}), ...(entrada.importadoAte ? {importadoAte:entrada.importadoAte} : {}),
+      ...(entrada.lido !== undefined ? {lido:entrada.lido} : {}),
+      ...(entrada.resumoDe ? {resumoDe:instanteIso(entrada.resumoDe, 'resumoDe')} : {}),
+      ...(entrada.resumoAte ? {resumoAte:instanteIso(entrada.resumoAte, 'resumoAte')} : {}),
       ...(entrada.ordenacao ? {ordenacao:entrada.ordenacao as FiltroBiblioteca['ordenacao']} : {}),
       ...(entrada.ordenacaoDirecao ? {ordenacaoDirecao:entrada.ordenacaoDirecao as FiltroBiblioteca['ordenacaoDirecao']} : {}),
     };
@@ -94,6 +117,14 @@ export class ServicoBiblioteca {
     return video;
   }
   async total(): Promise<number> { return this.#repositorio.contagem(); }
+  /**
+   * F8, fatia 2: marca o vídeo como lido ou não lido. Informa o estado
+   * desejado — não alterna. Regerar o resumo não mexe aqui.
+   */
+  async definirLido(id: string, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }> {
+    if (typeof lido !== 'boolean') throw new ErroValidacao('Informe lido (verdadeiro ou falso).');
+    return this.#repositorio.definirLido(id, lido);
+  }
   /** Catálogo de situações do resumo: a interface monta o filtro com estes ids e rótulos. */
   listarSituacoesResumo(): { itens: SituacaoResumo[] } { return { itens: [...SITUACOES_RESUMO] }; }
   async acaoLote(acao: AcaoLote, entradaIds: string[], colecaoId?: string, chaveRequisicao: string = randomUUID()): Promise<ResultadoLote> {

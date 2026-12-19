@@ -39,8 +39,9 @@ test('inserir e ler devolve o mesmo vídeo', async () => {
     await repo.inserir(original);
     const lido = await repo.porId('v1');
     // A situação do resumo é derivada na leitura (regra do motor): vídeo sem
-    // resumo é "Sem resumo". O resto é o que foi gravado.
-    assert.deepEqual(lido, { ...original, situacaoResumo: 'Sem resumo', situacaoResumoId: 'sem-resumo' });
+    // resumo é "Sem resumo". O resto é o que foi gravado. A leitura sempre
+    // traz as duas colunas da F8, fatia 2 (`null` = não lido, sem resumo).
+    assert.deepEqual(lido, { ...original, situacaoResumo: 'Sem resumo', situacaoResumoId: 'sem-resumo', lidoEm: null, resumoEm: null });
   } finally {
     banco.fechar();
   }

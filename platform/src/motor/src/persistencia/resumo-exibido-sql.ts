@@ -55,3 +55,26 @@ export const sqlTextoResumoExibido = (video: string) => `COALESCE(
       FROM resumos r WHERE r.video_id = ${video} AND r.estado = 'pronto' AND ${CLAUSULA_LEGADO_SEM_VERSAO}
   ) ORDER BY atualizado_em DESC, tamanho DESC LIMIT 1)
 )`;
+
+/**
+ * Instante em que o resumo EXIBIDO do vídeo ficou pronto (`atualizado_em` da
+ * mesma versão que `sqlTextoResumoExibido` escolhe); `NULL` quando não há
+ * resumo pronto.
+ *
+ * SPEC f8, fatia 2: é a coluna "Resumo em" da grade. O valor é GRAVADO em
+ * `videos.resumo_em` (gatilhos da migração 9) para que ordenar e filtrar leiam
+ * uma coluna, sem calcular por linha. Esta expressão é a fonte única: a
+ * migração a usa no preenchimento e nos gatilhos, e o teste confere que a
+ * coluna gravada concorda com a leitura do resumo exibido.
+ */
+export const sqlResumoExibidoEm = (video: string) => `COALESCE(
+  (SELECT v.atualizado_em FROM resumos_selecoes s JOIN resumos_versoes v ON v.id = s.versao_id
+    WHERE s.video_id = ${video} AND v.estado = 'pronto'),
+  (SELECT atualizado_em FROM (
+    SELECT rv.atualizado_em AS atualizado_em, length(COALESCE(rv.texto, '')) AS tamanho
+      FROM resumos_versoes rv WHERE rv.video_id = ${video} AND rv.estado = 'pronto'
+    UNION ALL
+    SELECT r.atualizado_em, length(COALESCE(r.texto, ''))
+      FROM resumos r WHERE r.video_id = ${video} AND r.estado = 'pronto' AND ${CLAUSULA_LEGADO_SEM_VERSAO}
+  ) ORDER BY atualizado_em DESC, tamanho DESC LIMIT 1)
+)`;

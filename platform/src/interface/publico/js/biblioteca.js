@@ -68,8 +68,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * esquerda e não entra aqui. "Vídeo" pode mudar de posição, mas nunca some:
    * é onde a leitura acontece.
    */
-  const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-estado'];
-  const colunasPadrao = { titulo: true, canal: true, duracao: true, adicionado: true, estado: true, resumo: true, 'resumo-estado': true };
+  const ORDEM_PADRAO = ['titulo', 'canal', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+  const colunasPadrao = { titulo: true, canal: true, duracao: true, adicionado: true, estado: true, resumo: true, 'resumo-em': true, 'resumo-estado': true };
+  /* Colunas que não existiam quando ordens antigas foram gravadas (SPEC f8, fatia 2). */
+  const COLUNAS_NOVAS = ['resumo-em'];
   const ROTULOS_COLUNA = {
     titulo: 'Vídeo',
     canal: 'Canal',
@@ -77,6 +79,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     adicionado: 'Adicionado em',
     estado: 'Estado do vídeo',
     resumo: 'Conteúdo do resumo',
+    'resumo-em': 'Resumo em',
     'resumo-estado': 'Situação do resumo',
   };
   let ordemColunas = [...ORDEM_PADRAO];
@@ -165,7 +168,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function lerPreferencias() {
     try {
       const salvo = JSON.parse(sessionStorage.getItem('contextflow.biblioteca.ordem') ?? 'null');
-      if (['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado'].includes(salvo?.campo) && ['asc', 'desc'].includes(salvo?.direcao)) {
+      if (['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado', 'resumo_em'].includes(salvo?.campo) && ['asc', 'desc'].includes(salvo?.direcao)) {
         ordenacao = salvo.campo;
         direcao = salvo.direcao;
       }
@@ -183,7 +186,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       if (Array.isArray(visual?.ordemColunas)) {
         // O que não é coluna conhecida é ignorado; o que falta volta ao fim, na ordem padrão.
         const salva = [...new Set(visual.ordemColunas.filter(nome => ORDEM_PADRAO.includes(nome)))];
-        ordemColunas = [...salva, ...ORDEM_PADRAO.filter(nome => !salva.includes(nome))];
+        const ordem = [...salva, ...ORDEM_PADRAO.filter(nome => !salva.includes(nome) && !COLUNAS_NOVAS.includes(nome))];
+        /*
+         * Exceção à regra acima: coluna criada depois de a ordem ter sido
+         * gravada (COLUNAS_NOVAS) entra no lugar padrão — logo depois da
+         * coluna que a antecede na ordem padrão — sem mudar a ordem relativa
+         * das demais. Sem antecessora na ordem, vai para o fim.
+         */
+        for (const nome of COLUNAS_NOVAS) {
+          if (salva.includes(nome)) continue;
+          const anterior = ORDEM_PADRAO[ORDEM_PADRAO.indexOf(nome) - 1];
+          const posicao = anterior ? ordem.indexOf(anterior) : -1;
+          if (posicao >= 0) ordem.splice(posicao + 1, 0, nome); else ordem.push(nome);
+        }
+        ordemColunas = ordem;
       }
       // Fonte do resumo: lida do registro compartilhado (que já limita).
       fonteResumo = lerFonteResumo();
@@ -325,7 +341,48 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       p.set('importadoDe', intervaloData.inicio);
       p.set('importadoAte', intervaloData.fim);
     }
+    // Leitura (SPEC f8, fatia 2): "Não lidos" / "Lidos".
+    const leitura = $('#filtro-leitura').value;
+    if (leitura) p.set('lido', leitura === 'lidos' ? '1' : '0');
+    // Período do resumo exibido: limites calculados a cada consulta, no fuso
+    // de quem está na tela, enviados como intervalo semiaberto.
+    const periodo = intervaloResumo();
+    if (periodo) {
+      p.set('resumoDe', periodo.inicio);
+      if (periodo.fim) p.set('resumoAte', periodo.fim);
+    }
     return p;
+  }
+
+  /**
+   * Período do filtro "Resumo em", a partir dos campos do formulário (fonte
+   * única). "Hoje" = desde a meia-noite local; "Última hora" = agora − 1 h,
+   * sem limite superior; "Intervalo" = dias inteiros [de, até]. Datas
+   * incompletas não recortam nada.
+   */
+  function intervaloResumo() {
+    const periodo = $('#filtro-resumo-periodo')?.value ?? '';
+    const agora = new Date();
+    if (periodo === 'hoje') {
+      const inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+      const fim = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+      return { inicio: inicio.toISOString(), fim: fim.toISOString(), rotulo: 'Hoje' };
+    }
+    if (periodo === 'ultima-hora') {
+      return { inicio: new Date(agora.getTime() - 3600000).toISOString(), fim: null, rotulo: 'Última hora' };
+    }
+    if (periodo === 'intervalo') {
+      const de = $('#filtro-resumo-de').value;
+      const ate = $('#filtro-resumo-ate').value;
+      if (!de || !ate || de > ate) return null;
+      const [anoDe, mesDe, diaDe] = de.split('-').map(Number);
+      const [anoAte, mesAte, diaAte] = ate.split('-').map(Number);
+      const inicio = new Date(anoDe, mesDe - 1, diaDe);
+      const fim = new Date(anoAte, mesAte - 1, diaAte + 1);
+      if (Number.isNaN(inicio.getTime()) || Number.isNaN(fim.getTime())) return null;
+      return { inicio: inicio.toISOString(), fim: fim.toISOString(), rotulo: `${de.split('-').reverse().join('/')}–${ate.split('-').reverse().join('/')}` };
+    }
+    return null;
   }
 
   /**
@@ -420,6 +477,18 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function dataCurta(iso) {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR');
+  }
+
+  /**
+   * Data e hora (coluna "Resumo em"); `—` quando não há resumo pronto.
+   * Data e hora são compostas à mão (`dd/mm/aaaa hh:mm`): o separador do
+   * `toLocaleString` muda entre versões de ICU e a célula precisa ser estável.
+   */
+  function dataHora(iso) {
+    const d = iso ? new Date(iso) : null;
+    return d && !Number.isNaN(d.getTime())
+      ? `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+      : '—';
   }
 
   const ROTULOS_ESTADO = { novo: 'Novo', importando: 'Importando', pronto: 'Pronto', parcial: 'Parcial', erro: 'Erro' };
@@ -705,7 +774,26 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     nome.rel = 'noopener noreferrer';
     // Impede que o clique no título use o link como "abrir painel".
     nome.addEventListener('click', evento => evento.stopPropagation());
-    blocoTexto.append(nome);
+    /*
+     * Leitura (SPEC f8, fatia 2): o botão alterna lido/não lido; o ponto no
+     * título (`tr[data-lido="true"]`, desenhado por CSS) é o sinal discreto.
+     * O rótulo acessível não muda: o estado vai em `aria-pressed`.
+     */
+    const lido = Boolean(video.lidoEm);
+    tr.dataset.lido = String(lido);
+    const alternar = document.createElement('button');
+    alternar.type = 'button';
+    alternar.className = 'alternar-lido';
+    alternar.setAttribute('aria-pressed', String(lido));
+    alternar.setAttribute('aria-label', `Marcar ${video.titulo} como lido`);
+    alternar.title = lido ? 'Marcar como não lido' : 'Marcar como lido';
+    alternar.append(icone(['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'm8.5 12 2.5 2.5 4.5-5']));
+    alternar.querySelector('path:last-child')?.classList.add('marca');
+    alternar.addEventListener('click', () => { void definirLido(video.id, !lido); });
+    const linhaTitulo = document.createElement('div');
+    linhaTitulo.className = 'titulo-linha';
+    linhaTitulo.append(alternar, nome);
+    blocoTexto.append(linhaTitulo);
 
     // A sub-linha não repete o que já tem coluna própria (canal, duração,
     // data adicionado). Mostra o que só existe aqui: o vínculo com coleções.
@@ -764,6 +852,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     tdResumo.className = 'celula-resumo';
     tdResumo.append(resumoNaLinha(video));
 
+    // 7b. "Resumo em" (SPEC f8, fatia 2): quando o resumo exibido na grade
+    //     ficou pronto; `—` quando não há resumo pronto.
+    const tdResumoEm = textoTd(dataHora(video.resumoEm));
+    tdResumoEm.dataset.coluna = 'resumo-em';
+    tdResumoEm.classList.add('celula-data');
+
     // 8. estado do resumo — ÚLTIMA coluna (contrato do E2E: td:last-child === 'Pronto')
     const tdResumoEstado = document.createElement('td');
     tdResumoEstado.dataset.coluna = 'resumo-estado';
@@ -777,7 +871,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     // A ordem das células é a ordem das colunas; a de seleção é fixa à esquerda.
     const celulas = { titulo: tdVideo, canal: tdCanal, duracao: tdDuracao, adicionado: tdAdicionado,
-      estado: tdEstado, resumo: tdResumo, 'resumo-estado': tdResumoEstado };
+      estado: tdEstado, resumo: tdResumo, 'resumo-em': tdResumoEm, 'resumo-estado': tdResumoEstado };
     tr.append(tdSelecao, ...ordemColunas.map(nome => celulas[nome]));
 
     if (selecionados.has(video.id)) tr.classList.add('selecionada');
@@ -883,11 +977,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       ? p.erro ?? 'A importação falhou. Veja os detalhes em Importações.'
       : 'O resumo será gerado depois da transcrição.';
     tdResumo.append(semResumo);
+    const tdResumoEm = textoTd('—', 'celula-data');
+    tdResumoEm.dataset.coluna = 'resumo-em';
     const tdResumoEstado = document.createElement('td');
     tdResumoEstado.dataset.coluna = 'resumo-estado';
     tdResumoEstado.append(selo('sem', p.estado === 'falhou' ? 'Sem resumo' : 'Aguardando'));
     const celulas = { titulo: tdVideo, canal: tdCanal, duracao: tdDuracao, adicionado: tdAdicionado,
-      estado: tdEstado, resumo: tdResumo, 'resumo-estado': tdResumoEstado };
+      estado: tdEstado, resumo: tdResumo, 'resumo-em': tdResumoEm, 'resumo-estado': tdResumoEstado };
     tr.append(tdSelecao, ...ordemColunas.map(nome => celulas[nome]));
 
     if (p.estado === 'falhou') tr.classList.add('provisoria-falhou');
@@ -1461,8 +1557,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   async function atualizarAposResumo(videoId) {
     if (!videoId) return;
     invalidarResumos([videoId]);
-    if (situacoesSelecionadas().length || ordenacao === 'resumo' || ordenacao === 'resumo_estado') {
+    // Filtro de situação ou de período do resumo: o conjunto da lista muda.
+    if (situacoesSelecionadas().length || intervaloResumo() || ordenacao === 'resumo' || ordenacao === 'resumo_estado') {
       await carregar();
+      return;
+    }
+    if (ordenacao === 'resumo_em') {
+      // O "Resumo em" do vídeo mudou: a linha troca de lugar pela posição que
+      // o motor informa, sem recarregar a lista.
+      await inserirVideos([videoId]);
       return;
     }
     if (!itens.some((v) => v.id === videoId)) return; // fora da página carregada
@@ -1478,6 +1581,37 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     } catch {
       // Vídeo removido no meio do caminho: um resumo não muda a lista.
     }
+  }
+
+  /**
+   * Marca o vídeo como lido ou não lido (SPEC f8, fatia 2). O motor grava a
+   * data/hora; aqui só a linha é atualizada. Com o filtro "Leitura" ativo,
+   * quem sai do conjunto recarrega a lista ancorada.
+   */
+  async function definirLido(videoId, lido) {
+    try {
+      const resposta = await api(`/api/biblioteca/${encodeURIComponent(videoId)}/lido`, {
+        method: 'PATCH',
+        body: JSON.stringify({ lido }),
+      });
+      await aplicarLido(videoId, resposta.lidoEm ?? null);
+    } catch (erro) {
+      $('#resultado-biblioteca').textContent = erro.message;
+    }
+  }
+
+  /** Aplica na lista o estado de leitura que o motor gravou (linha ou painel). */
+  async function aplicarLido(videoId, lidoEm) {
+    const indice = itens.findIndex(v => v.id === videoId);
+    if (indice < 0) return; // fora da página carregada: nada a desenhar
+    const filtro = $('#filtro-leitura').value;
+    if (filtro && (filtro === 'lidos') !== (lidoEm !== null)) {
+      await carregar();
+      return;
+    }
+    itens[indice] = { ...itens[indice], lidoEm };
+    linhasAtuais.delete(videoId);
+    agendar();
   }
 
   /**
@@ -1594,8 +1728,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * "Limpar filtros" ao lado de Filtros — inclusive com o painel fechado.
    */
   function temFiltroAtivo() {
-    return ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao'].some(id => $('#' + id).value)
+    return ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-leitura'].some(id => $('#' + id).value)
       || situacoesSelecionadas().length > 0
+      || intervaloResumo() !== null
       || $('#busca').value.trim() !== ''
       || intervaloData !== null;
   }
@@ -1606,7 +1741,11 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    */
   function limparFiltros() {
     $('#busca').value = '';
-    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) $('#' + id).value = '';
+    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-leitura']) $('#' + id).value = '';
+    $('#filtro-resumo-periodo').value = '';
+    $('#filtro-resumo-de').value = '';
+    $('#filtro-resumo-ate').value = '';
+    $('#filtro-resumo-intervalo').hidden = true;
     for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:not([data-todos])')) caixa.checked = false;
     sincronizarTodos();
     intervaloData = null;
@@ -1695,6 +1834,25 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         atualizarResumoFiltros();
       });
     }
+    // Leitura e período do resumo (SPEC f8, fatia 2): um chip cada, removível
+    // sem mexer nos outros filtros.
+    const leitura = $('#filtro-leitura').value;
+    if (leitura) {
+      criar(`Leitura: ${leitura === 'lidos' ? 'Lidos' : 'Não lidos'}`, () => {
+        $('#filtro-leitura').value = '';
+        void carregar({ reset: true });
+        atualizarResumoFiltros();
+      });
+    }
+    const periodo = intervaloResumo();
+    if (periodo) {
+      criar(`Resumo em: ${periodo.rotulo}`, () => {
+        $('#filtro-resumo-periodo').value = '';
+        $('#filtro-resumo-intervalo').hidden = true;
+        void carregar({ reset: true });
+        atualizarResumoFiltros();
+      });
+    }
     if (intervaloData) {
       const fmt = (iso) => new Date(iso).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
       // O fim é semiaberto (primeiro dia do mês seguinte): mostra o mês anterior.
@@ -1726,6 +1884,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     if ($('#filtro-canal').value) n++;
     if ($('#filtro-playlist').value) n++;
     if ($('#filtro-colecao').value) n++;
+    if ($('#filtro-leitura').value) n++;
+    if (intervaloResumo()) n++;
     // Uma situação marcada = um chip removível, e o contador acompanha os chips.
     n += situacoesSelecionadas().length;
     if (intervaloData) n++;
@@ -2190,7 +2350,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   function ajustarLarguras() {
-    const padrao = { titulo: 360, canal: 142, duracao: 96, adicionado: 126, estado: 96, resumo: 280, 'resumo-estado': 122 };
+    const padrao = { titulo: 360, canal: 142, duracao: 96, adicionado: 126, estado: 96, resumo: 280, 'resumo-em': 136, 'resumo-estado': 122 };
     const visiveis = ordemColunas.filter(nome => colunas[nome]);
     const medidas = Object.fromEntries(visiveis.map(nome => [nome, larguras[nome] ?? padrao[nome]]));
     const livres = visiveis.filter(nome => ['titulo', 'resumo'].includes(nome) && larguras[nome] === undefined);
@@ -2303,7 +2463,23 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       debounce = setTimeout(() => void carregar({ reset: true }), 180);
     });
 
-    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao']) {
+    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-leitura']) {
+      $('#' + id).addEventListener('change', () => void carregar({ reset: true }));
+    }
+    // Período do resumo exibido: "Intervalo" mostra os dois campos de data,
+    // que já vêm com a data de hoje para o recorte nascer válido.
+    $('#filtro-resumo-periodo').addEventListener('change', evento => {
+      const mostrar = evento.target.value === 'intervalo';
+      if (mostrar) {
+        const hoje = new Date();
+        const iso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+        if (!$('#filtro-resumo-de').value) $('#filtro-resumo-de').value = iso;
+        if (!$('#filtro-resumo-ate').value) $('#filtro-resumo-ate').value = iso;
+      }
+      $('#filtro-resumo-intervalo').hidden = !mostrar;
+      void carregar({ reset: true });
+    });
+    for (const id of ['filtro-resumo-de', 'filtro-resumo-ate']) {
       $('#' + id).addEventListener('change', () => void carregar({ reset: true }));
     }
     // Situação do resumo: qualquer caixa marcada recarrega a lista. "Todos"
@@ -2613,6 +2789,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     inserirVideos,
     /** Resumo concluído: só a linha do vídeo é atualizada. */
     atualizarAposResumo,
+    /** Marca o vídeo como lido/não lido a partir da linha. */
+    definirLido,
+    /** Aplica na lista o estado de leitura gravado pelo motor (painel de leitura). */
+    aplicarLido,
     /**
      * Marca o resumo em cache dos vídeos como obsoleto (nova versão, fixação,
      * remoção) e volta a ler só as linhas da janela. O texto anterior fica na

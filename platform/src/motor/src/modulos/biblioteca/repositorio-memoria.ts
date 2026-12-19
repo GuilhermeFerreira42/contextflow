@@ -54,7 +54,11 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
       .filter((v) => (filtro.temResumo === undefined || Boolean(v.temResumo) === filtro.temResumo))
       .filter((v) => (!filtro.situacoes?.length || filtro.situacoes.includes(idSituacaoResumo(v))))
       .filter((v) => (!filtro.importadoDe || v.criadoEm >= filtro.importadoDe))
-      .filter((v) => (!filtro.importadoAte || v.criadoEm < filtro.importadoAte));
+      .filter((v) => (!filtro.importadoAte || v.criadoEm < filtro.importadoAte))
+      // F8, fatia 2: leitura e período do resumo exibido (espelho do SQLite).
+      .filter((v) => (filtro.lido === undefined || Boolean(v.lidoEm) === filtro.lido))
+      .filter((v) => (!filtro.resumoDe || (v.resumoEm != null && v.resumoEm >= filtro.resumoDe)))
+      .filter((v) => (!filtro.resumoAte || (v.resumoEm != null && v.resumoEm < filtro.resumoAte)));
   }
 
   async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
@@ -96,6 +100,15 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
   }
 
   async remover(id: IdVideo): Promise<void> { this.porIdMapa.delete(id); }
+
+  /** F8, fatia 2: marca como lido (grava a data/hora atual) ou não lido (zera). */
+  async definirLido(id: IdVideo, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }> {
+    const video = this.porIdMapa.get(id);
+    if (!video) throw new ErroDominio('nao_encontrado', `Vídeo inexistente: ${id}`, 404);
+    // Marcar de novo um vídeo já lido preserva a data da leitura (idempotente).
+    video.lidoEm = lido ? video.lidoEm ?? new Date().toISOString() : null;
+    return { videoId: id, lido, lidoEm: video.lidoEm };
+  }
 
   async contagem(): Promise<number> {
     return this.porIdMapa.size;
