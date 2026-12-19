@@ -4,6 +4,15 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Pedido vigente — 19/12/2026
+
+Os sete problemas relatados pelo proprietário, o texto original e as decisões
+de produto das quatro fatias estão em
+[`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
+qualquer fatia. Resumo: fatia 1 (problemas 3 e 7) entregue; fatia 2 (2 e 6),
+fatia 3 (4 e 5) e fatia 4 (1) em sequência, sem pausar. Sem PR; a aceitação da
+F7 não é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+
 ## Entrega — F8, fatia 1: a Biblioteca se atualiza por linha (19/12/2026; implementada; aceite humano pendente)
 
 Em 19/12/2026 o proprietário autorizou a execução autônoma, em quatro fatias,
