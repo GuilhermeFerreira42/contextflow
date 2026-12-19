@@ -748,6 +748,75 @@ body {
   display: none;
 }
 
+/*
+ * Filtros por grupo e etiqueta por tipo (SPEC f8, fatia 3). Os filtros ficam
+ * no topo do painel; o número ao lado é a contagem de não lidas do grupo.
+ */
+.notificacoes-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.notificacoes-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notificacoes-filtro:hover {
+  background: var(--grafite-800);
+}
+.notificacoes-filtro[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--azul) 45%, transparent);
+  background: var(--azul-fraco);
+  color: var(--azul);
+  font-weight: 600;
+}
+.notificacoes-filtro:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--azul-fraco);
+}
+.notificacoes-filtro-contagem {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--azul);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.notificacoes-filtro-contagem[hidden] {
+  display: none;
+}
+.notificacao-tipo {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  color: var(--texto-fraco);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.notificacao-tipo svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
 .lista-notificacoes {
   list-style: none;
   margin: 0;
@@ -2609,6 +2678,16 @@ input[type='checkbox'] {
   border-color: color-mix(in srgb, var(--azul) 45%, transparent);
   color: var(--azul);
 }
+/*
+ * SPEC f8, fatia 3: o vídeo já está na Biblioteca e nada foi enfileirado. O
+ * botão muda de rótulo ("Adicionar mesmo assim") e de cor: é um aviso, não um
+ * envio em andamento.
+ */
+#confirmar-adicionar[data-estado='confirmar'] {
+  background: var(--alerta-fraco);
+  border-color: color-mix(in srgb, var(--alerta) 45%, transparent);
+  color: var(--alerta);
+}
 #confirmar-adicionar[data-estado='erro'] {
   background: var(--erro-fraco);
   border-color: var(--erro);
@@ -3094,6 +3173,12 @@ dialog p {
 .botao-abrir-biblioteca {
   padding: 4px 8px;
   font-size: 11.5px;
+}
+/* SPEC f8, fatia 3: item sem vídeo na Biblioteca (antes o navegador desenhava "null"). */
+.item-filho-sem-video {
+  color: var(--texto-fraco);
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 .trabalho-barra {
   grid-column: 1 / -1;

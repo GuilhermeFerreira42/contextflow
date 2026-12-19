@@ -12,13 +12,16 @@ import { terminados } from './resultados-importacao.js';
  * O que não aparece na tela é avisado, sem limpar nada:
  *  - vídeo que o filtro atual esconde → "Abrir na Biblioteca" (abre o painel
  *    do vídeo pelo id);
- *  - vídeo fora da área visível → "Mostrar" (leva até a linha).
+ *  - vídeo fora da área visível → "Mostrar" (leva até a linha);
+ *  - vídeo que já estava na Biblioteca (SPEC f8, fatia 3) → "Abrir na
+ *    Biblioteca" (abre o painel do vídeo).
  */
 export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostrarTela, aoEntrarVideos }) {
   const entradasVistas = new Map();      // trabalhoId -> ids de itens já anunciados
   const assinaturasEntradas = new Map(); // trabalhoId -> contagem já consultada
   const foraDaTela = new Map();          // vídeo novo que o usuário ainda não viu
   let escondido = null;                  // último vídeo escondido pelo filtro
+  let jaExistente = null;                // vídeo que já estava na Biblioteca (SPEC f8, fatia 3)
   let anunciando = false;
   let quadroRolagem = null;
 
@@ -27,6 +30,20 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
     if (caixa) caixa.hidden = true;
     foraDaTela.clear();
     escondido = null;
+    jaExistente = null;
+  }
+
+  /**
+   * SPEC f8, fatia 3: a importação terminou para um vídeo que já estava na
+   * Biblioteca. A lista não ganhou linha nova; o aviso diz isso e oferece
+   * "Abrir na Biblioteca", que abre o painel de leitura do vídeo.
+   */
+  function avisarJaExistente({ videoId, titulo }) {
+    if (!videoId) return;
+    foraDaTela.clear();
+    escondido = null;
+    jaExistente = { videoId, titulo: titulo ?? null };
+    desenharAviso();
   }
 
   /** Texto e ações do aviso seguem o que está pendente. */
@@ -36,7 +53,7 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
     const abrir = $('#abrir-entrada-biblioteca');
     const mostrar = $('#mostrar-entrada-biblioteca');
     const n = foraDaTela.size;
-    if (!escondido && !n) {
+    if (!escondido && !n && !jaExistente) {
       caixa.hidden = true;
       delete caixa.dataset.videoId;
       return;
@@ -51,10 +68,16 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
     if (escondido) {
       partes.push(`${escondido.titulo ? `“${escondido.titulo}”` : 'Um vídeo novo'} entrou na Biblioteca, mas o filtro atual não o mostra.`);
     }
+    if (jaExistente) {
+      partes.push(`${jaExistente.titulo ? `“${jaExistente.titulo}”` : 'O vídeo'} já estava na Biblioteca.`);
+    }
     $('#aviso-entrada-texto').textContent = partes.join(' ');
-    if (escondido) caixa.dataset.videoId = escondido.videoId;
+    // "Abrir na Biblioteca" abre o painel do vídeo: o escondido pelo filtro ou
+    // o que já existia.
+    const alvoAbrir = escondido ?? jaExistente;
+    if (alvoAbrir) caixa.dataset.videoId = alvoAbrir.videoId;
     else delete caixa.dataset.videoId;
-    if (abrir) abrir.hidden = !escondido;
+    if (abrir) abrir.hidden = !alvoAbrir;
     if (mostrar) mostrar.hidden = !n;
     caixa.hidden = false;
   }
@@ -137,7 +160,17 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
   /** "Mostrar": leva até o vídeo novo que está mais acima na ordenação atual. */
   async function mostrarForaDaTela() {
     if (!foraDaTela.size) return;
-    const alvo = [...foraDaTela.values()].sort((a, b) => (a.posicao ?? Number.MAX_SAFE_INTEGER) - (b.posicao ?? Number.MAX_SAFE_INTEGER))[0];
+    /*
+     * A posição guardada valia no instante em que o vídeo entrou. Vídeos que
+     * entraram depois, acima dele, a mudaram: num lote, o primeiro vídeo
+     * anunciado pode ser o último da lista. Vale a posição de agora na lista
+     * carregada; a guardada só serve para o que ainda não foi carregado.
+     */
+    const ordem = (video) => {
+      const indice = bibliotecaUI.posicaoNaLista?.(video.id);
+      return Number.isInteger(indice) && indice >= 0 ? indice : (video.posicao ?? Number.MAX_SAFE_INTEGER);
+    };
+    const alvo = [...foraDaTela.values()].sort((a, b) => ordem(a) - ordem(b))[0];
     const foi = await bibliotecaUI.irParaVideo(alvo, alvo.posicao);
     // Chegou à linha: o vídeo foi visto. Sem conseguir, a busca por título
     // assume e o aviso sai — ele deixaria de valer para a lista mostrada.
@@ -176,5 +209,5 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
     assinaturasEntradas.delete(trabalhoId);
   }
 
-  return { anunciarEntradas, registrarVideos, fecharAviso, abrirNaBiblioteca, esquecer, ligar, conferirVisiveis: conferirRolagem };
+  return { anunciarEntradas, registrarVideos, avisarJaExistente, fecharAviso, abrirNaBiblioteca, esquecer, ligar, conferirVisiveis: conferirRolagem };
 }

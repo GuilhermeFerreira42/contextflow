@@ -17,8 +17,12 @@ export function criarEventosNotificacoes({ armazenamento, painel, abrirVideo, ab
   let sincronizando = false;
   let repetir = false;
 
-  /** Busca a primeira página. Com o painel aberto, não desfaz as páginas já carregadas. */
-  async function sincronizar() {
+  /**
+   * Busca a primeira página do filtro ativo. Com o painel aberto, não desfaz
+   * as páginas já carregadas — a não ser que a leitura substitua a lista
+   * (troca de filtro).
+   */
+  async function sincronizar({ substituir = false } = {}) {
     if (sincronizando) {
       repetir = true;
       return;
@@ -27,9 +31,9 @@ export function criarEventosNotificacoes({ armazenamento, painel, abrirVideo, ab
     try {
       do {
         repetir = false;
-        const pagina = await armazenamento.listar();
-        if (painel.aberto) painel.mesclar(pagina.itens, pagina.proximoCursor, pagina.naoLidas);
-        else painel.definir(pagina.itens, pagina.proximoCursor, pagina.naoLidas);
+        const pagina = await armazenamento.listar(null, painel.grupo);
+        if (painel.aberto && !substituir) painel.mesclar(pagina);
+        else painel.definir(pagina);
       } while (repetir);
     } catch (erro) {
       painel.mostrarAviso(`Não foi possível carregar as notificações: ${erro.message}`);
@@ -42,11 +46,18 @@ export function criarEventosNotificacoes({ armazenamento, painel, abrirVideo, ab
     const cursor = painel.proximoCursor;
     if (!cursor) return;
     try {
-      const pagina = await armazenamento.listar(cursor);
-      painel.acrescentar(pagina.itens, pagina.proximoCursor, pagina.naoLidas);
+      const pagina = await armazenamento.listar(cursor, painel.grupo);
+      painel.acrescentar(pagina);
     } catch (erro) {
       painel.mostrarAviso(`Não foi possível carregar mais notificações: ${erro.message}`);
     }
+  }
+
+  /** Troca de filtro (SPEC f8, fatia 3): a lista passa a ser a do grupo novo. */
+  async function trocarGrupo(novo) {
+    if (!painel.trocarGrupo(novo)) return;
+    painel.mostrarAviso('');
+    await sincronizar({ substituir: true });
   }
 
   /** `destino`: 'video', 'trabalho' ou `null` (nada a abrir). */
@@ -125,5 +136,5 @@ export function criarEventosNotificacoes({ armazenamento, painel, abrirVideo, ab
     }
   }
 
-  return { sincronizar, carregarMais, abrir, remover, limpar };
+  return { sincronizar, carregarMais, trocarGrupo, abrir, remover, limpar };
 }

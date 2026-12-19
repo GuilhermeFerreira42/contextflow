@@ -398,7 +398,7 @@ try {
     assert.equal(n.tipo, 'playlist');
     assert.equal(n.evento, 'parcial');
     assert.equal(n.titulo, 'Importação parcial');
-    assert.equal(n.descricao, 'A importação da playlist terminou com ressalvas: 3 de 4 vídeos importados; 1 sem legenda; 1 com falha.');
+    assert.equal(n.descricao, 'A importação da playlist terminou com ressalvas: 4 vídeos — 2 adicionados, 1 falhou; 1 sem legenda.');
     assert.equal(n.videoId, null);
     assert.equal(n.trabalhoId, pai.id);
     const filhos = app.banco.db.prepare('SELECT id FROM trabalhos WHERE pai_id=?').all(pai.id).map(l => l.id);

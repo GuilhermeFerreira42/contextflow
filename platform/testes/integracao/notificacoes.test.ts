@@ -189,6 +189,7 @@ async function ambiente(t: TestContext) {
     },
     notificacoes: async (consulta = '') => (await api(`/api/notificacoes${consulta}`)).dados as {
       itens: Array<Record<string, any>>; proximoCursor: string | null; naoLidas: number; total: number;
+      naoLidasPorGrupo: { importacoes: number; resumos: number };
     },
     configurarIA: async (extra: Record<string, unknown> = {}) => {
       const r = await api('/api/resumos/configuracao', {
@@ -233,10 +234,11 @@ test('uma notificação por evento terminal; polling, fase e porcentagem não cr
   assert.equal(reenviado.dados.id, j.id);
   await a.filaVazia();
 
-  const { itens, naoLidas, total, proximoCursor } = await a.notificacoes();
+  const { itens, naoLidas, total, proximoCursor, naoLidasPorGrupo } = await a.notificacoes();
   assert.equal(total, 1);
   assert.equal(naoLidas, 1);
   assert.equal(proximoCursor, null);
+  assert.deepEqual(naoLidasPorGrupo, { importacoes: 1, resumos: 0 });
   const [n] = itens;
   assert.deepEqual(Object.keys(n!).sort(), CAMPOS_ITEM);
   assert.equal(n!.tipo, 'importacao');
@@ -321,7 +323,7 @@ test('playlist: uma notificação com as contagens; itens não notificam', async
   assert.equal(n!.tipo, 'playlist');
   assert.equal(n!.evento, 'parcial');
   assert.equal(n!.titulo, 'Importação parcial');
-  assert.equal(n!.descricao, 'A importação da playlist terminou com ressalvas: 3 de 4 vídeos importados; 1 sem legenda; 1 com falha.');
+  assert.equal(n!.descricao, 'A importação da playlist terminou com ressalvas: 4 vídeos — 2 adicionados, 1 falhou; 1 sem legenda.');
   assert.equal(n!.detalhe, 'Alguns itens falharam.');
   assert.equal(n!.referencia, 'Playlist fixture');
   assert.equal(n!.trabalhoId, pai.id);
@@ -347,7 +349,7 @@ test('lote com resumos automáticos: uma notificação do lote e uma dos resumos
   const porTipo = Object.fromEntries(itens.map(n => [n.tipo, n]));
   assert.equal(porTipo.lote!.evento, 'concluido');
   assert.equal(porTipo.lote!.titulo, 'Lote importado');
-  assert.equal(porTipo.lote!.descricao, 'A importação do lote terminou: 2 de 2 vídeos importados.');
+  assert.equal(porTipo.lote!.descricao, 'A importação do lote terminou: 2 vídeos — 2 adicionados.');
   assert.equal(porTipo.lote!.trabalhoId, lote.dados.id);
   assert.equal(porTipo.lote!.videoId, null);
   assert.equal(porTipo.resumo!.evento, 'concluido');
@@ -392,6 +394,97 @@ test('lote de resumos: uma notificação quando o último termina; com falha, pa
   assert.equal(lista.itens[0]!.titulo, 'Resumos concluídos parcialmente');
   assert.equal(lista.itens[0]!.descricao, '1 resumo de 2 foi gerado; 1 falhou.');
   assert.equal(lista.itens[0]!.detalhe, 'O provedor está indisponível.');
+});
+
+test('vídeo que já estava na Biblioteca: a notificação diz isso, o vídeo não é duplicado (SPEC f8, fatia 3)', async t => {
+  const a = await ambiente(t);
+  const primeiro = await a.importar('vidok000001');
+  assert.equal(primeiro.classificacao, 'adicionado');
+  const antes = await a.notificacoes();
+  assert.equal(antes.itens[0]!.titulo, 'Importação concluída');
+
+  const segundo = await a.importar('vidok000001');
+  assert.equal(segundo.estado, 'concluido');
+  assert.equal(segundo.classificacao, 'ja-existente');
+  assert.equal(segundo.videoIdBiblioteca, primeiro.videoIdBiblioteca, 'é o mesmo vídeo');
+  assert.equal(a.contar('SELECT COUNT(*) n FROM videos'), 1, 'nenhum vídeo duplicado');
+  assert.equal(a.contar('SELECT COUNT(*) n FROM transcricoes'), 1);
+
+  const { itens, total, naoLidasPorGrupo } = await a.notificacoes();
+  assert.equal(total, 2, 'a notificação continua sendo criada');
+  const [n] = itens;
+  assert.equal(n!.tipo, 'importacao');
+  assert.equal(n!.evento, 'concluido');
+  assert.equal(n!.titulo, 'Já estava na Biblioteca');
+  assert.equal(n!.descricao, 'O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.');
+  assert.equal(n!.detalhe, null);
+  assert.equal(n!.videoId, primeiro.videoIdBiblioteca, 'a ação "Abrir vídeo" continua');
+  assert.equal(n!.videoDisponivel, true);
+  assert.equal(n!.trabalhoId, segundo.id);
+  assert.deepEqual(naoLidasPorGrupo, { importacoes: 2, resumos: 0 });
+
+  // Repetir o mesmo pedido não cria uma terceira notificação sem nova transição.
+  const reenviado = await a.api('/api/trabalhos', { tipo: 'importar-video', escopo: { url: url('vidok000001'), chaveRequisicao: randomUUID() } });
+  assert.equal(reenviado.status, 202);
+  await a.terminal(reenviado.dados.id);
+  await a.filaVazia();
+  assert.equal((await a.notificacoes()).total, 3, 'cada transição terminal tem a sua notificação');
+  assert.equal(a.contar('SELECT COUNT(*) n FROM videos'), 1);
+});
+
+test('API: filtro por grupo, contagem de não lidas por grupo e paginação dentro do filtro (SPEC f8, fatia 3)', async t => {
+  const a = await ambiente(t);
+  await a.configurarIA();
+  const um = await a.importar('vidok000001');
+  const dois = await a.importar('vidok000002');
+  a.ex.playlist.push({ youtubeId: 'vidok000003', titulo: 'Três', posicao: 0, playlistTitulo: 'Playlist fixture' });
+  const playlist = await a.criarTrabalho('importar-playlist', { url: 'https://www.youtube.com/playlist?list=PLgrupos' });
+  await a.terminal(playlist.id);
+  await a.gerarResumos([um.videoIdBiblioteca!, dois.videoIdBiblioteca!]);
+  await a.filaVazia();
+
+  const todas = await a.notificacoes();
+  assert.deepEqual(todas.itens.map(n => n.tipo).sort(), ['importacao', 'importacao', 'playlist', 'resumo']);
+  assert.equal(todas.total, 4);
+  assert.equal(todas.naoLidas, 4);
+  assert.deepEqual(todas.naoLidasPorGrupo, { importacoes: 3, resumos: 1 });
+
+  const importacoes = await a.notificacoes('?grupo=importacoes');
+  assert.deepEqual(importacoes.itens.map(n => n.tipo).sort(), ['importacao', 'importacao', 'playlist']);
+  assert.equal(importacoes.proximoCursor, null);
+  // Os totais continuam globais: o sino mostra o total, os filtros mostram a divisão.
+  assert.equal(importacoes.total, 4);
+  assert.equal(importacoes.naoLidas, 4);
+  assert.deepEqual(importacoes.naoLidasPorGrupo, { importacoes: 3, resumos: 1 });
+
+  const resumos = await a.notificacoes('?grupo=resumos');
+  assert.deepEqual(resumos.itens.map(n => n.tipo), ['resumo']);
+  assert.equal(resumos.total, 4);
+
+  // "Mostrar mais" pagina dentro do filtro.
+  const p1 = await a.notificacoes('?grupo=importacoes&limite=2');
+  assert.equal(p1.itens.length, 2);
+  assert.equal(p1.proximoCursor, p1.itens.at(-1)!.id);
+  const p2 = await a.notificacoes(`?grupo=importacoes&limite=2&cursor=${p1.proximoCursor}`);
+  assert.equal(p2.itens.length, 1);
+  assert.equal(p2.proximoCursor, null);
+  const ids = [...p1.itens, ...p2.itens].map(n => n.id);
+  assert.equal(new Set(ids).size, 3);
+  assert.ok([...p1.itens, ...p2.itens].every(n => n.tipo !== 'resumo'));
+
+  // Ler muda a contagem do grupo; "Limpar tudo" zera os dois grupos.
+  const doResumo = resumos.itens[0]!;
+  assert.equal((await a.api(`/api/notificacoes/${doResumo.id}/ler`, {})).status, 200);
+  const depois = await a.notificacoes('?grupo=importacoes');
+  assert.equal(depois.naoLidas, 3);
+  assert.deepEqual(depois.naoLidasPorGrupo, { importacoes: 3, resumos: 0 });
+  assert.deepEqual((await a.notificacoes('?grupo=resumos')).itens.map(n => n.lida), [true]);
+
+  const limpeza = await a.api('/api/notificacoes', undefined, 'DELETE');
+  assert.deepEqual(limpeza.dados, { removidas: 4 }, '"Limpar tudo" limpa todos os grupos');
+  const vazia = await a.notificacoes();
+  assert.deepEqual([vazia.total, vazia.naoLidas, vazia.naoLidasPorGrupo], [0, 0, { importacoes: 0, resumos: 0 }]);
+  assert.deepEqual((await a.notificacoes('?grupo=resumos')).itens, []);
 });
 
 test('persistência: a lista sobrevive a recarregar e a reiniciar o motor', async t => {
@@ -484,7 +577,7 @@ test('API: limite e cursor são validados; a paginação não repete nem perde i
     assert.ok(repo.inserir({ chave: `sintetica-${i}`, tipo: 'importacao', evento: 'concluido', trabalhoId: null, videoId: null,
       titulo: 'Importação concluída', descricao: 'O vídeo foi importado para a Biblioteca.', referencia: `Vídeo sintético ${i}`, detalhe: null }));
   }
-  for (const consulta of ['?limite=0', '?limite=101', '?limite=abc', '?limite=1.5', '?cursor=nao-existe']) {
+  for (const consulta of ['?limite=0', '?limite=101', '?limite=abc', '?limite=1.5', '?cursor=nao-existe', '?grupo=invalido', '?grupo=todas']) {
     assert.equal((await a.api(`/api/notificacoes${consulta}`)).status, 422, consulta);
   }
   const p1 = await a.notificacoes('?limite=20');

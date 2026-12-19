@@ -410,6 +410,41 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   linha pela posição que o motor informa (`inserirVideos`), sem recarregar a
   lista; com filtro de situação ou de período ativo, a lista é recarregada.
 
+### Vídeo que já existe e notificações separadas (SPEC `f8-duplicado-e-notificacoes-separadas`, fatia 3)
+
+- **Aviso antes de enfileirar.** `adicionar-link.js` consulta
+  `POST /api/ingestao/validar` ao enviar o tipo "Vídeo". Com `jaExiste`, nada é
+  enfileirado: `#adicionar-resultado[data-tipo="aviso"]` mostra "Este vídeo já
+  está na Biblioteca: “Título”." e `#confirmar-adicionar[data-estado="confirmar"]`
+  passa a "Adicionar mesmo assim". O segundo envio da mesma URL enfileira;
+  trocar a URL ou o tipo, ou reabrir a janela, zera o aviso; se a consulta
+  falhar, o envio segue.
+- **Aviso ao terminar.** `linhas-provisorias.js` chama
+  `entradasUI.avisarJaExistente({ videoId, titulo })` quando a classificação do
+  trabalho é `ja-existente`; `entradas-biblioteca.js` desenha em
+  `#aviso-entrada-biblioteca` "“Título” já estava na Biblioteca." com a ação
+  `#abrir-entrada-biblioteca`, que abre o painel de leitura do vídeo.
+- **Notificações.** `notificacoes-painel.js`: `#notificacoes-filtros
+  [data-grupo]` (Todas, Importações, Resumos) com
+  `.notificacoes-filtro-contagem` (oculto quando zero);
+  `.notificacao-tipo[data-tipo]` com ícone e rótulo do tipo; sino com o total e
+  `aria-label` "Notificações: N não lidas (Importações: a, Resumos: b)";
+  "Limpar tudo" usa o total global; "Mostrar mais" pagina dentro do filtro
+  ativo. `notificacoes-eventos.js`: `sincronizar({ substituir })` e
+  `trocarGrupo`; `notificacoes-armazenamento.js`: `listar(cursor, grupo)`.
+- **Importações.** `resultados-importacao.js` é a fonte única dos rótulos
+  (`RESULTADOS` com `ja-existente`: "Já estava na Biblioteca", "já existia",
+  "já existiam") e dos contadores (`numerosDoLote`); `trabalhos.js` desenha a
+  sub-linha do vídeo avulso, o selo do item e `.item-filho-sem-video`
+  ("Sem vídeo"); `importacao-ui.js` mostra "Importado", "Já estava na
+  Biblioteca · Atualizado" ou "Já estava na Biblioteca" (`data-tipo` `ok` |
+  `aviso`).
+- **Ajustes da fatia 1 achados na validação da fatia 3.** `mostrarForaDaTela`
+  escolhe o alvo pela posição de agora na lista
+  (`bibliotecaUI.posicaoNaLista`), não pela posição guardada quando o vídeo
+  entrou; `agendar(posicao)` aceita a posição da rolagem mesmo quando já há um
+  quadro de desenho pendente. Ver a SPEC, §7.2.
+
 ## Árvore lateral
 
 Quatro grupos, cada um alimentado por uma rota própria:

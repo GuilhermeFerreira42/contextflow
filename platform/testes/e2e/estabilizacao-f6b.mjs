@@ -173,6 +173,13 @@ try {
      await page.locator('#adicionar-resumir').check();
      const aceito = page.waitForResponse(r => r.url().endsWith('/api/trabalhos') && r.request().method() === 'POST');
      await page.locator('#confirmar-adicionar').click();
+     // SPEC f8, fatia 3: o vídeo que já está na Biblioteca é avisado antes de
+     // enfileirar; o segundo clique ("Adicionar mesmo assim") confirma.
+     if (youtubeId === 'resumoauto1') {
+       await page.waitForFunction(() => document.querySelector('#adicionar-resultado').dataset.tipo === 'aviso');
+       assert.equal(await page.locator('#confirmar-adicionar').textContent(), 'Adicionar mesmo assim');
+       await page.locator('#confirmar-adicionar').click();
+     }
      const {dados} = await (await aceito).json();
      const item = page.locator(`.acompanhamento-item[data-id="${dados.id}"][data-estado="concluido"]`);
      await item.waitFor();

@@ -1,3 +1,61 @@
+# Retomada vigente — F8, fatia 3: vídeo que já existe e notificações separadas — 19/12/2026
+
+Base `92c59f3` (fatia 2), branch `arena/031ac07a-contextflow`, enviada ao
+GitHub; sem PR. Terceira das quatro fatias autorizadas pelo proprietário
+(problemas 4 e 5). A
+[SPEC da fatia 3](../../docs/specs/f8-duplicado-e-notificacoes-separadas.md) foi
+escrita antes de qualquer mudança de comportamento; implementação, testes,
+validação, documentação canônica e este registro entram em um único commit.
+
+O que mudou: a janela Adicionar link (tipo "Vídeo") avisa antes de enfileirar
+quando o vídeo já está na Biblioteca ("Este vídeo já está na Biblioteca:
+“Título”." e botão "Adicionar mesmo assim"; o segundo envio enfileira); ao
+terminar, a Biblioteca mostra "“Título” já estava na Biblioteca." com "Abrir na
+Biblioteca" e não duplica linha; a notificação diz "Já estava na Biblioteca"
+("O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.") ou, se o
+vídeo foi completado agora, "Importação concluída" ("O vídeo já estava na
+Biblioteca e foi atualizado."); em Importações, a linha e o selo dizem "Já
+estava na Biblioteca", com contadores de adicionados, já existiam, atualizados
+e falharam em playlist e lote, e "Sem vídeo" no lugar de "null". O painel de
+notificações tem filtros Todas, Importações e Resumos, com não lidas por grupo
+(também no rótulo do sino) e etiqueta com ícone por tipo.
+
+Validação em Linux (Node v22.22.3, SQLite 3.51.3, Chromium headless 158,
+provedor HTTP controlado, ingestão simulada): 433 testes aprovados e nenhum
+ignorado (7 novos), 22 execuções de E2E com 255 de 256 cenários aprovados — a
+única falha é "Arrastar por toque em tela estreita" em `ordem-colunas`, que
+também ocorre na base `e8e5b76` e na máquina do proprietário (assunto da fatia
+4); typecheck, build e fumaça OK. Uma execução de `npm test` logo depois do
+lote de E2E acusou 1 falha sem a saída capturada; as execuções seguintes
+passaram 433/433 e a falha não foi reproduzida nem identificada (pendência de
+investigação).
+
+Dois defeitos da fatia 1 apareceram na validação e foram corrigidos: "Mostrar"
+levava ao vídeo errado quando um lote era anunciado em dois ciclos (a posição
+guardada ficava velha); e a lista ficava em branco quando uma rolagem chegava
+com um quadro de desenho pendente (a janela antiga era desenhada e nada mais a
+corrigia). Os dois têm cenário ou roteiro de depuração que falha sem a
+correção. Detalhes no [estado canônico](../../docs/estado-atual.md) e na SPEC
+(§7.2).
+
+Limitações: nenhum serviço real; só Chromium headless em Linux; Windows não
+executado; a consulta prévia da janela Adicionar link vale para o tipo "Vídeo"
+(a lista colada não é conferida antes de enfileirar); `typecheck` não cobre o
+JavaScript da interface.
+
+Evidências (fora do Git): `f8-fatia3-2026-12-19/` — `capturas/` (suítes nova,
+de atualização da Biblioteca e de estado de leitura), `e2e-logs/` (saída das 22
+execuções) e `depuracao/` (roteiro que comprova a correção da janela virtual e
+o log da falha sob carga antes do ajuste do teste).
+
+Próxima ação: fatia 4 (problema 1), na mesma branch e sem pausar. A fatia 4
+precisa tentar entrada de mouse real (xdotool/Xvfb ou equivalente) e dizer com
+clareza se não for possível. A aceitação da F7 continua pendente e intocada.
+
+---
+
+> Registro de 19/12/2026: a situação vigente é a da seção acima (F8, fatia 3).
+
 # Retomada vigente — F8, fatia 2: estado de leitura e coluna "Resumo em" — 19/12/2026
 
 Base `b5010f7` (registro do pedido de 19/12/2026), sobre a fatia 1 `404343e`,

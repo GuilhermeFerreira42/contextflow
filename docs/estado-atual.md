@@ -9,9 +9,144 @@
 Os sete problemas relatados pelo proprietário, o texto original e as decisões
 de produto das quatro fatias estão em
 [`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
-qualquer fatia. Resumo: fatias 1 (problemas 3 e 7) e 2 (2 e 6) entregues;
-fatia 3 (4 e 5) e fatia 4 (1) em sequência, sem pausar. Sem PR; a aceitação da
-F7 não é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+qualquer fatia. Resumo: fatias 1 (problemas 3 e 7), 2 (2 e 6) e 3 (4 e 5)
+entregues; fatia 4 (1) em sequência, sem pausar. Sem PR; a aceitação da F7 não
+é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+
+## Entrega — F8, fatia 3: vídeo que já existe e notificações separadas (19/12/2026; implementada; aceite humano pendente)
+
+Terceira das quatro fatias autorizadas pelo proprietário em 19/12/2026
+(problemas 4 e 5). A
+[SPEC](specs/f8-duplicado-e-notificacoes-separadas.md) foi escrita antes de
+qualquer mudança de comportamento e implementada sobre `92c59f3` (fatia 2). A
+aceitação da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| este | SPEC, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Aviso antes de enfileirar** (janela Adicionar link, tipo "Vídeo"): a janela
+  pergunta ao motor (`POST /api/ingestao/validar`) se o vídeo já está na
+  Biblioteca. Se estiver, nada é enfileirado: aparece "Este vídeo já está na
+  Biblioteca: “Título”." e o botão passa a "Adicionar mesmo assim". Um segundo
+  envio enfileira; trocar a URL ou reabrir a janela zera o aviso; se a consulta
+  falhar, o envio segue.
+- **Aviso ao terminar** uma importação pedida pela janela, de vídeo que já
+  existia: a Biblioteca mostra "“Título” já estava na Biblioteca." com a ação
+  "Abrir na Biblioteca" (abre o painel de leitura do vídeo). Nenhuma linha
+  duplicada.
+- **Notificação** do vídeo que já existia: título "Já estava na Biblioteca" e
+  descrição "O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.";
+  quando o vídeo foi completado agora, "Importação concluída" e "O vídeo já
+  estava na Biblioteca e foi atualizado.". A ação "Abrir vídeo" continua.
+- **Importações**: a linha do vídeo avulso e o formulário dizem "Já estava na
+  Biblioteca" ("Já estava na Biblioteca · Atualizado" quando foi completado); o
+  selo do item de playlist/lote diz "Já estava na Biblioteca"; a notificação e a
+  linha do lote mostram adicionados, já existiam, atualizados e falharam (só os
+  maiores que zero); a faixa de atividade mostra "N de M adicionados"; item sem
+  vídeo na Biblioteca mostra "Sem vídeo" no lugar de "null".
+- **Notificações separadas**: filtros Todas, Importações e Resumos no topo do
+  painel, com a contagem de não lidas de cada grupo (zero não mostra número); o
+  sino mostra o total e o rótulo traz a divisão por grupo; cada item tem
+  etiqueta com ícone do seu tipo (Vídeo, Playlist, Lote, Resumo); "Limpar tudo"
+  limpa todos os grupos; "Mostrar mais" pagina dentro do filtro ativo.
+- **Motor**: `notificacoes/regras.ts` (grupos e textos coletivos),
+  `repositorio.ts` (`listar({ limite, cursor, grupo })` e
+  `contarNaoLidasPorGrupo()`), `servico.ts` (grupo inválido → 422;
+  `naoLidasPorGrupo`), `ingestao/rotas.ts` (`/api/ingestao/validar`, com
+  dependência injetada em `aplicacao.ts`) e `trabalhos/classificacao.ts`
+  (`efeito`: `adicionado`, `atualizado`, `ja-existente`). Sem migração de banco.
+
+**Validação** (Linux, Node v22.22.3, SQLite 3.51.3, Chromium headless 158 fora
+do repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas, 0 ignorados (426 antes: 4 novos em unidade/notificacoes, 2 em integração/notificacoes, 1 em integração/rotas-ingestao) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run test:e2e:duplicados-e-notificacoes` | 14/14 (nova; os treze critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:atualizacao-biblioteca` | 9/9 (8 antes; um cenário novo) |
+| `npm run test:e2e:estado-leitura` | 11/11 |
+
+São 22 execuções de E2E (256 cenários): 255 aprovados e a mesma falha
+preexistente das fatias 1 e 2, "Arrastar por toque em tela estreita (390×844)"
+em `ordem-colunas` — é o assunto da fatia 4. Evidências em
+`Continuidade de Projeto/f8-fatia3-2026-12-19/` (22 saídas e capturas das
+suítes nova, de atualização da Biblioteca e de estado de leitura), fora do Git.
+
+**Defeitos encontrados na validação e corrigidos** (os dois são da fatia 1;
+apareceram porque a fatia 3 mudou o tempo dos ciclos da fila):
+
+- **"Mostrar" levava ao vídeo errado.** O aviso de vídeo novo fora da área
+  visível guardava a posição que o vídeo tinha quando entrou; vídeos que
+  entraram depois, acima dele, a mudavam. Num lote anunciado em dois ciclos, o
+  "Mostrar" rolava até o primeiro anunciado (o último da lista) e o vídeo do
+  topo ficava escondido atrás do cabeçalho. Agora vale a posição de agora na
+  lista carregada (`posicaoNaLista`). Cenário novo e determinístico em
+  `atualizacao-biblioteca.mjs` cobre o caso.
+- **Lista em branco depois de rolar com um quadro pendente.** O fim de
+  `carregar` agenda um quadro de desenho com a posição congelada; uma rolagem
+  que chegava antes desse quadro era ignorada, o quadro pendente desenhava a
+  janela antiga e nada mais a corrigia — com a rolagem no fim, a lista parecia
+  vazia. `agendar(posicao)` passou a aceitar a posição da rolagem mesmo com
+  quadro pendente. A suíte `estado-leitura` falhou 2 de 4 vezes por isso (e 1
+  de 5 sob carga de CPU) antes da correção; 8 de 8 sob carga depois.
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`notificacoes` (descrição da playlist com os contadores), `resultado-importacao`
+(contadores, selo e "Sem vídeo"), `executar` e `atualizacao-biblioteca` (textos
+dos contadores), `estabilizacao-f6b` (segundo envio "Adicionar mesmo assim"
+para o vídeo que já existe), `atualizacao-biblioteca` (cenário novo dos dois
+ciclos) e `estado-leitura` (espera a janela desenhada acompanhar a rolagem e a
+linha chegar ao topo; imprime o estado da tela quando falha).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado.
+- A consulta prévia da janela Adicionar link vale para o tipo "Vídeo"; a lista
+  colada (lote) não é conferida antes de enfileirar (fora do escopo).
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Pendência de investigação.** Uma execução de `npm test` logo depois do lote
+de E2E acusou 1 falha sem a saída capturada; as execuções seguintes passaram
+433/433 e a falha não foi reproduzida nem identificada. Não muda o resultado
+registrado acima; fica anotada para a fatia 4.
+
+**Próxima ação:** fatia 4 (problema 1: arrastar a linha inteira e o cabeçalho
+para reordenar colunas), na mesma branch e sem pausar. A fatia 4 precisa
+tentar entrada de mouse real (xdotool/Xvfb ou equivalente) e dizer com clareza
+se não for possível.
+
+> A seção abaixo (F8, fatia 2) passa a ser registro. A situação vigente é a
+> desta seção.
 
 ## Entrega — F8, fatia 2: estado de leitura por vídeo e coluna "Resumo em" (19/12/2026; implementada; aceite humano pendente)
 

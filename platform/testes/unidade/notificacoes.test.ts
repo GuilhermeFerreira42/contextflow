@@ -15,7 +15,7 @@ import { contadoresVazios } from '../../src/motor/src/modulos/trabalhos/classifi
 import { RepositorioNotificacoes } from '../../src/motor/src/modulos/notificacoes/repositorio.ts';
 import { ServicoNotificacoes } from '../../src/motor/src/modulos/notificacoes/servico.ts';
 import {
-  eventoDoGrupo, eventoDoTrabalho, montarNotificacaoDeGrupo, montarNotificacaoDeTrabalho, motivoDaFalha,
+  TIPOS_POR_GRUPO, eventoDoGrupo, eventoDoTrabalho, grupoDoTipo, montarNotificacaoDeGrupo, montarNotificacaoDeTrabalho, motivoDaFalha,
   type TrabalhoEncerrado,
 } from '../../src/motor/src/modulos/notificacoes/regras.ts';
 
@@ -54,6 +54,8 @@ function ambiente() {
 test('regras: cada linha da tabela 3.3 dá o evento e o título correspondentes', () => {
   const casos: Array<[string, TrabalhoEncerrado, string, string]> = [
     ['vídeo concluído', trabalho({}), 'concluido', 'Importação concluída'],
+    ['vídeo que já existia', trabalho({ classificacao: 'ja-existente' }), 'concluido', 'Já estava na Biblioteca'],
+    ['vídeo atualizado', trabalho({ classificacao: 'atualizado' }), 'concluido', 'Importação concluída'],
     ['vídeo gravado sem legenda', trabalho({ estado: 'falhou', classificacao: 'sem-legenda', erroCodigo: 'sem_legenda' }), 'parcial', 'Vídeo importado sem legenda'],
     ['vídeo sem nada gravado', trabalho({ estado: 'falhou', videoId: null, erroCodigo: 'video_indisponivel' }), 'falhou', 'Falha na importação'],
     ['vídeo cancelado', trabalho({ estado: 'cancelado', videoId: null }), 'cancelado', 'Importação cancelada'],
@@ -77,24 +79,74 @@ test('regras: cada linha da tabela 3.3 dá o evento e o título correspondentes'
   assert.equal(eventoDoTrabalho(trabalho({ tipo: 'importar-lote' })), 'concluido');
 });
 
-test('regras: a descrição do playlist/lote traz as contagens', () => {
+test('regras: a descrição do playlist/lote traz os contadores (SPEC f8, fatia 3)', () => {
   const parcial = montarNotificacaoDeTrabalho('k', trabalho({
     tipo: 'importar-playlist', estado: 'falhou', erroCodigo: 'itens_falharam', referencia: 'Playlist fixture',
     contadores: contadores({ total: 10, adicionados: 6, atualizados: 1, jaExistentes: 1, semLegenda: 1, falhos: 1 }),
   }));
-  assert.equal(parcial.descricao, 'A importação da playlist terminou com ressalvas: 9 de 10 vídeos importados; 1 sem legenda; 1 com falha.');
+  assert.equal(parcial.descricao, 'A importação da playlist terminou com ressalvas: 10 vídeos — 6 adicionados, 1 já existia, 1 atualizado, 1 falhou; 1 sem legenda.');
   assert.equal(parcial.detalhe, 'Alguns itens falharam.');
   assert.equal(parcial.videoId, 'v1', 'o vídeo do trabalho é repassado; o serviço decide se há vídeo');
   const total = montarNotificacaoDeTrabalho('k', trabalho({
     tipo: 'importar-lote', estado: 'falhou', erroCodigo: 'itens_falharam',
     contadores: contadores({ total: 2, falhos: 2 }),
   }));
-  assert.equal(total.descricao, 'A importação do lote não pôde ser concluída: 2 de 2 vídeos falharam.');
+  assert.equal(total.descricao, 'A importação do lote não pôde ser concluída: 2 vídeos — 2 falharam.');
   const cancelada = montarNotificacaoDeTrabalho('k', trabalho({
     tipo: 'importar-playlist', estado: 'cancelado', contadores: contadores({ total: 5, adicionados: 1, cancelados: 4 }),
   }));
   assert.equal(cancelada.descricao, 'A importação da playlist foi cancelada: 1 de 5 vídeos está na Biblioteca.');
   assert.equal(cancelada.detalhe, null);
+});
+
+test('regras: os contadores aparecem na ordem do pedido e só quando maiores que zero', () => {
+  const semRessalva = montarNotificacaoDeTrabalho('k', trabalho({
+    tipo: 'importar-playlist', contadores: contadores({ total: 4, adicionados: 2, jaExistentes: 1, atualizados: 1 }),
+  }));
+  assert.equal(semRessalva.evento, 'concluido');
+  assert.equal(semRessalva.descricao, 'A importação da playlist terminou: 4 vídeos — 2 adicionados, 1 já existia, 1 atualizado.');
+  const soExistentes = montarNotificacaoDeTrabalho('k', trabalho({
+    tipo: 'importar-lote', contadores: contadores({ total: 3, jaExistentes: 3 }),
+  }));
+  assert.equal(soExistentes.descricao, 'A importação do lote terminou: 3 vídeos — 3 já existiam.');
+  const soRessalva = montarNotificacaoDeTrabalho('k', trabalho({
+    tipo: 'importar-lote', contadores: contadores({ total: 2, adicionados: 1, semLegenda: 1 }),
+  }));
+  assert.equal(soRessalva.evento, 'parcial');
+  assert.equal(soRessalva.descricao, 'A importação do lote terminou com ressalvas: 2 vídeos — 1 adicionado; 1 sem legenda.');
+  // Sem contadores (playlist que falhou na descoberta): o texto não inventa número.
+  const semContadores = montarNotificacaoDeTrabalho('k', trabalho({ tipo: 'importar-playlist', estado: 'falhou', erroCodigo: 'playlist_ilegivel' }));
+  assert.equal(semContadores.descricao, 'A importação da playlist não pôde ser concluída.');
+});
+
+test('regras: vídeo que já estava na Biblioteca não é anunciado como adicionado', () => {
+  const jaExistente = montarNotificacaoDeTrabalho('k', trabalho({ classificacao: 'ja-existente' }));
+  assert.equal(jaExistente.evento, 'concluido');
+  assert.equal(jaExistente.titulo, 'Já estava na Biblioteca');
+  assert.equal(jaExistente.descricao, 'O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.');
+  assert.equal(jaExistente.detalhe, null);
+  assert.equal(jaExistente.videoId, 'v1', 'a ação "Abrir vídeo" continua: o vídeo está na Biblioteca');
+
+  const atualizado = montarNotificacaoDeTrabalho('k', trabalho({ classificacao: 'atualizado' }));
+  assert.equal(atualizado.titulo, 'Importação concluída');
+  assert.equal(atualizado.descricao, 'O vídeo já estava na Biblioteca e foi atualizado.');
+
+  const adicionado = montarNotificacaoDeTrabalho('k', trabalho({ classificacao: 'adicionado' }));
+  assert.equal(adicionado.titulo, 'Importação concluída');
+  assert.equal(adicionado.descricao, 'O vídeo foi importado para a Biblioteca.');
+
+  // A classificação só muda o texto da conclusão: sem legenda e falha continuam como eram.
+  const semLegenda = montarNotificacaoDeTrabalho('k', trabalho({ estado: 'falhou', classificacao: 'sem-legenda', erroCodigo: 'sem_legenda' }));
+  assert.equal(semLegenda.titulo, 'Vídeo importado sem legenda');
+});
+
+test('regras: grupos das notificações — importações reúne vídeo, playlist e lote', () => {
+  assert.equal(grupoDoTipo('importacao'), 'importacoes');
+  assert.equal(grupoDoTipo('playlist'), 'importacoes');
+  assert.equal(grupoDoTipo('lote'), 'importacoes');
+  assert.equal(grupoDoTipo('resumo'), 'resumos');
+  assert.deepEqual([...TIPOS_POR_GRUPO.importacoes], ['importacao', 'playlist', 'lote']);
+  assert.deepEqual([...TIPOS_POR_GRUPO.resumos], ['resumo']);
 });
 
 test('regras: grupo de resumos — evento pela mistura e texto com contagens', () => {
@@ -305,6 +357,47 @@ test('repositório: chave repetida é recusada; paginação por cursor não repe
     assert.equal(notificacoes.remover(id), false);
     assert.equal(notificacoes.limpar(), 24);
     assert.equal(notificacoes.total(), 0);
+  } finally { banco.fechar(); }
+});
+
+test('repositório: filtro por grupo e não lidas por grupo (SPEC f8, fatia 3)', () => {
+  const { banco, notificacoes } = ambiente();
+  try {
+    const base = { evento: 'concluido' as const, trabalhoId: null, videoId: null, titulo: 'T', descricao: 'D', referencia: 'R', detalhe: null };
+    const video = notificacoes.inserir({ ...base, chave: 'v', tipo: 'importacao' })!;
+    const playlist = notificacoes.inserir({ ...base, chave: 'p', tipo: 'playlist' })!;
+    const lote = notificacoes.inserir({ ...base, chave: 'l', tipo: 'lote' })!;
+    const resumo = notificacoes.inserir({ ...base, chave: 'r', tipo: 'resumo' })!;
+    const resumoLido = notificacoes.inserir({ ...base, chave: 'r2', tipo: 'resumo' })!;
+    assert.equal(notificacoes.marcarLida(resumoLido), true);
+
+    const todas = notificacoes.listar({ limite: 20, cursor: null });
+    assert.deepEqual(todas.itens.map(n => n.id).sort(), [video, playlist, lote, resumo, resumoLido].sort());
+    const importacoes = notificacoes.listar({ limite: 20, cursor: null, grupo: 'importacoes' });
+    assert.deepEqual(importacoes.itens.map(n => n.id).sort(), [video, playlist, lote].sort());
+    const resumos = notificacoes.listar({ limite: 20, cursor: null, grupo: 'resumos' });
+    assert.deepEqual(resumos.itens.map(n => n.id).sort(), [resumo, resumoLido].sort());
+    assert.equal(importacoes.proximoCursor, null);
+
+    assert.equal(notificacoes.contarNaoLidas(), 4);
+    assert.deepEqual(notificacoes.contarNaoLidasPorGrupo(), { importacoes: 3, resumos: 1 });
+
+    // Paginação dentro do filtro: o cursor é o último item do grupo.
+    const p1 = notificacoes.listar({ limite: 2, cursor: null, grupo: 'importacoes' });
+    assert.equal(p1.itens.length, 2);
+    assert.equal(p1.proximoCursor, p1.itens.at(-1)!.id);
+    const p2 = notificacoes.listar({ limite: 2, cursor: p1.proximoCursor, grupo: 'importacoes' });
+    assert.equal(p2.itens.length, 1);
+    assert.equal(p2.proximoCursor, null);
+    assert.deepEqual([...p1.itens, ...p2.itens].map(n => n.id).sort(), [video, playlist, lote].sort());
+
+    // Ler e remover mudam a contagem do grupo.
+    assert.equal(notificacoes.marcarLida(video), true);
+    assert.deepEqual(notificacoes.contarNaoLidasPorGrupo(), { importacoes: 2, resumos: 1 });
+    assert.equal(notificacoes.remover(resumo), true);
+    assert.deepEqual(notificacoes.contarNaoLidasPorGrupo(), { importacoes: 2, resumos: 0 });
+    assert.equal(notificacoes.limpar(), 4);
+    assert.deepEqual(notificacoes.contarNaoLidasPorGrupo(), { importacoes: 0, resumos: 0 });
   } finally { banco.fechar(); }
 });
 

@@ -267,6 +267,46 @@ test('validar continua sendo local: não exige yt-dlp nem rede', async () => {
   assert.equal(corpo.dados.youtubeId, 'runTxV0pyU8');
 });
 
+test('validar informa se o vídeo já está na Biblioteca, sem rede (SPEC f8, fatia 3)', async () => {
+  executor.modo = 'ausente';
+  const validar = async (url: unknown) => {
+    const resposta = await fetch(`${base}/api/ingestao/validar`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    return { status: resposta.status, corpo: (await resposta.json()) as {
+      dados: { valido: boolean; youtubeId: string; jaExiste: boolean; videoId: string | null; titulo: string | null };
+    } };
+  };
+  const lista = (await (await fetch(`${base}/api/biblioteca?limite=10`)).json()) as {
+    dados: { itens: Array<{ id: string; youtubeId: string }> };
+  };
+  const importado = lista.dados.itens.find((v) => v.youtubeId === 'runTxV0pyU8')!;
+
+  const existente = await validar(URL_VIDEO);
+  assert.equal(existente.status, 200);
+  assert.equal(existente.corpo.dados.valido, true);
+  assert.equal(existente.corpo.dados.youtubeId, 'runTxV0pyU8');
+  assert.equal(existente.corpo.dados.jaExiste, true);
+  assert.equal(existente.corpo.dados.videoId, importado.id);
+  assert.equal(existente.corpo.dados.titulo, 'Vídeo de teste real');
+
+  // Forma curta da URL e outro vídeo que não está na Biblioteca.
+  const curto = await validar('https://youtu.be/runTxV0pyU8');
+  assert.equal(curto.corpo.dados.jaExiste, true);
+  const novo = await validar('https://www.youtube.com/watch?v=zzzzzzzzzzz');
+  assert.equal(novo.status, 200);
+  assert.equal(novo.corpo.dados.valido, true);
+  assert.equal(novo.corpo.dados.jaExiste, false);
+  assert.equal(novo.corpo.dados.videoId, null);
+  assert.equal(novo.corpo.dados.titulo, null);
+
+  // URL que não é de vídeo do YouTube continua 422, antes de qualquer chamada externa.
+  assert.equal((await validar('https://vimeo.com/123')).status, 422);
+  assert.equal((await validar('https://www.youtube.com/playlist?list=PL123')).status, 422);
+});
+
 /* --------------------------------------------------- resumo (leitura F5-UI) -- */
 
 test('GET /api/biblioteca/:id/resumo devolve ausência declarada, não 500', async () => {

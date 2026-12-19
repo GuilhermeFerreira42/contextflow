@@ -12,6 +12,20 @@ import type { ContadoresTrabalho, EstadoTrabalho, ResultadoItem, TipoTrabalho } 
 export type TipoNotificacao = 'importacao' | 'playlist' | 'lote' | 'resumo';
 export type EventoNotificacao = 'concluido' | 'parcial' | 'falhou' | 'cancelado';
 
+/**
+ * Grupos do painel de notificações (SPEC f8, fatia 3): "Importações" reúne
+ * vídeo, playlist e lote; "Resumos" reúne os avisos de resumo. A divisão é
+ * definida aqui, uma única vez: repositório, serviço e interface leem daqui.
+ */
+export type GrupoNotificacao = 'importacoes' | 'resumos';
+export const TIPOS_POR_GRUPO: Readonly<Record<GrupoNotificacao, readonly TipoNotificacao[]>> = {
+  importacoes: ['importacao', 'playlist', 'lote'],
+  resumos: ['resumo'],
+};
+export function grupoDoTipo(tipo: TipoNotificacao): GrupoNotificacao {
+  return tipo === 'resumo' ? 'resumos' : 'importacoes';
+}
+
 export interface NovaNotificacao {
   /** Identidade da transição: `trabalho:<id>:<n>` ou `grupo:<grupo>`. Única no banco. */
   chave: string;
@@ -119,26 +133,39 @@ export function eventoDoTrabalho(t: TrabalhoEncerrado): EventoNotificacao {
 }
 
 function descreverColetivo(tipo: 'playlist' | 'lote', evento: EventoNotificacao, c: ContadoresTrabalho | undefined, estado: EstadoTrabalho): { titulo: string; descricao: string } {
-  const nome = tipo === 'playlist' ? 'playlist' : 'lote';
   const doNome = tipo === 'playlist' ? 'da playlist' : 'do lote';
   const total = c?.total ?? 0;
   const importados = (c?.adicionados ?? 0) + (c?.atualizados ?? 0) + (c?.jaExistentes ?? 0) + (c?.semLegenda ?? 0);
   const videos = (n: number) => `${n} ${plural(n, 'vídeo', 'vídeos')}`;
-  const ressalvas = [
-    ...(c?.semLegenda ? [`${c.semLegenda} ${plural(c.semLegenda, 'sem legenda', 'sem legenda')}`] : []),
-    ...(c?.falhos ? [`${c.falhos} ${plural(c.falhos, 'com falha', 'com falha')}`] : []),
-    ...(c?.cancelados ? [`${c.cancelados} ${plural(c.cancelados, 'cancelado', 'cancelados')}`] : []),
+  const item = (n: number | undefined, um: string, muitos: string) => (n ? [`${n} ${plural(n, um, muitos)}`] : []);
+  /*
+   * SPEC f8, fatia 3: os contadores que o proprietário pediu, na ordem do
+   * pedido — adicionados, já existiam, atualizados, falharam. Só os maiores
+   * que zero. "Sem legenda" e "cancelados" continuam como ressalvas: explicam
+   * o evento "parcial" e não são contadores de resultado.
+   */
+  const contadores = [
+    ...item(c?.adicionados, 'adicionado', 'adicionados'),
+    ...item(c?.jaExistentes, 'já existia', 'já existiam'),
+    ...item(c?.atualizados, 'atualizado', 'atualizados'),
+    ...item(c?.falhos, 'falhou', 'falharam'),
   ];
+  const ressalvas = [
+    ...item(c?.semLegenda, 'sem legenda', 'sem legenda'),
+    ...item(c?.cancelados, 'cancelado', 'cancelados'),
+  ];
+  const resumo = `${videos(total)}${contadores.length ? ` — ${contadores.join(', ')}` : ''}`
+    + `${ressalvas.length ? `${contadores.length ? '; ' : ' — '}${ressalvas.join('; ')}` : ''}`;
   switch (evento) {
     case 'concluido':
-      return { titulo: tipo === 'playlist' ? 'Playlist importada' : 'Lote importado', descricao: `A importação ${doNome} terminou: ${importados} de ${videos(total)} ${plural(total, 'importado', 'importados')}${c?.cancelados ? `; ${c.cancelados} ${plural(c.cancelados, 'cancelado', 'cancelados')}` : ''}.` };
+      return { titulo: tipo === 'playlist' ? 'Playlist importada' : 'Lote importado', descricao: `A importação ${doNome} terminou: ${resumo}.` };
     case 'parcial':
       // Concluída com itens sem legenda; parcial de verdade quando algum item falhou.
-      return { titulo: estado === 'falhou' ? 'Importação parcial' : 'Importação concluída com ressalvas', descricao: `A importação ${doNome} terminou com ressalvas: ${importados} de ${videos(total)} ${plural(total, 'importado', 'importados')}; ${ressalvas.join('; ')}.` };
+      return { titulo: estado === 'falhou' ? 'Importação parcial' : 'Importação concluída com ressalvas', descricao: `A importação ${doNome} terminou com ressalvas: ${resumo}.` };
     case 'cancelado':
       return { titulo: 'Importação cancelada', descricao: `A importação ${doNome} foi cancelada${total ? `: ${importados} de ${videos(total)} ${plural(importados, 'está', 'estão')} na Biblioteca` : ''}.` };
     default:
-      return { titulo: 'Falha na importação', descricao: total ? `A importação ${doNome} não pôde ser concluída: ${c!.falhos} de ${videos(total)} ${plural(c!.falhos, 'falhou', 'falharam')}.` : `A importação ${doNome} não pôde ser concluída.` };
+      return { titulo: 'Falha na importação', descricao: total ? `A importação ${doNome} não pôde ser concluída: ${resumo}.` : `A importação ${doNome} não pôde ser concluída.` };
   }
 }
 
@@ -151,7 +178,16 @@ function descreverResumo(evento: EventoNotificacao): { titulo: string; descricao
 function descrever(tipo: TipoNotificacao, evento: EventoNotificacao, t: TrabalhoEncerrado): { titulo: string; descricao: string } {
   if (tipo === 'playlist' || tipo === 'lote') return descreverColetivo(tipo, evento, t.contadores, t.estado);
   if (tipo === 'resumo') return descreverResumo(evento);
-  if (evento === 'concluido') return { titulo: 'Importação concluída', descricao: 'O vídeo foi importado para a Biblioteca.' };
+  if (evento === 'concluido') {
+    /*
+     * SPEC f8, fatia 3: o vídeo que já estava na Biblioteca não pode ser
+     * anunciado como "adicionado". A classificação vem do motor
+     * (`classificarTrabalho`) e é a única fonte desta decisão.
+     */
+    if (t.classificacao === 'ja-existente') return { titulo: 'Já estava na Biblioteca', descricao: 'O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.' };
+    if (t.classificacao === 'atualizado') return { titulo: 'Importação concluída', descricao: 'O vídeo já estava na Biblioteca e foi atualizado.' };
+    return { titulo: 'Importação concluída', descricao: 'O vídeo foi importado para a Biblioteca.' };
+  }
   if (evento === 'parcial') return { titulo: 'Vídeo importado sem legenda', descricao: 'O vídeo está na Biblioteca, mas a legenda não pôde ser obtida.' };
   if (evento === 'cancelado') return { titulo: 'Importação cancelada', descricao: t.videoId ? 'A importação foi cancelada; o vídeo está na Biblioteca.' : 'A importação foi cancelada antes de terminar.' };
   return { titulo: 'Falha na importação', descricao: 'Não foi possível importar o vídeo.' };

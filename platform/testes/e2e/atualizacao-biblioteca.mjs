@@ -35,6 +35,7 @@ const VIDEOS = {
   atD00000001: {},
   atE00000001: {},
   atF00000001: {}, atF00000002: {}, atF00000004: { falhar: true },
+  atG00000001: {}, atG00000002: {}, atG00000003: {},
 };
 
 /**
@@ -353,6 +354,31 @@ try {
     assert.equal(contagem.lista, contagemAntes.lista, 'nem "Mostrar" recarrega a lista');
   });
 
+  await teste('lote no meio em dois ciclos: "Mostrar" leva ao vídeo mais acima, não ao primeiro anunciado', async () => {
+    await irParaBiblioteca();
+    const altura = (await estadoDaLista()).altura;
+    await page.evaluate((h) => { document.querySelector('#biblioteca-viewport').scrollTop = 20 * h; }, altura);
+    await dormir(800);
+    const contagemAntes = { ...contagem };
+    portaoLote = criarPortao(1); // o primeiro passa; os outros dois esperam
+    await enviarLote(['atG00000001', 'atG00000002', 'atG00000003']);
+    await portaoLote.chegou;
+    // O primeiro vídeo é anunciado sozinho: o aviso fala de um só.
+    await page.waitForFunction(() => /^“Vídeo atG\d{8}” entrou na Biblioteca, fora da área visível\.$/.test(document.querySelector('#aviso-entrada-texto')?.textContent ?? ''));
+    portaoLote.soltar();
+    portaoLote = null;
+    // Os outros dois chegam num ciclo depois e entram ACIMA do primeiro: a
+    // posição que o primeiro tinha quando entrou ficou velha.
+    await page.waitForFunction(() => /3 vídeos novos entraram na Biblioteca, fora da área visível/.test(document.querySelector('#aviso-entrada-texto')?.textContent ?? ''));
+    await esperarTrabalhos();
+    const topo = (await api('/api/biblioteca?limite=3')).itens;
+    assert.deepEqual(topo.map((v) => v.youtubeId).sort(), ['atG00000001', 'atG00000002', 'atG00000003'], 'os três novos estão no topo da ordem');
+    await page.locator('#mostrar-entrada-biblioteca').click();
+    await naTelaComDestaque(topo[0].id);
+    await page.waitForFunction(() => document.querySelector('#aviso-entrada-biblioteca').hidden === true, null, { timeout: 5000 });
+    assert.equal(contagem.lista, contagemAntes.lista, 'nem "Mostrar" recarrega a lista');
+  });
+
   await teste('ordenado por título: cada vídeo entra no lugar certo, sem recarregar', async () => {
     await irParaBiblioteca();
     await page.locator('th[data-ordenacao="titulo"] button').click();
@@ -455,7 +481,7 @@ try {
     // Dois novos, um que já está na Biblioteca com transcrição (nada muda:
     // "já existia") e um que falha.
     await enviarLote(['atF00000001', 'atF00000002', 'e0000000519', 'atF00000004']);
-    await page.waitForFunction(() => /2 de 4 importados, 1 já existia, 1 falhou/.test(document.querySelector('#atividade-biblioteca')?.textContent ?? ''));
+    await page.waitForFunction(() => /2 de 4 adicionados, 1 já existia, 1 falhou/.test(document.querySelector('#atividade-biblioteca')?.textContent ?? ''));
     await page.screenshot({ path: join(evidencia, '7-faixa-numeros-do-lote.png') });
     await page.waitForFunction(() => document.querySelector('#atividade-biblioteca').hidden === true);
   });

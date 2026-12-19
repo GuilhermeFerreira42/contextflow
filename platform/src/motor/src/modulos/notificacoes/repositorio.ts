@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from '../../persistencia/banco.ts';
 import { ErroValidacao } from '../../nucleo/erros.ts';
-import type { NovaNotificacao } from './regras.ts';
+import { TIPOS_POR_GRUPO, grupoDoTipo, type GrupoNotificacao, type NovaNotificacao } from './regras.ts';
 
 /** O que a API devolve por notificação. A `chave` interna não sai daqui. */
 export interface Notificacao {
@@ -79,15 +79,24 @@ export class RepositorioNotificacoes {
    * página anterior. Empates de `criado_em` (mesmo milissegundo) são
    * desfeitos pela ordem de inserção (`rowid`), então a lista é estável e a
    * paginação não repete nem perde itens.
+   *
+   * `grupo` (SPEC f8, fatia 3) filtra pelo tipo antes de paginar: "Mostrar
+   * mais" continua valendo dentro do filtro.
    */
-  listar(op: { limite: number; cursor: string | null }): { itens: NotificacaoLida[]; proximoCursor: string | null } {
+  listar(op: { limite: number; cursor: string | null; grupo?: GrupoNotificacao | null }): { itens: NotificacaoLida[]; proximoCursor: string | null } {
     const params: unknown[] = [];
-    let onde = '';
+    const clausulas: string[] = [];
     if (op.cursor) {
       if (!this.#banco.db.prepare('SELECT 1 FROM notificacoes WHERE id=?').get(op.cursor)) throw new ErroValidacao('Cursor inválido.');
-      onde = 'WHERE (n.criado_em, n.rowid) < (SELECT criado_em, rowid FROM notificacoes WHERE id=?)';
+      clausulas.push('(n.criado_em, n.rowid) < (SELECT criado_em, rowid FROM notificacoes WHERE id=?)');
       params.push(op.cursor);
     }
+    if (op.grupo) {
+      const tipos = TIPOS_POR_GRUPO[op.grupo];
+      clausulas.push(`n.tipo IN (${tipos.map(() => '?').join(',')})`);
+      params.push(...tipos);
+    }
+    const onde = clausulas.length ? `WHERE ${clausulas.join(' AND ')}` : '';
     const linhas = this.#banco.db.prepare(`${SELECT} ${onde} ORDER BY n.criado_em DESC, n.rowid DESC LIMIT ?`)
       .all(...params as never[], op.limite + 1) as unknown as Linha[];
     const itens = linhas.slice(0, op.limite).map(paraNotificacao);
@@ -101,6 +110,14 @@ export class RepositorioNotificacoes {
 
   contarNaoLidas(): number {
     return Number(this.#banco.db.prepare('SELECT COUNT(*) n FROM notificacoes WHERE lida=0').get()!.n);
+  }
+
+  /** Não lidas por grupo (SPEC f8, fatia 3): é o que os filtros e o sino mostram. */
+  contarNaoLidasPorGrupo(): Record<GrupoNotificacao, number> {
+    const porGrupo: Record<GrupoNotificacao, number> = { importacoes: 0, resumos: 0 };
+    const linhas = this.#banco.db.prepare('SELECT tipo, COUNT(*) n FROM notificacoes WHERE lida=0 GROUP BY tipo').all() as unknown as { tipo: string; n: number }[];
+    for (const linha of linhas) porGrupo[grupoDoTipo(linha.tipo as Notificacao['tipo'])] += Number(linha.n);
+    return porGrupo;
   }
 
   total(): number {

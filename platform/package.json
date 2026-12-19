@@ -40,7 +40,8 @@
     "test:e2e:selecao-resultados": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/selecao-resultados.mjs",
     "test:e2e:notificacoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/notificacoes.mjs",
     "test:e2e:atualizacao-biblioteca": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/atualizacao-biblioteca.mjs",
-    "test:e2e:estado-leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estado-leitura.mjs"
+    "test:e2e:estado-leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estado-leitura.mjs",
+    "test:e2e:duplicados-e-notificacoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/duplicados-e-notificacoes.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

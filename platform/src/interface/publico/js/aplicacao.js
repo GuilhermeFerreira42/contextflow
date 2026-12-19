@@ -242,6 +242,8 @@ const provisoriasUI = criarLinhasProvisorias({
   bibliotecaUI,
   arvoreUI,
   anunciarVideos: entradasUI.registrarVideos,
+  // SPEC f8, fatia 3: vídeo que já estava na Biblioteca, com ação para abrir.
+  avisarJaExistente: dados => entradasUI.avisarJaExistente(dados),
 });
 
 const adicionarLinkUI = criarAdicionarLink({
@@ -595,6 +597,7 @@ const notificacoesPainel = criarPainelNotificacoes({
   aoLimpar: () => notificacoesEventos.limpar(),
   aoSincronizar: () => notificacoesEventos.sincronizar(),
   aoCarregarMais: () => notificacoesEventos.carregarMais(),
+  aoTrocarGrupo: grupo => notificacoesEventos.trocarGrupo(grupo),
 });
 const notificacoesEventos = criarEventosNotificacoes({
   armazenamento: notificacoesArmazenamento,

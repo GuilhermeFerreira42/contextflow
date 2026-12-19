@@ -19,10 +19,16 @@ export interface DependenciasRotasIngestao {
   executor: ExecutorYtdlp;
   idiomasLegenda: string[];
   registrador: Registrador;
+  /**
+   * SPEC f8, fatia 3: leitura local de "este vídeo já está na Biblioteca?".
+   * Só o id interno e o título; `null` quando não está. Opcional para não
+   * quebrar quem monta estas rotas sem a biblioteca.
+   */
+  videoExistente?: (youtubeId: string) => { id: string; titulo: string } | null;
 }
 
 export function registrarRotasIngestao(roteador: Roteador, deps: DependenciasRotasIngestao): void {
-  const { trabalhos, executor, idiomasLegenda, registrador } = deps;
+  const { trabalhos, executor, idiomasLegenda, registrador, videoExistente } = deps;
 
   roteador
     .postar('/api/ingestao/validar', ({ requisicao }) => {
@@ -33,7 +39,13 @@ export function registrarRotasIngestao(roteador: Roteador, deps: DependenciasRot
       // Validação puramente local: forma da URL e id do vídeo. Não chama rede,
       // para o botão responder na hora mesmo sem internet.
       const { youtubeId, url } = normalizarUrlVideo(corpo.url);
-      return { valido: true, youtubeId, urlNormalizada: url };
+      // SPEC f8, fatia 3: o vídeo já está na Biblioteca? Leitura do banco, sem
+      // rede. É um retrato do momento: o resultado da importação é a verdade.
+      const existente = videoExistente?.(youtubeId) ?? null;
+      return {
+        valido: true, youtubeId, urlNormalizada: url,
+        jaExiste: Boolean(existente), videoId: existente?.id ?? null, titulo: existente?.titulo ?? null,
+      };
     })
     .obter('/api/ingestao/diagnostico', async () => {
       const estado = await executor.disponivel();

@@ -411,7 +411,14 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
    * o agrupamento não altera o que é atendido. Dentro de cada grupo, rota
    * literal continua vindo antes do curinga.
    */
-  registrarRotasIngestao(roteador, { trabalhos, executor: executorYtdlp, idiomasLegenda: config.idiomasLegenda, registrador });
+  registrarRotasIngestao(roteador, {
+    trabalhos, executor: executorYtdlp, idiomasLegenda: config.idiomasLegenda, registrador,
+    // SPEC f8, fatia 3: o aviso "já estava na Biblioteca" antes de enfileirar.
+    videoExistente: youtubeId => {
+      const video = repositorioBiblioteca.porYoutubeIdSincrono(youtubeId);
+      return video ? { id: video.id, titulo: video.titulo } : null;
+    },
+  });
   registrarRotasTrabalhos(roteador, { trabalhos, repositorio: repositorioTrabalhos, registrador });
   registrarRotasNotificacoes(roteador, { notificacoes });
 

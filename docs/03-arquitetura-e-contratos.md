@@ -193,6 +193,27 @@ que escreve `lido_em`. Ordenação `resumo_em`: `resumo_em DIREÇÃO, criado_em
 DESC, id ASC`, com os sem resumo no fim nas duas direções, no cursor
 paginado, no cálculo de posição e no repositório em memória.
 
+**Vídeo que já existe e notificações separadas (SPEC
+`f8-duplicado-e-notificacoes-separadas`, fatia 3).** Sem migração.
+`POST /api/ingestao/validar` (validação local, sem rede) passa a responder também
+`{ jaExiste, videoId, titulo }`: leitura do banco por `youtube_id`, por
+dependência injetada (`videoExistente` em `aplicacao.ts`, sobre
+`porYoutubeIdSincrono`). É um retrato do momento; quem decide o resultado é a
+importação. `GET /api/notificacoes` aceita `grupo=importacoes|resumos` (outro
+valor é 422; sem o parâmetro, todas) e a resposta ganha
+`naoLidasPorGrupo: { importacoes, resumos }`; `naoLidas` e `total` continuam
+globais. Os grupos saem de `regras.ts` (`TIPOS_POR_GRUPO`, `grupoDoTipo`):
+`importacoes` = `importacao`, `playlist`, `lote`; `resumos` = `resumo`. Textos:
+vídeo que já existia e não mudou → "Já estava na Biblioteca" / "O vídeo já
+estava na Biblioteca. Nenhum vídeo novo foi adicionado."; vídeo completado
+agora (classificação `atualizado`) → "Importação concluída" / "O vídeo já
+estava na Biblioteca e foi atualizado."; playlist e lote →
+"…terminou: N vídeos — 2 adicionados, 1 já existia, 1 atualizado." (só os
+contadores maiores que zero, na ordem adicionados, já existiam, atualizados,
+falharam; "sem legenda" e "cancelados" seguem como ressalvas). A classificação
+`adicionado` | `atualizado` | `ja-existente` é do motor
+(`trabalhos/classificacao.ts`) e é a única fonte dessa decisão.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

@@ -19,7 +19,7 @@
 import type { Banco } from '../../persistencia/banco.ts';
 import { ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
 import type { RegistroTrabalho, RepositorioTrabalhos } from '../../persistencia/repositorio-trabalhos.ts';
-import { montarNotificacaoDeGrupo, montarNotificacaoDeTrabalho, type GrupoResumos } from './regras.ts';
+import { montarNotificacaoDeGrupo, montarNotificacaoDeTrabalho, type GrupoNotificacao, type GrupoResumos } from './regras.ts';
 import { RepositorioNotificacoes, type NotificacaoLida } from './repositorio.ts';
 
 interface LinhaGrupo {
@@ -122,11 +122,25 @@ export class ServicoNotificacoes {
 
   /* ------------------------------------------------------------- leitura */
 
-  listar(op: { limite?: string; cursor?: string }): { itens: NotificacaoLida[]; proximoCursor: string | null; naoLidas: number; total: number } {
+  /**
+   * Lista paginada. `grupo` (SPEC f8, fatia 3) recorta os itens por
+   * "importacoes" ou "resumos"; `naoLidas`, `total` e `naoLidasPorGrupo`
+   * continuam globais, porque o sino mostra o total e os filtros mostram a
+   * divisão.
+   */
+  listar(op: { limite?: string; cursor?: string; grupo?: string }): {
+    itens: NotificacaoLida[]; proximoCursor: string | null; naoLidas: number; total: number;
+    naoLidasPorGrupo: Record<GrupoNotificacao, number>;
+  } {
     const limite = op.limite === undefined ? 20 : Number(op.limite);
     if (!Number.isInteger(limite) || limite < 1 || limite > 100) throw new ErroValidacao('limite deve ser inteiro entre 1 e 100');
-    const pagina = this.#repo.listar({ limite, cursor: op.cursor ?? null });
-    return { ...pagina, naoLidas: this.#repo.contarNaoLidas(), total: this.#repo.total() };
+    const grupo = op.grupo === undefined || op.grupo === '' ? null : op.grupo;
+    if (grupo !== null && grupo !== 'importacoes' && grupo !== 'resumos') throw new ErroValidacao('grupo deve ser importacoes ou resumos');
+    const pagina = this.#repo.listar({ limite, cursor: op.cursor ?? null, grupo });
+    return {
+      ...pagina, naoLidas: this.#repo.contarNaoLidas(), total: this.#repo.total(),
+      naoLidasPorGrupo: this.#repo.contarNaoLidasPorGrupo(),
+    };
   }
 
   marcarLida(id: string): NotificacaoLida {

@@ -79,6 +79,18 @@ const ITENS_POR_PAGINA = 50;
 const loteParcial = t => t.estado === 'falhou' && t.contadores?.concluidos > 0 && t.contadores?.falhos > 0;
 const rotuloEstado = t => loteParcial(t) ? 'Parcial' : ESTADOS[t.estado] ?? t.estado;
 
+/**
+ * Sub-linha de um vídeo avulso (SPEC f8, fatia 3). "Concluído" sozinho não diz
+ * o que aconteceu com o vídeo: quem já estava na Biblioteca precisa saber que
+ * nada foi adicionado. A classificação é do motor (`classificacao`).
+ */
+function subLinhaDoVideo(t) {
+  if (t.tipo !== 'importar-video' || t.estado !== 'concluido') return rotuloEstado(t);
+  if (t.classificacao === 'ja-existente') return 'Já estava na Biblioteca';
+  if (t.classificacao === 'atualizado') return 'Já estava na Biblioteca · Atualizado';
+  return rotuloEstado(t);
+}
+
 const ICONES = {
   cancelar: { glifo: '⏹', rotulo: 'Cancelar importação' },
   repetir: { glifo: '↻', rotulo: 'Repetir importação' },
@@ -448,7 +460,7 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     // A sub-linha começa pelo ESTADO em texto. Duplica o selo de propósito:
     // é o que garante que a informação exista sem depender de cor/posição, e
     // mantém o contrato `.trabalho-meta` lido pelos testes existentes.
-    const sub = [rotuloEstado(trabalho)];
+    const sub = [subLinhaDoVideo(trabalho)];
     // A fase vai SEMPRE (não só em execução): a tabela é a tela de detalhe da
     // fila, e "Concluído · Finalizado · tentativa 2" é informação útil. O
     // texto é o rótulo legível E a fase crua quando diferem — testes e
@@ -634,9 +646,15 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
         onclick: (ev) => void repetirItem(filho, ev.currentTarget, trabalho),
       }, 'Repetir'));
     }
+    /*
+     * SPEC f8, fatia 3: sem vídeo na Biblioteca (falhou, cancelado ou ainda em
+     * andamento) não existe botão "Abrir na Biblioteca" — e o `null` que antes
+     * ia para o `append` era desenhado como o texto "null". No lugar: "Sem vídeo".
+     */
+    const abrirBiblioteca = botaoAbrirBiblioteca(filho);
     lado.append(
       el('span', { classe: 'selo', dataset: { estado: r?.estado ?? 'pendente', resultado: id ?? '' }, texto: r?.rotulo ?? rotuloEstado(filho) }),
-      botaoAbrirBiblioteca(filho),
+      abrirBiblioteca ?? el('span', { classe: 'item-filho-sem-video', texto: 'Sem vídeo' }),
     );
 
     // Estado e ações no mesmo lado: o item continua com duas colunas.

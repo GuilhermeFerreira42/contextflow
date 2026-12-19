@@ -16,7 +16,7 @@ import { FASES } from './faixa-atividade.js';
  *
  * A provisória é só apresentação: quem decide é o trabalho na fila.
  */
-export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anunciarVideos }) {
+export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anunciarVideos, avisarJaExistente }) {
   const acompanhamentoProvisorio = new Map();
   const CHAVE_IMPORTACOES = 'contextflow.importacoes-acompanhadas';
 
@@ -117,7 +117,18 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anuncia
       await anunciarVideos([{ videoId, titulo: t.resultado?.video?.titulo ?? t.titulo }]);
       bibliotecaUI.removerProvisoria(acompanhamento.chave);
       const aviso = $('#resultado-biblioteca');
-      if (!acompanhamentoProvisorio.size && aviso.textContent === 'Importação na fila. A linha provisória está no topo da Biblioteca.') {
+      const naFila = 'Importação na fila. A linha provisória está no topo da Biblioteca.';
+      if (t.classificacao === 'ja-existente') {
+        /*
+         * SPEC f8, fatia 3: o vídeo já estava na Biblioteca — a lista não
+         * ganhou linha nova. O aviso diz isso e oferece "Abrir na Biblioteca".
+         */
+        avisarJaExistente?.({ videoId, titulo: t.resultado?.video?.titulo ?? t.titulo });
+        if (aviso.textContent === naFila) {
+          aviso.textContent = '';
+          delete aviso.dataset.tipo;
+        }
+      } else if (!acompanhamentoProvisorio.size && aviso.textContent === naFila) {
         aviso.textContent = '';
         delete aviso.dataset.tipo;
       }

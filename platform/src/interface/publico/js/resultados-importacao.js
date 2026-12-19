@@ -10,14 +10,19 @@
  * `estado` é a cor do selo (apresentação); `id` é a categoria (dado).
  */
 
+/*
+ * Ordem de apresentação (SPEC f8, fatia 3): os contadores que o proprietário
+ * pediu — adicionados, já existiam, atualizados, falharam — e, depois, as
+ * ressalvas que explicam o evento "parcial": sem legenda e cancelados.
+ */
 export const RESULTADOS = [
   { id: 'na-fila', rotulo: 'Na fila', singular: 'na fila', plural: 'na fila', estado: 'na-fila', contador: 'naFila' },
   { id: 'executando', rotulo: 'Processando', singular: 'processando', plural: 'processando', estado: 'processando', contador: 'executando' },
   { id: 'adicionado', rotulo: 'Adicionado', singular: 'adicionado', plural: 'adicionados', estado: 'pronto', contador: 'adicionados' },
-  { id: 'ja-existente', rotulo: 'Já existente', singular: 'já existente', plural: 'já existentes', estado: 'pronto', contador: 'jaExistentes' },
+  { id: 'ja-existente', rotulo: 'Já estava na Biblioteca', singular: 'já existia', plural: 'já existiam', estado: 'pronto', contador: 'jaExistentes' },
   { id: 'atualizado', rotulo: 'Atualizado', singular: 'atualizado', plural: 'atualizados', estado: 'pronto', contador: 'atualizados' },
-  { id: 'sem-legenda', rotulo: 'Sem legenda', singular: 'sem legenda', plural: 'sem legenda', estado: 'parcial', contador: 'semLegenda' },
   { id: 'falhou', rotulo: 'Falhou', singular: 'falha', plural: 'falhas', estado: 'erro', contador: 'falhos' },
+  { id: 'sem-legenda', rotulo: 'Sem legenda', singular: 'sem legenda', plural: 'sem legenda', estado: 'parcial', contador: 'semLegenda' },
   { id: 'cancelado', rotulo: 'Cancelado', singular: 'cancelado', plural: 'cancelados', estado: 'cancelado', contador: 'cancelados' },
 ];
 
@@ -50,14 +55,16 @@ export function resumoCategorias(contadores, { comFila = false } = {}) {
 }
 
 /**
- * Números do lote para a faixa de atividade: "3 de 6 importados, 1 já existia".
+ * Números do lote para a faixa de atividade: "3 de 6 adicionados, 1 já existia".
  * Só as categorias com contagem aparecem, na ordem em que o usuário as entende.
+ * SPEC f8, fatia 3: "adicionados" (o número já contava só os adicionados; o
+ * rótulo "importados" incluía quem já existia na leitura).
  */
 export function numerosDoLote(contadores) {
   const c = contadores ?? {};
   const total = Number(c.total ?? 0);
   if (total <= 0) return '';
-  const partes = [`${Number(c.adicionados ?? 0)} de ${total} importados`];
+  const partes = [`${Number(c.adicionados ?? 0)} de ${total} adicionados`];
   const jaExistentes = Number(c.jaExistentes ?? 0);
   if (jaExistentes > 0) partes.push(`${jaExistentes} ${jaExistentes === 1 ? 'já existia' : 'já existiam'}`);
   const atualizados = Number(c.atualizados ?? 0);

@@ -256,8 +256,8 @@ try {
       const b = document.querySelector('#atividade-biblioteca .faixa-atividade-barra');
       return b && b.getAttribute('aria-valuenow') === '33';
     });
-    // SPEC f8, fatia 1: a faixa mostra os números do lote ("N de M importados").
-    assert.match(await faixa.textContent(), /processando itens · 1 de 3 importados/i);
+    // SPEC f8, fatia 1: a faixa mostra os números do lote ("N de M adicionados").
+    assert.match(await faixa.textContent(), /processando itens · 1 de 3 adicionados/i);
     await page.waitForFunction(id => /33%/.test(document.querySelector(`.acompanhamento-item[data-id="${id}"] .acompanhamento-situacao`)?.textContent ?? ''), pai.id);
     await irPara('importacoes');
     await page.waitForFunction(id => /1\/3 itens/.test(document.querySelector(`tr.trabalho[data-id="${id}"] .trabalho-meta`)?.textContent ?? ''), pai.id);
@@ -286,7 +286,7 @@ try {
     await irPara('importacoes');
     const linha = page.locator(`tr.trabalho[data-id="${pai.id}"]`);
     await linha.waitFor();
-    await page.waitForFunction(id => /5\/5 itens · 1 adicionado · 1 já existente · 2 sem legenda · 1 falha/.test(document.querySelector(`tr.trabalho[data-id="${id}"] .trabalho-meta`)?.textContent ?? ''), pai.id);
+    await page.waitForFunction(id => /5\/5 itens · 1 adicionado · 1 já existia · 1 falha · 2 sem legenda/.test(document.querySelector(`tr.trabalho[data-id="${id}"] .trabalho-meta`)?.textContent ?? ''), pai.id);
     // Trabalho sem fase de descoberta (vídeo avulso) não é tratado como leitura de playlist.
     const linhaAvulso = page.locator(`tr.trabalho[data-id="${avulso.id}"]`);
     await linhaAvulso.waitFor();
@@ -298,7 +298,7 @@ try {
     await painel.locator('.item-filho').nth(4).waitFor();
     assert.equal(await painel.locator('.contagem-itens-total').textContent(), '4 de 5 na Biblioteca');
     assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="adicionado"]').textContent(), '1 adicionado');
-    assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="ja-existente"]').textContent(), '1 já existente');
+    assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="ja-existente"]').textContent(), '1 já existia');
     assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="sem-legenda"]').textContent(), '2 sem legenda');
     assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="falhou"]').textContent(), '1 falha');
     assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="atualizado"]').count(), 0, 'categoria vazia não vira selo');
@@ -307,7 +307,7 @@ try {
     const porYoutube = (id) => itens.find(i => i.resultado?.video?.youtubeId === id);
     const item = (id) => painel.locator(`.item-filho[data-id="${porYoutube(id).id}"]`);
     assert.equal(await item('vidB0000001').locator('.selo').textContent(), 'Adicionado');
-    assert.equal(await item('videxist001').locator('.selo').textContent(), 'Já existente');
+    assert.equal(await item('videxist001').locator('.selo').textContent(), 'Já estava na Biblioteca');
     assert.equal(await item('vidsemleg01').locator('.selo').textContent(), 'Sem legenda');
     assert.equal(await item('vidlegfal01').locator('.selo').textContent(), 'Sem legenda');
     // Motivo de cada sem-legenda; falha real traz o erro.
@@ -323,6 +323,9 @@ try {
     assert.equal(await item('videxist001').locator('[data-acao="repetir"]').count(), 0, 'vídeo já existente não é falha');
     assert.equal(await item('vidB0000001').locator('[data-acao="repetir"]').count(), 0);
     assert.equal(await painel.locator(`.item-filho[data-id="${indisponivel.id}"] [data-acao="biblioteca"]`).count(), 0);
+    // SPEC f8, fatia 3: sem vídeo na Biblioteca, o item diz "Sem vídeo" (nunca "null").
+    assert.equal(await painel.locator(`.item-filho[data-id="${indisponivel.id}"] .item-filho-sem-video`).textContent(), 'Sem vídeo');
+    assert.doesNotMatch(await painel.innerText(), /\bnull\b/);
     assert.equal(await item('vidlegfal01').locator('[data-acao="biblioteca"]').count(), 1, 'vídeo gravado sem legenda está na Biblioteca');
     await page.screenshot({ path: join(evidencia, '04-resultado-por-categoria.png') });
 

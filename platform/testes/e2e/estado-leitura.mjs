@@ -139,6 +139,30 @@ const teste = async (nome, fn) => {
     falhas.push(nome);
     console.error(`FAIL ${nome}: ${e.stack}`);
     await page.screenshot({ path: join(evidencia, `estado-leitura-falha-${total}.png`) }).catch(() => {});
+    // O que a tela mostrava quando falhou: sem isso só resta o screenshot.
+    const retrato = await page.evaluate(() => {
+      const vp = document.querySelector('#biblioteca-viewport');
+      const area = vp?.getBoundingClientRect();
+      const corpo = document.querySelector('#corpo-biblioteca');
+      const linha = corpo?.querySelector('tr[data-id]');
+      const ret = (tr) => (tr ? Math.round(tr.getBoundingClientRect().height) : null);
+      const primeiro = corpo?.firstElementChild;
+      const ultimo = corpo?.lastElementChild;
+      return {
+        viewport: vp ? { ...vp.dataset, scrollTop: vp.scrollTop, clientHeight: vp.clientHeight, scrollHeight: vp.scrollHeight, busy: vp.getAttribute('aria-busy') } : null,
+        area: area ? `${Math.round(area.top)}..${Math.round(area.bottom)}` : null,
+        linhas: corpo?.querySelectorAll('tr[data-id]').length ?? null,
+        primeiraLinha: linha ? { id: linha.dataset.id, topo: Math.round(linha.getBoundingClientRect().top), altura: ret(linha) } : null,
+        primeiroFilho: primeiro ? { espacador: 'espacador' in primeiro.dataset, altura: ret(primeiro) } : null,
+        ultimoFilho: ultimo ? { espacador: 'espacador' in ultimo.dataset, altura: ret(ultimo) } : null,
+        alturaCss: getComputedStyle(document.querySelector('.aplicativo')).getPropertyValue('--altura-linha-ampliado'),
+        rodape: document.querySelector('#carregamento-biblioteca')?.textContent,
+        contador: document.querySelector('#contador')?.textContent,
+        busca: document.querySelector('#busca')?.value,
+        ordenadoPor: document.querySelector('th[aria-sort]:not([aria-sort="none"])')?.dataset?.coluna ?? null,
+      };
+    }).catch(() => null);
+    console.error(`estado da tela: ${JSON.stringify(retrato)}`);
   }
   finally { await esperarTrabalhos().catch(() => {}); }
 };
@@ -181,13 +205,28 @@ try {
   const esperarContador = (n) => page.waitForFunction((total) => document.querySelector('#contador')?.textContent?.trim() === `${total} ${total === 1 ? 'vídeo' : 'vídeos'}`, n);
   const abrirFiltros = async () => { if (!(await page.locator('#painel-filtros').isVisible())) await page.locator('#abrir-filtros').click(); };
   const abrirVisualizacao = async () => { if (!(await page.locator('#painel-colunas').isVisible())) await page.locator('#abrir-colunas').click(); };
+  /**
+   * A janela desenhada acompanha a rolagem? A primeira linha desenhada fica
+   * dentro da área visível ou logo acima dela (as duas linhas de margem e o
+   * cabeçalho preso).
+   */
+  const esperarJanela = () => page.waitForFunction(() => {
+    const vp = document.querySelector('#biblioteca-viewport');
+    const primeira = document.querySelector('#corpo-biblioteca tr[data-id]');
+    if (!vp || !primeira) return false;
+    const area = vp.getBoundingClientRect();
+    const r = primeira.getBoundingClientRect();
+    return r.bottom > area.top - 4 * r.height && r.top < area.bottom;
+  });
   const rolarParaBaixo = async () => {
     await page.evaluate(() => { const vp = document.querySelector('#biblioteca-viewport'); vp.scrollTop = vp.scrollHeight; });
-    await dormir(500);
+    await esperarJanela();
+    await dormir(200);
   };
   const rolarParaTopo = async () => {
     await page.evaluate(() => { document.querySelector('#biblioteca-viewport').scrollTop = 0; });
-    await dormir(500);
+    await esperarJanela();
+    await dormir(200);
   };
   const textoResumoEm = (id) => page.evaluate((alvo) => document.querySelector(`#corpo-biblioteca tr[data-id="${alvo}"] td[data-coluna="resumo-em"]`)?.textContent?.trim() ?? null, id);
   const pedirResumo = async (id) => {
@@ -457,7 +496,8 @@ try {
     // A interface só descobre o fim pela fila: espera a consulta de posição.
     for (let i = 0; i < 150 && contagem.posicao === antes.posicao; i++) await dormir(100);
     await rolarParaTopo();
-    assert.equal((await idsNaTela())[0], 'el-028', 'a linha foi para o topo da ordenação');
+    // A resposta da posição ainda pode estar chegando: espera a linha chegar.
+    await page.waitForFunction(() => document.querySelector('#corpo-biblioteca tr[data-id]')?.dataset.id === 'el-028', null, { timeout: 10000 });
     const { resumoEm } = await api('/api/biblioteca/el-028');
     assert.equal(await textoResumoEm('el-028'), await textoDoInstante(resumoEm));
     await page.waitForFunction(() => /RESUMO-CONTROLADO/.test(document.querySelector('#corpo-biblioteca tr[data-id="el-028"] td.celula-resumo')?.textContent ?? ''));

@@ -109,10 +109,14 @@ export function criarImportacaoUI({ api, $, acompanharPendente, carregarTrabalho
     } else if (resultado?.video) {
       const { video, transcricao } = resultado;
       if (transcricao.estado === 'pronta') {
-        const efeito = resultado.efeito ?? (resultado.criado ? 'adicionado' : 'ja-existente');
+        /*
+         * SPEC f8, fatia 3: a classificação do motor decide o texto; quem já
+         * estava na Biblioteca recebe um aviso, não um "Importado".
+         */
+        const efeito = resultadoDoItem(trabalho)?.id ?? resultado.efeito ?? (resultado.criado ? 'adicionado' : 'ja-existente');
         const abertura = efeito === 'adicionado' ? 'Importado'
-          : efeito === 'atualizado' ? 'Já estava na biblioteca; transcrição atualizada' : 'Já está na biblioteca';
-        saida.dataset.tipo = 'ok';
+          : efeito === 'atualizado' ? 'Já estava na Biblioteca · Atualizado' : 'Já estava na Biblioteca';
+        saida.dataset.tipo = efeito === 'adicionado' ? 'ok' : 'aviso';
         saida.textContent = `${abertura} — ${video.titulo}`
           + ` · ${transcricao.quantidadeSegmentos} trechos · legenda ${transcricao.origem === 'manual' ? 'manual' : 'automática'} (${transcricao.idioma}).`;
       } else {

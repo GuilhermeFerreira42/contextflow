@@ -1265,12 +1265,22 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     carregarResumosDaJanela();
   }
 
-  function agendar() {
+  /**
+   * Agenda o desenho da janela virtual.
+   *
+   * Sem argumento, congela a posição no instante do agendamento; o quadro
+   * seguinte pode rodar depois de vários eventos de scroll e desenharia a
+   * janela errada. Com `posicao` (rolagem), a posição mais recente vale mesmo
+   * quando já há um quadro agendado: sem isso, o quadro pendente desenharia a
+   * janela de antes da rolagem e nada mais a corrigiria — a rolagem já
+   * terminou e a lista ficaria em branco até o próximo evento.
+   */
+  function agendar(posicao) {
     if (quadro === null) {
-      // Congela a posição no instante do agendamento; o quadro seguinte pode
-      // rodar depois de vários eventos de scroll e desenharia a janela errada.
       posicaoPendente = ancoraAltura ?? (viewport.offsetParent === null ? posicaoSalva : viewport.scrollTop);
       quadro = requestAnimationFrame(renderizar);
+    } else if (posicao !== undefined) {
+      posicaoPendente = posicao;
     }
   }
 
@@ -1529,6 +1539,11 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
     if (resultado.novos.length) agendarOpcoes();
     return resultado;
+  }
+
+  /** Posição do vídeo na lista carregada, ou -1 quando ele não está nela. */
+  function posicaoNaLista(videoId) {
+    return itens.findIndex((v) => v.id === videoId);
   }
 
   /** A linha do vídeo está desenhada e dentro da área visível agora? */
@@ -2446,7 +2461,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     viewport.addEventListener('scroll', () => {
       if (viewport.offsetParent !== null) posicaoSalva = viewport.scrollTop;
-      agendar();
+      agendar(posicaoSalva);
     }, { passive: true });
 
     new ResizeObserver(() => { ajustarLarguras(); agendar(); }).observe(viewport);
@@ -2785,6 +2800,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     /** "Mostrar" (aviso de vídeo novo fora da área visível): rola até a linha. */
     irParaVideo,
     estaNaTela,
+    /** Posição de um vídeo na lista carregada (-1 quando não está nela). */
+    posicaoNaLista,
     /** Vídeos novos ou alterados, inseridos no lugar certo sem recarregar a lista. */
     inserirVideos,
     /** Resumo concluído: só a linha do vídeo é atualizada. */

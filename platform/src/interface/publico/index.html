@@ -140,6 +140,16 @@
                   <h2>Notificações</h2>
                   <button type="button" class="botao-secundario botao-perigo" id="limpar-notificacoes" hidden>Limpar tudo</button>
                 </header>
+                <!--
+                  SPEC f8, fatia 3: filtros por grupo. Importações = vídeo,
+                  playlist e lote; Resumos = resumo. O número ao lado é a
+                  contagem de não lidas do grupo (some quando é zero).
+                -->
+                <div class="notificacoes-filtros" id="notificacoes-filtros" role="group" aria-label="Filtrar notificações">
+                  <button type="button" class="notificacoes-filtro" data-grupo="todas" aria-pressed="true">Todas <span class="notificacoes-filtro-contagem" hidden></span></button>
+                  <button type="button" class="notificacoes-filtro" data-grupo="importacoes" aria-pressed="false">Importações <span class="notificacoes-filtro-contagem" hidden></span></button>
+                  <button type="button" class="notificacoes-filtro" data-grupo="resumos" aria-pressed="false">Resumos <span class="notificacoes-filtro-contagem" hidden></span></button>
+                </div>
                 <p class="painel-nota" id="notificacoes-aviso" role="status" hidden></p>
                 <ul class="lista-notificacoes" id="lista-notificacoes"></ul>
                 <button type="button" class="botao-secundario" id="mais-notificacoes" hidden>Mostrar mais</button>

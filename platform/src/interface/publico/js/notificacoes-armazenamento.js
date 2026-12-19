@@ -1,5 +1,6 @@
 /**
- * Notificações — API e preferência (SPEC f7-selecao-resultados-notificacoes, item 3).
+ * Notificações — API e preferência (SPEC f7-selecao-resultados-notificacoes, item 3;
+ * SPEC f8, fatia 3: filtro por grupo).
  *
  * O motor é a fonte da verdade: a lista, a leitura e a remoção são as rotas
  * de `/api/notificacoes`. A única coisa guardada no navegador é a preferência
@@ -31,11 +32,22 @@ export function criarArmazenamentoNotificacoes({ api }) {
       }
       return preferencia;
     },
-    /** Página mais recente primeiro; `cursor` é o id da última da página anterior. */
-    listar(cursor = null) {
+    /**
+     * Página mais recente primeiro; `cursor` é o id da última da página anterior.
+     * `grupo` (`importacoes` | `resumos`) é o filtro do motor; a resposta volta
+     * marcada com o grupo pedido, para a lista descartar uma leitura antiga.
+     */
+    async listar(cursor = null, grupo = null) {
       const consulta = new URLSearchParams({ limite: String(PAGINA) });
       if (cursor) consulta.set('cursor', cursor);
-      return api(`/api/notificacoes?${consulta}`);
+      const filtrado = grupo === 'importacoes' || grupo === 'resumos';
+      if (filtrado) consulta.set('grupo', grupo);
+      const pagina = await api(`/api/notificacoes?${consulta}`);
+      return {
+        ...pagina,
+        grupo: filtrado ? grupo : 'todas',
+        naoLidasPorGrupo: pagina.naoLidasPorGrupo ?? { importacoes: 0, resumos: 0 },
+      };
     },
     marcarLida: id => api(`/api/notificacoes/${encodeURIComponent(id)}/ler`, { method: 'POST' }),
     remover: id => api(`/api/notificacoes/${encodeURIComponent(id)}`, { method: 'DELETE' }),

@@ -1,10 +1,11 @@
 /**
- * Notificações — sino, contador e lista paginada
- * (SPEC f7-selecao-resultados-notificacoes, item 3).
+ * Notificações — sino, contador, filtros e lista paginada
+ * (SPEC f7-selecao-resultados-notificacoes, item 3; SPEC f8, fatia 3:
+ * filtros por grupo, contagem de não lidas por grupo e etiqueta por tipo).
  *
  * Só apresentação. Os dados chegam prontos do módulo de integração e as
  * ações voltam para ele por callbacks: aqui não se decide nada sobre leitura,
- * navegação, remoção ou preferência.
+ * navegação, remoção, filtro ou preferência.
  */
 
 const FORMATO_DATA = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -21,6 +22,55 @@ const el = (tag, props = {}, ...filhos) => {
   return n;
 };
 
+/** Tipo de cada notificação: rótulo da etiqueta e grupo do filtro. */
+const TIPOS = {
+  importacao: { rotulo: 'Vídeo', grupo: 'importacoes' },
+  playlist: { rotulo: 'Playlist', grupo: 'importacoes' },
+  lote: { rotulo: 'Lote', grupo: 'importacoes' },
+  resumo: { rotulo: 'Resumo', grupo: 'resumos' },
+};
+
+const FILTROS = [
+  { id: 'todas', rotulo: 'Todas' },
+  { id: 'importacoes', rotulo: 'Importações' },
+  { id: 'resumos', rotulo: 'Resumos' },
+];
+
+const VAZIO = {
+  todas: 'Nenhuma notificação.',
+  importacoes: 'Nenhuma notificação de importações.',
+  resumos: 'Nenhuma notificação de resumos.',
+};
+
+/*
+ * Ícones por tipo: formas simples, traçadas com a cor do texto, para não
+ * depender de fonte de símbolos. `viewBox` 16×16, o mesmo tamanho do selo.
+ */
+const NS = 'http://www.w3.org/2000/svg';
+const CAMINHOS = {
+  importacao: ['M2.5 4.5h11v7h-11z', 'M6.5 6.2v3.6l3-1.8z'],
+  playlist: ['M3 4h10', 'M3 8h10', 'M3 12h6'],
+  lote: ['M8 2.5l5.5 2.75L8 8 2.5 5.25z', 'M2.5 8l5.5 2.75L13.5 8', 'M2.5 10.75l5.5 2.75 5.5-2.75'],
+  resumo: ['M4 2.5h5.5l2.5 2.5v8.5H4z', 'M6 8h4', 'M6 10.5h4'],
+};
+
+function icone(tipo) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.4');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of CAMINHOS[tipo] ?? CAMINHOS.importacao) {
+    const caminho = document.createElementNS(NS, 'path');
+    caminho.setAttribute('d', d);
+    svg.append(caminho);
+  }
+  return svg;
+}
+
 /** O que a lista mostra quando o destino da notificação não existe mais. */
 function avisosDeIndisponibilidade(n) {
   const avisos = [];
@@ -33,7 +83,7 @@ function avisosDeIndisponibilidade(n) {
 /** Destino do clique no corpo: o vídeo, quando existe; senão o trabalho. */
 const destinoPrincipal = n => (n.videoDisponivel ? 'video' : n.trabalhoDisponivel ? 'trabalho' : null);
 
-export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, aoLimpar, aoSincronizar, aoCarregarMais }) {
+export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, aoLimpar, aoSincronizar, aoCarregarMais, aoTrocarGrupo }) {
   const sino = $('#abrir-notificacoes');
   const contador = $('#notificacoes-contador');
   const painel = $('#painel-notificacoes');
@@ -43,18 +93,43 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
   const aviso = $('#notificacoes-aviso');
   const preferencia = $('#notificacoes-preferencia');
   const preferenciaResultado = $('#notificacoes-preferencia-resultado');
+  const botoesFiltro = [...document.querySelectorAll('#notificacoes-filtros [data-grupo]')];
 
   let itens = [];
   let proximoCursor = null;
   let naoLidas = 0;
+  let total = 0;
+  let naoLidasPorGrupo = { importacoes: 0, resumos: 0 };
   let paginasCarregadas = 1;
+  /** Filtro ativo: `todas`, `importacoes` ou `resumos`. */
+  let grupo = 'todas';
+
+  const grupoDoItem = n => TIPOS[n.tipo]?.grupo ?? 'importacoes';
 
   function desenharContador() {
     contador.hidden = naoLidas === 0;
     contador.textContent = naoLidas > 99 ? '99+' : String(naoLidas);
-    sino.setAttribute('aria-label', naoLidas
-      ? `Notificações: ${naoLidas} não ${naoLidas === 1 ? 'lida' : 'lidas'}`
-      : 'Notificações');
+    // O número do sino é o total; a divisão por grupo vai no rótulo acessível.
+    const partes = [];
+    if (naoLidasPorGrupo.importacoes) partes.push(`Importações: ${naoLidasPorGrupo.importacoes}`);
+    if (naoLidasPorGrupo.resumos) partes.push(`Resumos: ${naoLidasPorGrupo.resumos}`);
+    const rotulo = naoLidas
+      ? `Notificações: ${naoLidas} não ${naoLidas === 1 ? 'lida' : 'lidas'}${partes.length ? ` (${partes.join(', ')})` : ''}`
+      : 'Notificações';
+    sino.setAttribute('aria-label', rotulo);
+    sino.title = rotulo;
+  }
+
+  function desenharFiltros() {
+    for (const botao of botoesFiltro) {
+      const id = botao.dataset.grupo;
+      botao.setAttribute('aria-pressed', String(id === grupo));
+      const contagem = botao.querySelector('.notificacoes-filtro-contagem');
+      if (!contagem) continue;
+      const n = id === 'todas' ? naoLidas : (naoLidasPorGrupo[id] ?? 0);
+      contagem.hidden = n === 0;
+      contagem.textContent = n > 99 ? '99+' : String(n);
+    }
   }
 
   function desenhar() {
@@ -65,10 +140,12 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
     const idFocado = focado?.closest('.notificacao')?.dataset.id;
     const acaoFocada = focado?.dataset.acao;
     desenharContador();
-    limpar.hidden = itens.length === 0;
+    desenharFiltros();
+    // "Limpar tudo" é global: existe enquanto houver notificação em qualquer grupo.
+    limpar.hidden = total === 0;
     mais.hidden = !proximoCursor;
     if (!itens.length) {
-      lista.replaceChildren(el('li', { classe: 'notificacao-vazia', texto: 'Nenhuma notificação.' }));
+      lista.replaceChildren(el('li', { classe: 'notificacao-vazia', texto: VAZIO[grupo] ?? VAZIO.todas }));
       return;
     }
     lista.replaceChildren(...itens.map(item));
@@ -79,10 +156,12 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
   }
 
   function item(n) {
+    const tipo = TIPOS[n.tipo] ?? { rotulo: 'Notificação', grupo: 'importacoes' };
     const corpo = el('button', {
       type: 'button', classe: 'notificacao-corpo', dataset: { acao: 'abrir' },
-      'aria-label': `${n.titulo}. ${n.descricao}${n.lida ? '' : ' Não lida.'}`,
+      'aria-label': `${tipo.rotulo}. ${n.titulo}. ${n.descricao}${n.lida ? '' : ' Não lida.'}`,
     },
+    el('span', { classe: 'notificacao-tipo', dataset: { tipo: n.tipo } }, icone(n.tipo), tipo.rotulo),
     el('span', { classe: 'notificacao-cabecalho' },
       el('strong', { classe: 'notificacao-titulo', texto: n.titulo }),
       n.lida ? null : el('span', { classe: 'notificacao-nao-lida', texto: 'Não lida' })),
@@ -100,7 +179,7 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
       'aria-label': `Excluir notificação: ${n.titulo}`, texto: 'Excluir',
     }));
 
-    return el('li', { classe: 'notificacao', dataset: { id: n.id, evento: n.evento, lida: String(n.lida) } }, corpo, acoes);
+    return el('li', { classe: 'notificacao', dataset: { id: n.id, evento: n.evento, tipo: n.tipo, lida: String(n.lida) } }, corpo, acoes);
   }
 
   /* ------------------------------------------------------------ abrir/fechar */
@@ -142,6 +221,10 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
       fechar();
     }, true);
 
+    for (const botao of botoesFiltro) {
+      botao.addEventListener('click', () => aoTrocarGrupo?.(botao.dataset.grupo));
+    }
+
     lista.addEventListener('click', evento => {
       const botao = evento.target.closest('[data-acao]');
       const li = evento.target.closest('.notificacao');
@@ -168,6 +251,16 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
 
   /* ------------------------------------------------------------------ dados */
 
+  /** Contagens globais da página: o filtro muda os itens, não o total. */
+  function aplicarContagens(pagina) {
+    naoLidas = pagina.naoLidas;
+    total = pagina.total;
+    naoLidasPorGrupo = pagina.naoLidasPorGrupo ?? { importacoes: 0, resumos: 0 };
+  }
+
+  /** Uma leitura pedida para outro filtro não pode entrar na lista atual. */
+  const doGrupoAtual = pagina => (pagina.grupo ?? 'todas') === grupo;
+
   return {
     ligar,
     abrir,
@@ -175,49 +268,71 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
     mostrarAviso,
     get aberto() { return !painel.hidden; },
     get proximoCursor() { return proximoCursor; },
+    get grupo() { return grupo; },
 
-    /** Substitui a lista pela primeira página (abertura, recarregamento, "Limpar tudo"). */
-    definir(novos, cursor, naoLidasServidor) {
-      itens = [...novos];
-      proximoCursor = cursor;
+    /** Substitui a lista pela primeira página (abertura, recarregamento, troca de filtro, "Limpar tudo"). */
+    definir(pagina) {
+      if (!doGrupoAtual(pagina)) return;
+      itens = [...pagina.itens];
+      proximoCursor = pagina.proximoCursor;
       paginasCarregadas = 1;
-      naoLidas = naoLidasServidor;
+      aplicarContagens(pagina);
       desenhar();
     },
     /**
      * Sincronização com o painel aberto: atualiza o que já está na tela e
      * acrescenta o que chegou no topo, sem desfazer as páginas carregadas.
      */
-    mesclar(novos, cursor, naoLidasServidor) {
-      const porId = new Map(novos.map(n => [n.id, n]));
+    mesclar(pagina) {
+      if (!doGrupoAtual(pagina)) return;
+      const porId = new Map(pagina.itens.map(n => [n.id, n]));
       itens = itens.map(n => porId.get(n.id) ?? n);
       const conhecidos = new Set(itens.map(n => n.id));
-      itens.unshift(...novos.filter(n => !conhecidos.has(n.id)));
-      if (paginasCarregadas === 1) proximoCursor = cursor;
-      naoLidas = naoLidasServidor;
+      itens.unshift(...pagina.itens.filter(n => !conhecidos.has(n.id)));
+      if (paginasCarregadas === 1) proximoCursor = pagina.proximoCursor;
+      aplicarContagens(pagina);
       desenhar();
     },
-    acrescentar(novos, cursor, naoLidasServidor) {
+    acrescentar(pagina) {
+      if (!doGrupoAtual(pagina)) return;
       const conhecidos = new Set(itens.map(n => n.id));
-      itens.push(...novos.filter(n => !conhecidos.has(n.id)));
-      proximoCursor = cursor;
+      itens.push(...pagina.itens.filter(n => !conhecidos.has(n.id)));
+      proximoCursor = pagina.proximoCursor;
       paginasCarregadas += 1;
-      naoLidas = naoLidasServidor;
+      aplicarContagens(pagina);
       desenhar();
+    },
+    /** Troca o filtro: a lista volta a ser a primeira página do grupo novo. */
+    trocarGrupo(novo) {
+      if (!FILTROS.some(f => f.id === novo) || novo === grupo) return false;
+      grupo = novo;
+      itens = [];
+      proximoCursor = null;
+      paginasCarregadas = 1;
+      desenhar();
+      return true;
     },
     marcarLida(id) {
       const n = itens.find(candidato => candidato.id === id);
       if (n && !n.lida) {
         n.lida = true;
         naoLidas = Math.max(0, naoLidas - 1);
+        const doGrupo = grupoDoItem(n);
+        naoLidasPorGrupo[doGrupo] = Math.max(0, (naoLidasPorGrupo[doGrupo] ?? 0) - 1);
       }
       desenhar();
     },
     removerDaLista(id) {
       const posicao = itens.findIndex(candidato => candidato.id === id);
       if (posicao < 0) return;
-      if (!itens[posicao].lida) naoLidas = Math.max(0, naoLidas - 1);
+      const n = itens[posicao];
+      if (!n.lida) {
+        naoLidas = Math.max(0, naoLidas - 1);
+        const doGrupo = grupoDoItem(n);
+        naoLidasPorGrupo[doGrupo] = Math.max(0, (naoLidasPorGrupo[doGrupo] ?? 0) - 1);
+      }
       itens.splice(posicao, 1);
+      total = Math.max(0, total - 1);
       desenhar();
       // Com o painel aberto, o foco não pode cair no vazio: vai para o item
       // que ocupou o lugar. Fechado (remoção depois de abrir o destino), o
@@ -231,6 +346,8 @@ export function criarPainelNotificacoes({ $, armazenamento, aoAbrir, aoRemover, 
       proximoCursor = null;
       paginasCarregadas = 1;
       naoLidas = 0;
+      total = 0;
+      naoLidasPorGrupo = { importacoes: 0, resumos: 0 };
       desenhar();
     },
     definirPreferencia(valor) {
