@@ -269,9 +269,10 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   no contador; "Todos" fica marcado exatamente quando nenhuma situação está e,
   sem situação marcada, a consulta não leva `situacoes`.
 - **Ordem das colunas.** Em `biblioteca.js`, `ordemColunas` é a ordem das células e
-  do cabeçalho; `ligarArraste` trata ponteiro, teclado e toque pela alça
-  `.coluna-alca`, `moverColuna` trata os botões, e `definirOrdem` redesenha e grava
-  em `contextflow.biblioteca.visual`. "Restaurar ordem padrão" mexe só na ordem.
+  do cabeçalho; `ligarArraste` trata ponteiro, teclado e toque (pela alça
+  `.coluna-alca` até a fatia 3; pela linha inteira desde a fatia 4, ver abaixo),
+  `moverColuna` trata os botões, e `definirOrdem` redesenha e grava em
+  `contextflow.biblioteca.visual`. "Restaurar ordem padrão" mexe só na ordem.
   Com `#painel-filtros` ou `#painel-colunas` aberto, o cartão de acompanhamento
   é oculto por CSS e volta ao fechar (ajuste de 18/12/2026).
 - **Resultado de playlist/lote.** `resultados-importacao.js` é a fonte única de
@@ -444,6 +445,26 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   (`bibliotecaUI.posicaoNaLista`), não pela posição guardada quando o vídeo
   entrou; `agendar(posicao)` aceita a posição da rolagem mesmo quando já há um
   quadro de desenho pendente. Ver a SPEC, §7.2.
+
+### Arrastar a linha e o cabeçalho (SPEC `f8-arrastar-colunas`, fatia 4)
+
+- **Limiar.** `LIMIAR_ARRASTE = 6` px, em qualquer direção: até 6 px nada se
+  move e o clique passa (ordena no cabeçalho, marca a caixa no painel); acima
+  disso o arrasto começa e o clique que viria depois é descartado em fase de
+  captura. A marca do descarte é zerada no `pointerdown` ou `keydown` seguinte.
+- **Lista do painel.** `ligarArraste(item, lista)` ouve `pointerdown` na linha
+  inteira, menos sobre `input` e `button`; a captura é da lista (a linha se
+  move e não pode perder o ponteiro); a posição de soltar é reavaliada no
+  `pointerup`; Escape e `pointercancel` desfazem. `lostpointercapture` só
+  encerra quando o alvo é a própria lista.
+- **Cabeçalho.** `ligarArrasteCabecalho()` ouve `pointerdown` em
+  `th[data-coluna]` fora de `.redimensionar-coluna`; a captura é da linha do
+  cabeçalho; a coluna visível mais próxima do ponteiro decide antes/depois e
+  `definirOrdem` é aplicada na hora (cabeçalho, linhas, lista do painel e
+  preferência). A coluna de seleção não tem `data-coluna` e nunca se move.
+- **Toque.** `touch-action: none` na linha e em `th[data-coluna]`: o dedo
+  arrasta e não rola. Com o painel aberto em tela pequena, a rolagem do painel
+  começa fora das linhas; a rolagem horizontal da tabela começa nas linhas.
 
 ## Árvore lateral
 

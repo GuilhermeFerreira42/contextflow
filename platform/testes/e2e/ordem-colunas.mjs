@@ -1,5 +1,6 @@
 /**
- * Ordem das colunas (SPEC f6-regressao-estilos-filtros-colunas-importacoes, item 2)
+ * Ordem das colunas (SPEC f6-regressao-estilos-filtros-colunas-importacoes, item 2;
+ * arrastar a linha e o cabeçalho: SPEC f8-arrastar-colunas, fatia 4)
  * em Chromium real via Playwright.
  *
  * Aplicação e SQLite descartáveis; vídeos e resumos entram direto no banco.
@@ -121,16 +122,70 @@ try {
   const mover = async (nome, direcao) => {
     await page.locator(`#colunas-lista [data-coluna-item="${nome}"] [data-direcao="${direcao}"]`).click();
   };
-  /** Arrasta a alça de uma coluna até passar do meio de outra. */
-  const arrastar = async (origem, destino, { depois = true, passos = 8 } = {}) => {
-    const a = await page.locator(`#colunas-lista [data-coluna-item="${origem}"] .coluna-alca`).boundingBox();
+  /**
+   * Ponto de partida do arrasto na linha do painel (SPEC f8, fatia 4): a alça,
+   * o texto do rótulo ou a área vazia da linha, à direita do texto.
+   */
+  const pontoNaLinha = async (nome, onde) => {
+    const linha = page.locator(`#colunas-lista [data-coluna-item="${nome}"]`);
+    if (onde === 'alca') {
+      const a = await linha.locator('.coluna-alca').boundingBox();
+      return { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    }
+    const rotulo = await linha.locator('.coluna-visibilidade').boundingBox();
+    const texto = await linha.locator('.coluna-visibilidade span').boundingBox();
+    const x = onde === 'texto' ? texto.x + texto.width - 4 : rotulo.x + rotulo.width - 6;
+    return { x, y: rotulo.y + rotulo.height / 2 };
+  };
+  /** Arrasta uma linha do painel até passar do meio de outra (mouse). */
+  const arrastar = async (origem, destino, { depois = true, passos = 8, onde = 'alca' } = {}) => {
+    const a = await pontoNaLinha(origem, onde);
     const b = await page.locator(`#colunas-lista [data-coluna-item="${destino}"]`).boundingBox();
     const y = depois ? b.y + b.height * 0.8 : b.y + b.height * 0.2;
-    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.move(a.x, a.y);
     await page.mouse.down();
-    await page.mouse.move(b.x + a.width / 2, y, { steps: passos });
+    await page.mouse.move(a.x, y, { steps: passos });
     await page.mouse.up();
   };
+  /** Arrasta um cabeçalho até passar do meio de outro (mouse). */
+  const arrastarCabecalho = async (de, para, { depois = true, passos = 8, onde = 'rotulo' } = {}) => {
+    const caixa = await page.locator(`.tabela-biblioteca thead th[data-coluna="${de}"]`).boundingBox();
+    const y = caixa.y + caixa.height / 2;
+    let x = caixa.x + caixa.width / 2;
+    if (onde === 'recuo') x = caixa.x + 3;
+    if (onde === 'seta') {
+      const seta = await page.locator(`.tabela-biblioteca thead th[data-coluna="${de}"] .seta-ordenacao`).boundingBox();
+      x = seta.x + seta.width / 2;
+    }
+    const alvo = await page.locator(`.tabela-biblioteca thead th[data-coluna="${para}"]`).boundingBox();
+    const x1 = depois ? alvo.x + alvo.width * 0.8 : alvo.x + alvo.width * 0.2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x1, y, { steps: passos });
+    await page.mouse.up();
+  };
+  /** Dedo sobre a linha do painel, com o tempo de um dedo real (CDP). */
+  const arrastarToque = async (de, para, { depois = true, onde = 'texto', passos = 10, espera = 16 } = {}) => {
+    const cdp = await context.newCDPSession(page);
+    const a = await pontoNaLinha(de, onde);
+    const b = await page.locator(`#colunas-lista [data-coluna-item="${para}"]`).boundingBox();
+    const y1 = depois ? b.y + b.height * 0.85 : b.y + b.height * 0.15;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+    await page.waitForTimeout(30);
+    for (let passo = 1; passo <= passos; passo++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x, y: a.y + ((y1 - a.y) * passo) / passos }] });
+      await page.waitForTimeout(espera);
+    }
+    await page.waitForTimeout(30);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  };
+  /** Rolagem da página e do painel: um arrasto com o dedo não pode rolar nada. */
+  const rolagem = () => page.evaluate(() => ({
+    pagina: window.scrollY,
+    painel: document.querySelector('#painel-colunas').scrollTop,
+    lista: document.querySelector('#colunas-lista').scrollTop,
+  }));
 
   /* ------------------------------------------------------------- cenários */
 
@@ -185,11 +240,12 @@ try {
     await page.screenshot({ path: join(evidencia, 'ordem-colunas-02-movida.png') });
   });
 
-  await teste('Arrastar pela alça (mouse): a coluna troca de lugar, a ordem é gravada e a lista não perde o controle', async () => {
+  await teste('Arrastar pela linha (mouse): alça, texto do rótulo e área vazia; caixa e botões continuam clique', async () => {
     await irParaBiblioteca();
     await abrirPainel();
     const antes = await ordemPainel();
-    await arrastar('duracao', 'estado');
+    // Pela alça.
+    await arrastar('duracao', 'estado', { onde: 'alca' });
     const depois = await ordemPainel();
     assert.notDeepEqual(depois, antes, 'o arraste mudou a ordem');
     assert.equal(depois.indexOf('duracao'), depois.indexOf('estado') + 1, 'Duração passou Estado');
@@ -197,40 +253,89 @@ try {
     await conferirGrade(depois);
     assert.deepEqual((await preferencia()).ordemColunas, depois);
     assert.equal(await page.locator('#colunas-lista .arrastando').count(), 0, 'o arraste terminou');
+    assert.equal(await page.locator('.arrastando-colunas').count(), 0, 'o cursor voltou ao normal');
 
-    // Arrastar para cima de outra coluna.
+    // Arrastar para cima de outra coluna, pelo texto do rótulo.
     const atual = await ordemPainel();
     const alvo = atual[atual.indexOf('duracao') - 2];
-    await arrastar('duracao', alvo, { depois: false });
+    await arrastar('duracao', alvo, { depois: false, onde: 'texto' });
     const final = await ordemPainel();
     assert.equal(final.indexOf('duracao'), final.indexOf(alvo) - 1, 'Duração foi para antes da coluna alvo');
     await conferirGrade(final);
+
+    // Pela área vazia da linha: vai, volta e solta no mesmo lugar. A ordem não
+    // muda e o clique que viria depois não marca a caixa de marcar.
+    const marcadas = () => page.evaluate(() => [...document.querySelectorAll('#colunas-lista input')].map(c => c.checked).join());
+    const caixasAntes = await marcadas();
+    const p = await pontoNaLinha('canal', 'vazio');
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x, p.y + 60, { steps: 6 });
+    assert.notDeepEqual(await ordemPainel(), final, 'durante o arrasto a linha acompanha o ponteiro');
+    await page.mouse.move(p.x, p.y, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await ordemPainel(), final, 'foi e voltou: a ordem não muda');
+    assert.equal(await marcadas(), caixasAntes, 'o arrasto não mexeu na caixa de marcar');
+    assert.equal(await page.locator('#colunas-lista .arrastando').count(), 0);
+
+    // Caixa de marcar: clique marca e desmarca; arrastar a partir dela não move.
+    const caixa = page.locator('#colunas-lista [data-coluna-item="adicionado"] input');
+    const c = await caixa.boundingBox();
+    await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2);
+    assert.equal(await caixa.isChecked(), false, 'clique na caixa desmarca');
+    assert.deepEqual(await ordemPainel(), final);
+    await caixa.click();
+    assert.equal(await caixa.isChecked(), true, 'clique na caixa marca de novo');
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2 + 70, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await ordemPainel(), final, 'a caixa de marcar não inicia arrasto');
+
+    // Botões de mover: arrastar a partir de um botão não move; clicar move.
+    const botao = page.locator('#colunas-lista [data-coluna-item="canal"] [data-direcao="baixo"]');
+    const b = await botao.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 70, { steps: 6 });
+    await page.mouse.up();
+    assert.deepEqual(await ordemPainel(), final, 'o botão não inicia arrasto');
+    await mover('canal', 'baixo');
+    const comBotao = await ordemPainel();
+    assert.equal(comBotao.indexOf('canal'), final.indexOf('canal') + 1, 'o clique no botão move');
+    await conferirGrade(comBotao);
     await page.screenshot({ path: join(evidencia, 'ordem-colunas-03-arrastada.png') });
   });
 
-  await teste('Arrastar por toque em tela estreita (390×844): a alça responde ao dedo; os botões continuam utilizáveis', async () => {
+  await teste('Arrastar por toque em tela estreita (390×844): a linha inteira responde ao dedo, sem rolar; os botões continuam utilizáveis', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await irParaBiblioteca();
     await abrirPainel();
-    const cdp = await context.newCDPSession(page);
-    const a = await page.locator('#colunas-lista [data-coluna-item="canal"] .coluna-alca').boundingBox();
+    const p = await pontoNaLinha('canal', 'texto');
     const b = await page.locator('#colunas-lista [data-coluna-item="duracao"]').boundingBox();
-    assert.ok(a && b && a.y + a.height < 844, 'a lista está na tela');
-    const x = a.x + a.width / 2, y0 = a.y + a.height / 2, y1 = b.y + b.height * 0.85;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
-    for (let passo = 1; passo <= 6; passo++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * passo) / 6 }] });
-    }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok(p.y < 844 && b.y + b.height < 844, 'a lista está na tela');
+    const caixasAntes = await page.evaluate(() => [...document.querySelectorAll('#colunas-lista input')].map(c => c.checked).join());
+    const rolagemAntes = await rolagem();
+    await arrastarToque('canal', 'duracao', { onde: 'texto' });
     await esperarOrdem(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'], 'Canal passou Duração com o dedo');
     assert.equal(await page.locator('#colunas-lista .arrastando').count(), 0, 'o arraste terminou');
+    assert.deepEqual(await rolagem(), rolagemAntes, 'o dedo na linha não rolou a página nem o painel');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#colunas-lista input')].map(c => c.checked).join()), caixasAntes, 'o arrasto não mexeu nas caixas de marcar');
     await conferirGrade(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
-    // Toque no botão também move.
-    await page.locator('#colunas-lista [data-coluna-item="adicionado"] [data-direcao="cima"]').tap();
+
+    // Pela área vazia da linha, para cima: Adicionado passa Canal.
+    await arrastarToque('adicionado', 'canal', { onde: 'vazio', depois: false });
     await esperarOrdem(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
     await conferirGrade(['titulo', 'duracao', 'adicionado', 'canal', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+
+    // Toque no botão também move: Canal sobe um lugar (passa Adicionado).
+    await page.locator('#colunas-lista [data-coluna-item="canal"] [data-direcao="cima"]').tap();
+    await esperarOrdem(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    assert.deepEqual(await ordemPainel(), ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    await conferirGrade(['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado']);
+    assert.deepEqual(await rolagem(), rolagemAntes, 'nada rolou');
     const estouro = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(estouro <= 0, `sem rolagem horizontal (${estouro}px)`);
     await page.screenshot({ path: join(evidencia, 'ordem-colunas-04-toque-estreita.png') });
@@ -240,12 +345,14 @@ try {
     await irParaBiblioteca();
     await abrirPainel();
     const cdp = await context.newCDPSession(page);
-    const a = await page.locator('#colunas-lista [data-coluna-item="canal"] .coluna-alca').boundingBox();
+    const a = await pontoNaLinha('canal', 'texto');
     const b = await page.locator('#colunas-lista [data-coluna-item="resumo"]').boundingBox();
-    const x = a.x + a.width / 2, y0 = a.y + a.height / 2, y1 = b.y + b.height * 0.85;
+    const x = a.x, y0 = a.y, y1 = b.y + b.height * 0.85;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
-    for (let passo = 1; passo <= 6; passo++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * passo) / 6 }] });
+    await page.waitForTimeout(30);
+    for (let passo = 1; passo <= 10; passo++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + ((y1 - y0) * passo) / 10 }] });
+      await page.waitForTimeout(16);
     }
     assert.notDeepEqual(await ordemPainel(), ORDEM_PADRAO, 'durante o arraste a coluna acompanha o dedo');
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
@@ -254,8 +361,8 @@ try {
     assert.equal(await page.locator('#colunas-lista .arrastando').count(), 0);
     await conferirGrade(ORDEM_PADRAO);
     assert.deepEqual((await preferencia()).ordemColunas, ORDEM_PADRAO);
-    // Sem arraste pendurado: um toque posterior na alça não move nada sozinho.
-    await page.locator('#colunas-lista [data-coluna-item="canal"] .coluna-alca').hover();
+    // Sem arraste pendurado: um movimento posterior sobre a linha não move nada sozinho.
+    await page.locator('#colunas-lista [data-coluna-item="canal"]').hover();
     assert.deepEqual(await ordemPainel(), ORDEM_PADRAO);
   });
 
@@ -379,14 +486,6 @@ try {
     await page.waitForFunction(t => document.querySelector('#biblioteca-viewport').dataset.carregados === String(t), TOTAL);
     await page.waitForFunction(id => [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')].at(-1)?.dataset.id === id, ids.at(-1));
     await conferirGrade(customizada, ids.at(-1));
-
-    // Sem arraste de cabeçalho: arrastar o cabeçalho não muda a ordem.
-    const titulo = await page.locator('th[data-coluna="canal"] button').boundingBox();
-    await page.mouse.move(titulo.x + titulo.width / 2, titulo.y + titulo.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(titulo.x + titulo.width / 2 + 260, titulo.y + titulo.height / 2 + 180, { steps: 5 });
-    await page.mouse.up();
-    assert.deepEqual(await ordemCabecalho(), ['selecao', ...customizada], 'arrastar o cabeçalho não reordena');
 
     // "Restaurar padrões" volta tudo, inclusive a ordem.
     await page.locator('#restaurar-visualizacao').click();
@@ -553,6 +652,166 @@ try {
     });
     if (await page.locator('#acompanhamento-fechar').isVisible()) await page.locator('#acompanhamento-fechar').click();
     await page.locator('#cartao-acompanhamento').waitFor({ state: 'hidden' });
+  });
+
+  await teste('Arrastar pelo cabeçalho (mouse): qualquer ponto troca a coluna de lugar; linhas, painel e preferência acompanham', async () => {
+    await irParaBiblioteca();
+    await abrirPainel();
+    // Do meio do rótulo…
+    await arrastarCabecalho('canal', 'duracao', { onde: 'rotulo' });
+    const primeira = ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...primeira]);
+    await conferirGrade(primeira);
+    assert.deepEqual(await ordemPainel(), primeira, 'a lista do painel acompanhou');
+    assert.deepEqual((await preferencia()).ordemColunas, primeira);
+    assert.equal(await page.locator('th.arrastando').count(), 0, 'o arraste terminou');
+    assert.equal(await page.locator('.arrastando-colunas').count(), 0);
+
+    // …do recuo esquerdo do cabeçalho…
+    await arrastarCabecalho('duracao', 'titulo', { onde: 'recuo', depois: false });
+    const segunda = ['duracao', 'titulo', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...segunda]);
+    await conferirGrade(segunda);
+
+    // …e da seta de ordenação de uma coluna que está ordenando.
+    await page.locator('th[data-ordenacao="canal"] button').click();
+    await page.waitForFunction(() => document.querySelector('th[data-ordenacao="canal"]')?.getAttribute('aria-sort') === 'ascending');
+    await arrastarCabecalho('canal', 'titulo', { onde: 'seta', depois: false });
+    const terceira = ['duracao', 'canal', 'titulo', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...terceira]);
+    await conferirGrade(terceira);
+    assert.deepEqual(await ordemPainel(), terceira);
+    assert.deepEqual((await preferencia()).ordemColunas, terceira);
+    assert.equal(await page.locator('th[data-ordenacao="canal"]').getAttribute('aria-sort'), 'ascending', 'arrastar não mexeu na ordenação');
+
+    // A coluna de seleção não entra: arrastar a partir dela não faz nada.
+    const selecao = await page.locator('th.col-selecao').boundingBox();
+    await page.mouse.move(selecao.x + selecao.width / 2, selecao.y + selecao.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(selecao.x + selecao.width / 2 + 200, selecao.y + selecao.height / 2, { steps: 5 });
+    await page.mouse.up();
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...terceira], 'a coluna de seleção é fixa');
+    await page.screenshot({ path: join(evidencia, 'ordem-colunas-07-cabecalho.png') });
+  });
+
+  await teste('Cabeçalho: clique ordena, movimento pequeno ainda é clique, arrasto não ordena, borda direita redimensiona', async () => {
+    await irParaBiblioteca();
+    const th = page.locator('.tabela-biblioteca thead th[data-coluna="duracao"]');
+    const caixa = await th.boundingBox();
+    const meio = { x: caixa.x + caixa.width / 2, y: caixa.y + caixa.height / 2 };
+    // Clique sem movimento: ordena (crescente).
+    await page.mouse.click(meio.x, meio.y);
+    await page.waitForFunction(() => document.querySelector('th[data-ordenacao="duracao"]')?.getAttribute('aria-sort') === 'ascending');
+    // Movimento de 5 px com o botão preso: ainda é clique (decrescente).
+    await page.mouse.move(meio.x, meio.y);
+    await page.mouse.down();
+    await page.mouse.move(meio.x + 4, meio.y + 3, { steps: 2 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('th[data-ordenacao="duracao"]')?.getAttribute('aria-sort') === 'descending');
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...ORDEM_PADRAO], 'até 6 px não arrasta');
+
+    // Arrasto: nenhuma ordenação é pedida e aria-sort não muda.
+    const pedidos = [];
+    const aoPedir = r => { if (r.url().includes('/api/biblioteca?') && r.url().includes('ordenacao=')) pedidos.push(r.url()); };
+    page.on('request', aoPedir);
+    await arrastarCabecalho('duracao', 'canal', { depois: false });
+    page.off('request', aoPedir);
+    assert.deepEqual(pedidos, [], 'arrastar o cabeçalho não ordena');
+    assert.equal(await th.getAttribute('aria-sort'), 'descending');
+    const esperada = ['titulo', 'duracao', 'canal', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...esperada]);
+    await conferirGrade(esperada);
+
+    // Borda direita: redimensiona e não reordena.
+    const largura = await th.evaluate(el => Math.round(el.getBoundingClientRect().width));
+    const faixa = await th.locator('[role="separator"]').boundingBox();
+    await page.mouse.move(faixa.x + faixa.width / 2, faixa.y + faixa.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(faixa.x + faixa.width / 2 + 40, faixa.y + faixa.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(w => Math.round(document.querySelector('th[data-coluna="duracao"]').getBoundingClientRect().width) === w, largura + 40);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...esperada], 'a borda direita não reordenou');
+  });
+
+  await teste('Cabeçalho: cancelar (Escape e toque cancelado pelo sistema) devolve a ordem inicial', async () => {
+    await irParaBiblioteca();
+    await abrirPainel();
+    // Escape no meio do arrasto.
+    const caixa = await page.locator('.tabela-biblioteca thead th[data-coluna="canal"]').boundingBox();
+    const alvo = await page.locator('.tabela-biblioteca thead th[data-coluna="estado"]').boundingBox();
+    const y = caixa.y + caixa.height / 2;
+    await page.mouse.move(caixa.x + caixa.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(alvo.x + alvo.width * 0.8, y, { steps: 6 });
+    assert.deepEqual(await ordemCabecalho(), ['selecao', 'titulo', 'duracao', 'adicionado', 'estado', 'canal', 'resumo', 'resumo-em', 'resumo-estado'], 'durante o arraste a coluna acompanha o ponteiro');
+    assert.equal(await page.locator('th.arrastando').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...ORDEM_PADRAO]);
+    await conferirGrade(ORDEM_PADRAO);
+    assert.deepEqual(await ordemPainel(), ORDEM_PADRAO);
+    assert.deepEqual((await preferencia()).ordemColunas, ORDEM_PADRAO);
+    assert.equal(await page.locator('th.arrastando').count(), 0);
+
+    // Toque cancelado pelo sistema no cabeçalho.
+    const cdp = await context.newCDPSession(page);
+    const x0 = caixa.x + caixa.width / 2, x1 = alvo.x + alvo.width * 0.8;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+    await page.waitForTimeout(30);
+    for (let passo = 1; passo <= 10; passo++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * passo) / 10, y }] });
+      await page.waitForTimeout(16);
+    }
+    assert.notDeepEqual(await ordemCabecalho(), ['selecao', ...ORDEM_PADRAO], 'durante o arrasto a coluna acompanha o dedo');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await cdp.detach();
+    await esperarOrdem(ORDEM_PADRAO);
+    assert.deepEqual(await ordemCabecalho(), ['selecao', ...ORDEM_PADRAO], 'cancelado: a coluna voltou');
+    await conferirGrade(ORDEM_PADRAO);
+    assert.equal(await page.locator('th.arrastando').count(), 0);
+    assert.equal(await page.locator('.tabela-biblioteca thead th[data-ordenacao="canal"]').getAttribute('aria-sort'), 'none', 'o toque cancelado não ordenou');
+  });
+
+  await teste('Arraste não se perde quando um filho perde a captura (lostpointercapture borbulha da linha ou do th)', async () => {
+    await irParaBiblioteca();
+    await abrirPainel();
+    // Painel: com o arraste begun, um filho da linha perde a captura. O evento
+    // borbulha até a lista, que é quem captura: isso não pode encerrar o arraste.
+    const p = await pontoNaLinha('canal', 'texto');
+    const b = await page.locator('#colunas-lista [data-coluna-item="resumo"]').boundingBox();
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x, p.y + 30, { steps: 4 });
+    assert.equal(await page.locator('#colunas-lista .arrastando').count(), 1, 'o arraste começou');
+    await page.evaluate(() => {
+      document.querySelector('#colunas-lista [data-coluna-item="canal"] .coluna-visibilidade span')
+        .dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+    });
+    assert.equal(await page.locator('#colunas-lista .arrastando').count(), 1, 'o arraste continua');
+    await page.mouse.move(p.x, b.y + b.height * 0.85, { steps: 6 });
+    await page.mouse.up();
+    const primeira = ['titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'canal', 'resumo-em', 'resumo-estado'];
+    await esperarOrdem(primeira);
+    await conferirGrade(primeira);
+
+    // Cabeçalho: o mesmo, com o th (a captura é da linha do cabeçalho).
+    const caixa = await page.locator('.tabela-biblioteca thead th[data-coluna="canal"]').boundingBox();
+    const alvo = await page.locator('.tabela-biblioteca thead th[data-coluna="titulo"]').boundingBox();
+    const y = caixa.y + caixa.height / 2;
+    await page.mouse.move(caixa.x + caixa.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(caixa.x + caixa.width / 2 - 30, y, { steps: 4 });
+    assert.equal(await page.locator('th.arrastando').count(), 1, 'o arraste começou');
+    await page.evaluate(() => {
+      document.querySelector('.tabela-biblioteca thead th[data-coluna="canal"] button')
+        .dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+    });
+    assert.equal(await page.locator('th.arrastando').count(), 1, 'o arraste continua');
+    await page.mouse.move(alvo.x + alvo.width * 0.2, y, { steps: 6 });
+    await page.mouse.up();
+    const segunda = ['canal', 'titulo', 'duracao', 'adicionado', 'estado', 'resumo', 'resumo-em', 'resumo-estado'];
+    await esperarOrdem(segunda);
+    await conferirGrade(segunda);
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => {

@@ -2137,24 +2137,26 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return svg;
   }
 
+  const listasComCliqueLigado = new WeakSet();
+  /** Limiar (px) que separa clique de arrasto: até aqui, nada se move. */
+  const LIMIAR_ARRASTE = 6;
+  /** Clique logo depois de um arrasto é descartado (não ordena, não marca a caixa). */
+  let suprimirCliqueDaLista = false;
+
   /**
-   * Arraste pela alça (ponteiro: mouse, caneta e toque). Durante o arraste a
-   * lista é a fonte da ordem; ao soltar, a ordem é gravada. Os botões de mover
-   * são o caminho equivalente por teclado e toque.
+   * Arraste pela linha inteira (ponteiro: mouse, caneta e toque), exceto sobre
+   * a caixa de marcar e os botões. Durante o arraste a lista é a fonte da
+   * ordem; ao soltar, a ordem é gravada. Os botões de mover são o caminho
+   * equivalente por teclado e toque.
    *
    * Mover o item no DOM encerra a captura do ponteiro feita nele. Por isso a
    * captura fica na lista (que não se move) e os eventos são ouvidos no
    * documento: o arraste não se perde quando a coluna troca de lugar.
    */
   function ligarArraste(item, lista) {
-    const alca = item.querySelector('.coluna-alca');
     let arraste = null;
 
-    const aoMover = evento => {
-      if (!arraste || evento.pointerId !== arraste.ponteiro) return;
-      // A lista foi remontada no meio do arraste (painel reaberto, restauração).
-      if (!item.isConnected) { encerrar(); return; }
-      const y = evento.clientY;
+    const moverPara = y => {
       let alvo = null, distancia = Infinity;
       for (const outro of lista.children) {
         if (outro === item) continue;
@@ -2168,37 +2170,183 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       // Só mexe no DOM quando a posição muda de fato.
       if (antes !== item) lista.insertBefore(item, antes);
     };
+    const comecar = () => {
+      arraste.ativo = true;
+      item.classList.add('arrastando');
+      document.documentElement.classList.add('arrastando-colunas');
+      lista.setPointerCapture(arraste.ponteiro);
+    };
+    const aoMover = evento => {
+      if (!arraste || evento.pointerId !== arraste.ponteiro) return;
+      // A lista foi remontada no meio do arraste (painel reaberto, restauração).
+      if (!item.isConnected) { encerrar(); return; }
+      if (!arraste.ativo) {
+        if (Math.hypot(evento.clientX - arraste.x, evento.clientY - arraste.y) <= LIMIAR_ARRASTE) return;
+        comecar();
+      }
+      moverPara(evento.clientY);
+    };
     const encerrar = (desfazer = false) => {
       if (!arraste) return;
-      const { ponteiro } = arraste;
+      const { ponteiro, ativo } = arraste;
       arraste = null;
-      item.classList.remove('arrastando');
       document.removeEventListener('pointermove', aoMover);
       document.removeEventListener('pointerup', aoSoltar);
       document.removeEventListener('pointercancel', aoSoltar);
+      document.removeEventListener('keydown', aoTeclar);
       lista.removeEventListener('lostpointercapture', aoPerderCaptura);
       if (lista.hasPointerCapture(ponteiro)) lista.releasePointerCapture(ponteiro);
+      item.classList.remove('arrastando');
+      document.documentElement.classList.remove('arrastando-colunas');
+      // Abaixo do limiar foi um clique: nada muda e o clique passa.
+      if (!ativo) return;
+      suprimirCliqueDaLista = true;
       // Arraste cancelado pelo sistema: a coluna volta para onde estava.
       if (desfazer) for (const nome of ordemColunas) lista.append(lista.querySelector(`[data-coluna-item="${nome}"]`));
       const nova = [...lista.children].map(elemento => elemento.dataset.colunaItem);
       if (nova.join() !== ordemColunas.join()) definirOrdem(nova);
     };
     const aoSoltar = evento => {
-      if (evento.pointerId === arraste?.ponteiro) encerrar(evento.type === 'pointercancel');
+      if (evento.pointerId !== arraste?.ponteiro) return;
+      // A posição de soltar vale mesmo quando o navegador juntou os movimentos.
+      if (arraste.ativo && evento.type === 'pointerup') moverPara(evento.clientY);
+      encerrar(evento.type === 'pointercancel');
     };
-    const aoPerderCaptura = () => encerrar();
-
-    alca.addEventListener('pointerdown', evento => {
-      if (evento.button !== 0 || arraste) return;
+    // Só a perda da captura da própria lista encerra: evento vindo de um filho não conta.
+    const aoPerderCaptura = evento => { if (evento.target === lista && arraste?.ativo) encerrar(); };
+    const aoTeclar = evento => {
+      if (evento.key !== 'Escape' || !arraste?.ativo) return;
       evento.preventDefault();
-      arraste = { ponteiro: evento.pointerId };
-      item.classList.add('arrastando');
-      lista.setPointerCapture(evento.pointerId);
+      encerrar(true);
+    };
+
+    item.addEventListener('pointerdown', evento => {
+      if (evento.button !== 0 || arraste) return;
+      // Caixa de marcar e botões continuam sendo clique.
+      if (evento.target.closest?.('input, button')) return;
+      suprimirCliqueDaLista = false;
+      arraste = { ponteiro: evento.pointerId, x: evento.clientX, y: evento.clientY, ativo: false };
       document.addEventListener('pointermove', aoMover);
       document.addEventListener('pointerup', aoSoltar);
       document.addEventListener('pointercancel', aoSoltar);
+      document.addEventListener('keydown', aoTeclar);
       lista.addEventListener('lostpointercapture', aoPerderCaptura);
     });
+    // Logo depois de um arrasto, o clique é descartado (fase de captura). Um
+    // novo gesto ou tecla zera o descarte: só o clique que vem logo depois do
+    // arrasto é descartado, nunca o seguinte.
+    if (!listasComCliqueLigado.has(lista)) {
+      listasComCliqueLigado.add(lista);
+      const renovar = () => { suprimirCliqueDaLista = false; };
+      lista.addEventListener('pointerdown', renovar, true);
+      lista.addEventListener('keydown', renovar, true);
+      lista.addEventListener('click', evento => {
+        if (!suprimirCliqueDaLista) return;
+        suprimirCliqueDaLista = false;
+        evento.preventDefault();
+        evento.stopPropagation();
+      }, true);
+    }
+  }
+
+  /**
+   * Arraste pelo cabeçalho: qualquer ponto do `th`, menos a faixa de
+   * redimensionamento. Clique sem movimento continua ordenando; o limiar
+   * decide. A captura fica na linha do cabeçalho, que não se move: o `th` se
+   * move e o arrasto não pode se perder. A ordem é aplicada na hora, para
+   * cabeçalho, linhas, lista do painel e preferência contarem a mesma história.
+   */
+  function ligarArrasteCabecalho() {
+    const linha = tabela.tHead?.rows[0];
+    if (!linha) return;
+    let arraste = null;
+    let suprimirClique = false;
+
+    const moverPara = x => {
+      let alvo = null, distancia = Infinity;
+      for (const outro of linha.children) {
+        if (outro === arraste.th || !outro.dataset.coluna) continue;
+        const caixa = outro.getBoundingClientRect();
+        if (!caixa.width) continue; // coluna oculta
+        const d = Math.abs(x - (caixa.left + caixa.width / 2));
+        if (d < distancia) { distancia = d; alvo = outro; }
+      }
+      if (!alvo) return;
+      const caixa = alvo.getBoundingClientRect();
+      const antes = x > caixa.left + caixa.width / 2 ? alvo.nextSibling : alvo;
+      // Só mexe no DOM quando a posição muda de fato.
+      if (antes === arraste.th) return;
+      linha.insertBefore(arraste.th, antes);
+      definirOrdem([...linha.children].filter(th => th.dataset.coluna).map(th => th.dataset.coluna));
+    };
+    const comecar = () => {
+      arraste.ativo = true;
+      arraste.th.classList.add('arrastando');
+      document.documentElement.classList.add('arrastando-colunas');
+      linha.setPointerCapture(arraste.ponteiro);
+    };
+    const aoMover = evento => {
+      if (!arraste || evento.pointerId !== arraste.ponteiro) return;
+      if (!arraste.th.isConnected) { encerrar(); return; }
+      if (!arraste.ativo) {
+        if (Math.hypot(evento.clientX - arraste.x, evento.clientY - arraste.y) <= LIMIAR_ARRASTE) return;
+        comecar();
+      }
+      moverPara(evento.clientX);
+    };
+    const encerrar = (desfazer = false) => {
+      if (!arraste) return;
+      const { ponteiro, ativo, th, inicial } = arraste;
+      arraste = null;
+      document.removeEventListener('pointermove', aoMover);
+      document.removeEventListener('pointerup', aoSoltar);
+      document.removeEventListener('pointercancel', aoSoltar);
+      document.removeEventListener('keydown', aoTeclar);
+      linha.removeEventListener('lostpointercapture', aoPerderCaptura);
+      if (linha.hasPointerCapture(ponteiro)) linha.releasePointerCapture(ponteiro);
+      th.classList.remove('arrastando');
+      document.documentElement.classList.remove('arrastando-colunas');
+      // Abaixo do limiar foi um clique: o botão ordena como sempre.
+      if (!ativo) return;
+      suprimirClique = true;
+      if (desfazer && inicial.join() !== ordemColunas.join()) definirOrdem(inicial);
+    };
+    const aoSoltar = evento => {
+      if (evento.pointerId !== arraste?.ponteiro) return;
+      // A posição de soltar vale mesmo quando o navegador juntou os movimentos.
+      if (arraste.ativo && evento.type === 'pointerup') moverPara(evento.clientX);
+      encerrar(evento.type === 'pointercancel');
+    };
+    const aoPerderCaptura = evento => { if (evento.target === linha && arraste?.ativo) encerrar(); };
+    const aoTeclar = evento => {
+      if (evento.key !== 'Escape' || !arraste?.ativo) return;
+      evento.preventDefault();
+      encerrar(true);
+    };
+
+    linha.addEventListener('pointerdown', evento => {
+      if (evento.button !== 0 || arraste) return;
+      const th = evento.target.closest?.('th[data-coluna]');
+      // A faixa de redimensionamento tem o próprio arraste.
+      if (!th || evento.target.closest?.('.redimensionar-coluna')) return;
+      arraste = { ponteiro: evento.pointerId, x: evento.clientX, y: evento.clientY, ativo: false, th, inicial: [...ordemColunas] };
+      document.addEventListener('pointermove', aoMover);
+      document.addEventListener('pointerup', aoSoltar);
+      document.addEventListener('pointercancel', aoSoltar);
+      document.addEventListener('keydown', aoTeclar);
+      linha.addEventListener('lostpointercapture', aoPerderCaptura);
+    });
+    // Logo depois de um arrasto, o clique é descartado: não ordena. Um novo
+    // gesto ou tecla zera o descarte.
+    const renovar = () => { suprimirClique = false; };
+    linha.addEventListener('pointerdown', renovar, true);
+    linha.addEventListener('keydown', renovar, true);
+    linha.addEventListener('click', evento => {
+      if (!suprimirClique) return;
+      suprimirClique = false;
+      evento.preventDefault();
+      evento.stopPropagation();
+    }, true);
   }
 
   /** Troca a coluna de posição com a vizinha de cima ou de baixo. */
@@ -2436,6 +2584,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     montarAltura();
     aplicarModo(modo);
     redimensionamento.ligar();
+    ligarArrasteCabecalho();
     $('#restaurar-larguras').addEventListener('click', () => {
       larguras = {};
       ajustarLarguras();

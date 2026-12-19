@@ -214,6 +214,15 @@ falharam; "sem legenda" e "cancelados" seguem como ressalvas). A classificação
 `adicionado` | `atualizado` | `ja-existente` é do motor
 (`trabalhos/classificacao.ts`) e é a única fonte dessa decisão.
 
+**Arrastar a linha e o cabeçalho para reordenar colunas (SPEC
+`f8-arrastar-colunas`, fatia 4).** Nenhuma rota, parâmetro, contrato ou
+migração muda. A ordem das colunas continua em `localStorage`
+(`contextflow.biblioteca.visual`, campo `ordemColunas`), sem mudança de
+formato. Muda só a interface: o arrasto começa na linha inteira do painel
+(exceto caixa de marcar e botões) e em qualquer ponto do cabeçalho (exceto a
+faixa de redimensionamento), com um limiar de 6 px que separa clique de
+arrasto.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

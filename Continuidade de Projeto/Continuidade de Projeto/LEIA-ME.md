@@ -1,3 +1,48 @@
+# Retomada vigente — F8, fatia 4: arrastar a linha inteira e o cabeçalho para reordenar colunas — 19/12/2026
+
+Base `49812df` (fatia 3), branch `arena/031ac07a-contextflow`, enviada ao
+GitHub; sem PR. Última das quatro fatias autorizadas pelo proprietário
+(problema 1). A [SPEC da fatia 4](../../docs/specs/f8-arrastar-colunas.md) foi
+escrita antes de qualquer mudança de comportamento; implementação, testes,
+validação, documentação canônica e este registro entram em um único commit.
+
+O que mudou: no painel Visualização o arrasto começa em qualquer ponto da
+linha, exceto sobre a caixa de marcar e os botões; no cabeçalho da tabela
+começa em qualquer ponto, com limiar de 6 px separando clique (continua
+ordenando) de arrasto, e a borda direita continua só redimensionando. Durante
+o arrasto do cabeçalho a ordem é aplicada na hora (cabeçalho, linhas, lista e
+preferência); Escape, `pointercancel` e perda da captura devolvem a ordem
+inicial. A linha e o cabeçalho têm `touch-action: none`. O cenário E2E do
+toque em tela estreita, que falhava no Chrome do proprietário, foi corrigido:
+era expectativa errada do teste.
+
+Validação em Linux (Node v22.22.3, Chromium headless 158): 433 testes
+aprovados e nenhum ignorado, 22 execuções de E2E com 259 de 260 cenários
+aprovados na primeira passada (`ordem-colunas` 16/16, era 11/12); typecheck,
+build e fumaça OK. A única falha, `resultado-importacao` 7/8, é instabilidade
+preexistente (2 falhas em 10 execuções com esta fatia; 1 em 10 na base
+`49812df`, mesmo cenário) e não foi investigada.
+
+Mouse real: 11/11 cenários com eventos de ponteiro do sistema (XTEST em Xvfb
+`:99`), em uma janela do QtWebEngine 6.140.1 (Chromium 140). O Chromium do
+Playwright não tem X11 ("headless shell"), por isso a troca. Só o mouse foi
+exercitado com entrada real; o toque segue coberto por CDP na suíte E2E.
+
+Limitações: nenhum serviço real; só Linux, Windows não executado; o
+navegador do mouse real não é o Chrome do proprietário; `typecheck` não cobre
+o JavaScript da interface; com o painel aberto em tela pequena, a rolagem do
+painel começa fora das linhas.
+
+Evidências (fora do Git): `f8-fatia4-2026-12-19/` — `e2e-logs/` (saída das 22
+execuções e das falhas de `resultado-importacao`), `testes/` (saídas de
+`npm test`, fumaça e build) e `mouse-real/` (roteiro, log e duas fotos do
+display).
+
+Próxima ação: as quatro fatias do pedido de 19/12/2026 estão entregues; falta
+o aceite do proprietário. A aceitação da F7 continua pendente e intocada.
+
+---
+
 # Retomada vigente — F8, fatia 3: vídeo que já existe e notificações separadas — 19/12/2026
 
 Base `92c59f3` (fatia 2), branch `arena/031ac07a-contextflow`, enviada ao
@@ -34,9 +79,10 @@ Dois defeitos da fatia 1 apareceram na validação e foram corrigidos: "Mostrar"
 levava ao vídeo errado quando um lote era anunciado em dois ciclos (a posição
 guardada ficava velha); e a lista ficava em branco quando uma rolagem chegava
 com um quadro de desenho pendente (a janela antiga era desenhada e nada mais a
-corrigia). Os dois têm cenário ou roteiro de depuração que falha sem a
-correção. Detalhes no [estado canônico](../../docs/estado-atual.md) e na SPEC
-(§7.2).
+corrigia). O primeiro tem cenário que falha sem a correção; o segundo, um
+roteiro de depuração cujos registros diferem com e sem a correção (o estado
+final e o código de saída são os mesmos). Detalhes no
+[estado canônico](../../docs/estado-atual.md) e na SPEC (§7.2).
 
 Limitações: nenhum serviço real; só Chromium headless em Linux; Windows não
 executado; a consulta prévia da janela Adicionar link vale para o tipo "Vídeo"
@@ -54,7 +100,7 @@ clareza se não for possível. A aceitação da F7 continua pendente e intocada.
 
 ---
 
-> Registro de 19/12/2026: a situação vigente é a da seção acima (F8, fatia 3).
+> Registro de 19/12/2026: a situação vigente é a do topo deste arquivo (F8, fatia 4); a seção abaixo (F8, fatia 3) passa a ser registro.
 
 # Retomada vigente — F8, fatia 2: estado de leitura e coluna "Resumo em" — 19/12/2026
 

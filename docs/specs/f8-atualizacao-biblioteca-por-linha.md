@@ -223,6 +223,17 @@ por lote, até 5 ms) e, por resumo, uma leitura do vídeo e uma do resumo dele.
 - **Faixa que não saía.** Com a fila vazia o polling de trabalhos para, então
   a faixa ficava para sempre com os números finais. A faixa ganhou um
   temporizador próprio para a permanência de 6 s.
+- **"Mostrar" levava ao vídeo errado** (achado na validação da fatia 3, em
+  19/12/2026, e corrigido junto com ela). O aviso de vídeo novo fora da área
+  visível guardava a posição que o vídeo tinha quando entrou; num lote
+  anunciado em dois ciclos, o "Mostrar" rolava até o primeiro anunciado, não
+  até o vídeo mais acima. `bibliotecaUI.posicaoNaLista(id)` devolve a posição
+  de agora na lista carregada e `mostrarForaDaTela` escolhe o alvo por ela; a
+  posição guardada só serve para o que ainda não foi carregado. O cenário
+  "lote no meio em dois ciclos: 'Mostrar' leva ao vídeo mais acima, não ao
+  primeiro anunciado" (`atualizacao-biblioteca.mjs`) falha sem a correção e
+  passa com ela; a suíte foi de 8/8 para 9/9. Ver também a SPEC da fatia 3,
+  §7.2.
 
 ### 7.4 Ajustes em testes existentes
 

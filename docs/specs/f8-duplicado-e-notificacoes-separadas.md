@@ -270,9 +270,10 @@ preexistente das fatias 1 e 2. Evidências em
 fora do Git.
 
 Uma execução de `npm test` logo depois do lote de E2E acusou 1 falha sem a
-saída capturada; as 15 execuções seguintes (3 sob carga de CPU) passaram
-433/433 e a falha não foi reproduzida nem identificada. Está registrada aqui
-como pendência de investigação, não como resultado aprovado.
+saída capturada; as 16 execuções seguintes (3 sob carga de CPU, 8 em segundo
+plano) passaram 433/433, e mais 3 na validação da fatia 4 (19/12/2026). A
+falha não foi reproduzida nem identificada. Está registrada aqui como
+pendência de investigação, não como resultado aprovado.
 
 ### 7.2 Defeitos encontrados na validação e corrigidos
 
@@ -298,8 +299,13 @@ da fila; nenhum é regressão do que esta fatia entrega.
   mesmo com quadro pendente. Roteiro de depuração fora do repositório
   (atrasando `requestAnimationFrame` em um quadro): sem a correção o quadro
   pendente desenha `posicao=0` com `scrollTop=4647`; com a correção desenha
-  `posicao=4647`. A suíte `estado-leitura` falhou 2 de 4 vezes por isso (e 1
-  de 5 sob carga de CPU) antes da correção; 8 de 8 sob carga depois.
+  `posicao=4671`. Nos dois casos um segundo evento de rolagem (4647, depois
+  que o redesenho mudou a altura) desenha o certo, de modo que o estado final
+  e o código de saída do roteiro são iguais com e sem a correção: só os
+  registros diferem. A suíte `estado-leitura` falhou 2 de 4 vezes antes da
+  correção (e 1 de 5 sob carga de CPU) e passou 8 de 8 sob carga depois; que
+  essas falhas tenham sido causadas por este defeito é plausível, mas não foi
+  provado.
 
 ### 7.3 Ajustes em testes existentes
 

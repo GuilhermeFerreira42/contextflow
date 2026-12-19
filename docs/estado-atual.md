@@ -9,9 +9,122 @@
 Os sete problemas relatados pelo proprietário, o texto original e as decisões
 de produto das quatro fatias estão em
 [`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
-qualquer fatia. Resumo: fatias 1 (problemas 3 e 7), 2 (2 e 6) e 3 (4 e 5)
-entregues; fatia 4 (1) em sequência, sem pausar. Sem PR; a aceitação da F7 não
+qualquer fatia. Resumo: as quatro fatias foram entregues em 19/12/2026 — 1
+(problemas 3 e 7), 2 (2 e 6), 3 (4 e 5) e 4 (1). Sem PR; a aceitação da F7 não
 é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+
+## Entrega — F8, fatia 4: arrastar a linha inteira e o cabeçalho para reordenar colunas (19/12/2026; implementada; aceite humano pendente)
+
+Última das quatro fatias autorizadas pelo proprietário em 19/12/2026 (problema
+1). A [SPEC](specs/f8-arrastar-colunas.md) foi escrita antes de qualquer
+mudança de comportamento e implementada sobre `49812df` (fatia 3). A aceitação
+da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| este | SPEC, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Painel Visualização**: o arrasto começa em qualquer ponto da linha, exceto
+  sobre a caixa de marcar e os botões de subir/descer. A alça continua; o texto
+  do rótulo e as áreas vazias também arrastam.
+- **Cabeçalho da tabela**: o arrasto começa em qualquer ponto do cabeçalho.
+  Clique sem movimento continua ordenando; um movimento de até 6 px ainda é
+  clique; acima disso é arrasto e o clique seguinte é descartado. A borda
+  direita continua redimensionando e não inicia arrasto de coluna. A coluna de
+  seleção não se move.
+- **Durante o arrasto do cabeçalho** a nova ordem é aplicada na hora: cabeçalho,
+  linhas, lista do painel e preferência ficam de acordo. Escape,
+  `pointercancel` e perda da captura devolvem a ordem inicial.
+- **Toque**: a linha do painel e o cabeçalho têm `touch-action: none`; o dedo
+  arrasta e não rola a página por engano. A posição de soltar é reavaliada no
+  `pointerup`.
+- **Cenário E2E do toque** ("Arrastar por toque em tela estreita (390×844)"),
+  que falhava no Chrome do proprietário (11/12), foi corrigido: a expectativa
+  do teste estava errada (o toque no botão de subir de "canal" deixa
+  `titulo, duracao, canal, …`), não o arrasto.
+- Nada muda no motor, nas rotas, no formato da preferência gravada nem em
+  `redimensionamento-colunas.js`.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158 fora do repositório
+para as suítes E2E, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas (3 execuções) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run test:e2e:ordem-colunas` | 16/16 (12 antes; 4 cenários novos e 2 reescritos) |
+| `npm run test:e2e` | 57/57 cenários |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:estado-leitura` | 11/11 |
+| `npm run test:e2e:atualizacao-biblioteca` | 9/9 |
+| `npm run test:e2e:duplicados-e-notificacoes` | 14/14 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:resultado-importacao` | 8/8 (7/8 na primeira execução; ver abaixo) |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| mouse real (Xvfb `:99` + XTEST) | 11/11 (ver abaixo) |
+
+São 22 execuções de E2E (260 cenários): 259 aprovados na primeira passada. A
+falha foi `resultado-importacao` 7/8, no cenário "importação que conclui antes
+do primeiro ciclo da fila ainda mostra o resultado". A suíte não é tocada por
+esta fatia: em 10 execuções com a fatia 4 aplicada falhou 2 vezes (7/8) e em 10
+execuções na base `49812df` falhou 1 vez (7/8), sempre o mesmo cenário. É
+instabilidade preexistente, não causada por esta fatia, e não foi investigada.
+
+**Mouse real.** O critério 12 da SPEC foi cumprido: 11/11 cenários com eventos
+de ponteiro do sistema (XTEST em um display virtual X, o mesmo mecanismo do
+xdotool), em uma janela real do QtWebEngine 6.140.1 (Chromium 140) sobre Xvfb
+`:99`. Passaram: calibração, clique real abrindo o painel, arrasto pelo texto
+do rótulo, arrasto pela alça, ida e volta sem mudança, clique na caixa de
+marcar e no botão de mover, arrasto pelo cabeçalho, clique que ordena (4 px
+ainda é clique), borda direita que redimensiona, Escape que cancela e ausência
+de exceções. O Chromium do Playwright não serviu: o binário instalado é o
+"headless shell", sem X11, e com `headless: false` continuou em
+`--headless=old` — a primeira tentativa falhou na calibração porque nenhuma
+janela foi aberta. Só o mouse foi exercitado com entrada real; o toque continua
+coberto por eventos de toque via CDP na suíte E2E. Roteiro e evidências em
+`Continuidade de Projeto/f8-fatia4-2026-12-19/` (fora do Git).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: vídeos e resumos entram direto no banco.
+- Só Linux; Windows não executado. O problema foi relatado no Chrome do
+  proprietário em Windows 11; a correção usa eventos de ponteiro padrão, mas
+  isso não foi medido lá.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Com o painel aberto em tela pequena, a rolagem do painel começa fora das
+  linhas; a rolagem horizontal da tabela começa nas linhas (consequência aceita
+  do `touch-action: none`).
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Pendências de investigação.**
+
+- A falha de `npm test` sem saída capturada, anotada na fatia 3, continua sem
+  reprodução (mais 3 execuções 433/433 nesta fatia).
+- A instabilidade de `resultado-importacao` (acima), preexistente.
+
+**Próxima ação:** as quatro fatias do pedido de 19/12/2026 estão entregues e
+enviadas ao GitHub; falta o aceite do proprietário. Nada mais foi autorizado.
+
+> A seção abaixo (F8, fatia 3) passa a ser registro. A situação vigente é a
+> desta seção.
 
 ## Entrega — F8, fatia 3: vídeo que já existe e notificações separadas (19/12/2026; implementada; aceite humano pendente)
 
@@ -23,7 +136,7 @@ aceitação da F7 continua intocada; não há PR.
 
 | Commit | Conteúdo |
 |---|---|
-| este | SPEC, motor, interface, testes, validação, documentação e continuidade |
+| `49812df` | SPEC, motor, interface, testes, validação, documentação e continuidade |
 
 **O que mudou.**
 
@@ -113,8 +226,10 @@ apareceram porque a fatia 3 mudou o tempo dos ciclos da fila):
   que chegava antes desse quadro era ignorada, o quadro pendente desenhava a
   janela antiga e nada mais a corrigia — com a rolagem no fim, a lista parecia
   vazia. `agendar(posicao)` passou a aceitar a posição da rolagem mesmo com
-  quadro pendente. A suíte `estado-leitura` falhou 2 de 4 vezes por isso (e 1
-  de 5 sob carga de CPU) antes da correção; 8 de 8 sob carga depois.
+  quadro pendente. A suíte `estado-leitura` falhou 2 de 4 vezes antes da
+  correção (e 1 de 5 sob carga de CPU) e passou 8 de 8 sob carga depois; que
+  essas falhas tenham sido causadas por este defeito é plausível, mas não foi
+  provado (SPEC da fatia 3, §7.2).
 
 **Testes existentes ajustados** (expectativas que a própria fatia mudou):
 `notificacoes` (descrição da playlist com os contadores), `resultado-importacao`
@@ -137,8 +252,9 @@ linha chegar ao topo; imprime o estado da tela quando falha).
 
 **Pendência de investigação.** Uma execução de `npm test` logo depois do lote
 de E2E acusou 1 falha sem a saída capturada; as execuções seguintes passaram
-433/433 e a falha não foi reproduzida nem identificada. Não muda o resultado
-registrado acima; fica anotada para a fatia 4.
+433/433 (16 até o fim da fatia 3 e mais 3 na validação da fatia 4) e a falha
+não foi reproduzida nem identificada. Não muda o resultado registrado acima;
+continua aberta.
 
 **Próxima ação:** fatia 4 (problema 1: arrastar a linha inteira e o cabeçalho
 para reordenar colunas), na mesma branch e sem pausar. A fatia 4 precisa
@@ -158,7 +274,7 @@ sobre a fatia 1 `404343e`. A aceitação da F7 continua intocada; não há PR.
 
 | Commit | Conteúdo |
 |---|---|
-| este | SPEC, migração 9, motor, interface, testes, validação, documentação e continuidade |
+| `92c59f3` | SPEC, migração 9, motor, interface, testes, validação, documentação e continuidade |
 
 **O que mudou.**
 
@@ -298,7 +414,7 @@ continua intocada; não há PR.
 
 | Commit | Conteúdo |
 |---|---|
-| este | SPEC, motor, interface, testes, validação, documentação e continuidade |
+| `404343e` | SPEC, motor, interface, testes, validação, documentação e continuidade |
 
 **O que mudou.**
 
@@ -437,7 +553,7 @@ iniciada. F8 e sincronização entre dispositivos continuam fora do escopo.
 | `cdb4a8f` | documentação: contratos e arquitetura da interface |
 | `1463204` | teste: `revisao-biblioteca` espera a lista nova depois de remover o vídeo |
 | `164629b` | documentação: entrada, plano, handoff e README |
-| este | validação completa, vídeo, registro da entrega e continuidade |
+| `e8e5b76` | validação completa, vídeo, registro da entrega e continuidade |
 
 **Item 1 — "Selecionar todos os resultados".** A caixa do cabeçalho passou a
 selecionar o conjunto inteiro da consulta atual, não as linhas desenhadas. O
