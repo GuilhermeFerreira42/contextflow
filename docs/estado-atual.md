@@ -4,6 +4,133 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Entrega — F8, fatia 1: a Biblioteca se atualiza por linha (19/12/2026; implementada; aceite humano pendente)
+
+Em 19/12/2026 o proprietário autorizou a execução autônoma, em quatro fatias,
+dos sete problemas que relatou: problemas 3 e 7 nesta fatia, 2 e 6 na fatia 2,
+4 e 5 na fatia 3, 1 na fatia 4. Cada fatia tem SPEC escrita antes de qualquer
+mudança de comportamento, implementação, testes novos, suíte completa, este
+arquivo atualizado e um commit enviado à branch `arena/031ac07a-contextflow`.
+A [SPEC](specs/f8-atualizacao-biblioteca-por-linha.md) desta fatia foi
+implementada sobre `e8e5b76` (entrega do vídeo da F7). A aceitação da F7
+continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| este | SPEC, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Vídeo novo entra por linha.** `GET /api/biblioteca/posicao` informa, para
+  cada vídeo pedido, a posição dele no conjunto filtrado e ordenado que a lista
+  mostra (os mesmos filtros e ordenação da listagem) e devolve o vídeo
+  completo; `posicao` é `null` quando o filtro atual o esconde. A interface
+  insere a linha no lugar, sem recarregar a lista, sem mexer em filtro,
+  ordenação, seleção ou posição de leitura: na área visível, com destaque de
+  fundo por 2,6 s; acima da área visível, compensando a rolagem interna para o
+  conteúdo ficar parado e com o aviso "N vídeos novos entraram na Biblioteca,
+  fora da área visível." e a ação **"Mostrar"**; abaixo, só o aviso; escondido
+  pelo filtro, o aviso que já existia com "Abrir na Biblioteca".
+- **Lote aos poucos.** Cada item de playlist ou lote entra assim que termina de
+  gravar, enquanto os demais continuam processando. A faixa de atividade mostra
+  os números do lote ("3 de 6 importados, 1 já existia") e, quando o último
+  trabalho ativo termina, fica mais 6 s com os números finais e sai.
+- **Resumo concluído atualiza só a linha do vídeo**: uma leitura do vídeo e uma
+  do resumo dele; as outras linhas não são recriadas e a árvore lateral não é
+  relida. A lista só é recarregada (ancorada, sem "Carregando vídeos…") quando
+  a ordenação é por um campo que o resumo muda, quando há filtro de situação
+  ativo, ou quando um vídeo já presente sai da página carregada.
+- **Leitura do resumo mais leve.** `GET /api/biblioteca/:id/resumo` só carrega
+  a transcrição quando o cliente pede `?desatualizado=1`; a grade nunca pede, o
+  painel de leitura continua pedindo.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158.0.8127.0 fora do
+repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 412 testes, 412 aprovados, 0 falhas, 0 ignorados (390 antes; 22 novos) |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:atualizacao-biblioteca` | 8/8 (nova; os oito critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+
+São 20 suítes E2E (230 cenários): 229 aprovados e uma falha preexistente,
+"Arrastar por toque em tela estreita (390×844)" em `ordem-colunas`. Ela
+também ocorre na base `e8e5b76` neste ambiente (11/12, mesmo erro) e na
+máquina do proprietário; é o assunto da fatia 4.
+
+**Medição antes/depois** (1.200 vídeos, dublês, build de produção; nenhuma
+tarefa longa em nenhuma fase; "opções" são as leituras de canais, playlists,
+situações, coleções e meses):
+
+| Fase | Pedidos à API | Lista | Opções | "Carregando vídeos…" |
+|---|---|---|---|---|
+| Lote de 6, lista no topo | 48 → 28 | 11 (131 ms) → 1 (2 ms) | 21 (751 ms) → 8 (23 ms) | 4× → 0 |
+| 5 resumos manuais | 73 → 28 | 10 (214 ms) → 0 | 40 (1.634 ms) → 0 | 5× → 0 |
+| Lote de 3, lista a 2.720 px | 37 → 26 | 7 (93 ms) → 1 (2 ms) | 17 (395 ms) → 8 (28 ms) | 3× → 0 |
+
+Com a lista no meio, o primeiro vídeo visível continua o mesmo e na mesma
+posição em pixels (rolagem interna 2.720 → 3.128) e o aviso oferece "Mostrar".
+
+**Defeitos encontrados na validação e corrigidos.**
+
+- "Mostrar" podia chegar à linha sem destaque quando já havia um quadro
+  agendado: a janela era desenhada na posição antiga e a linha de destino não
+  estava na tela. `irParaVideo` cancela o quadro pendente e desenha em torno da
+  posição nova; o destaque passou a ser lembrado por id, para que uma linha
+  recriada nos 2,6 s seguintes continue destacada.
+- A faixa de atividade não saía quando a fila ficava vazia: o polling de
+  trabalhos para e ninguém mais a redesenhava. A faixa ganhou um temporizador
+  próprio para a permanência de 6 s.
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`resultado-importacao` passou a esperar "1 de 3 importados" na faixa, e
+`leitura-grade` passou a interceptar também a URL do painel de leitura, que
+agora leva `?desatualizado=1`.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado. A suíte nova não cobre
+  tela estreita.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- A medição mostra este ambiente, não a máquina do proprietário.
+- Sem PR. Testes e medição são pré-homologação; o aceite humano está pendente.
+- Fora do escopo desta fatia e **não** alterados: o texto "null" em item de
+  playlist/lote sem vídeo na Biblioteca (fatia 3) e o rodapé "1 vídeos
+  carregados" com um único resultado.
+
+**Próxima ação:** fatia 2 (estado por vídeo: problemas 2 e 6), depois as
+fatias 3 e 4, na mesma branch e sem pausar. A fatia 4 precisa tentar entrada
+de mouse real (xdotool/Xvfb ou equivalente) e dizer com clareza se não for
+possível.
+
+> A seção abaixo (F7) passa a ser registro. A situação vigente é a desta
+> seção.
+
 ## Entrega — F7 do pedido: "Selecionar todos os resultados", subtítulo, notificações persistentes e modularização (18/12/2026; implementada; aceite humano pendente)
 
 Em 18/12/2026, sobre a entrega dos ajustes da revisão F6 (`6ce8dcb`), o

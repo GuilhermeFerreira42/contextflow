@@ -671,7 +671,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function linha(video, indice) {
     const tr = document.createElement('tr');
     tr.dataset.id = video.id;
+    tr.dataset.indice = String(indice);
     tr.setAttribute('aria-rowindex', String(indice + 2));
+    if (destaques.has(video.id)) tr.dataset.destaque = 'true';
 
     // 1. seleção
     const tdSelecao = document.createElement('td');
@@ -680,7 +682,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     caixa.type = 'checkbox';
     caixa.setAttribute('aria-label', `Selecionar ${video.titulo}`);
     caixa.checked = selecionados.has(video.id);
-    caixa.addEventListener('click', evento => selecionar(video, indice, evento));
+    // O índice vem do nó, não do fecho: a linha é reaproveitada quando um
+    // vídeo novo entra acima dela e a posição muda sem recriar o elemento.
+    caixa.addEventListener('click', evento => selecionar(video, Number(tr.dataset.indice), evento));
     tdSelecao.append(caixa);
 
     // 2. vídeo: miniatura + título + resumo (leitura principal)
@@ -926,12 +930,21 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   /**
    * Destaque temporário da linha localizada. Puro efeito visual: não muda
    * seleção, filtro nem dados; some sozinho via CSS (`animation`).
+   *
+   * O destaque é lembrado por id, não pelo nó: se a linha for recriada nos
+   * 2,6 s seguintes (outro vídeo entrou, a janela foi redesenhada), a nova
+   * linha nasce destacada e o tempo não recomeça.
    */
+  const destaques = new Map(); // id do vídeo -> temporizador
   function destaqueTemporario(id) {
+    clearTimeout(destaques.get(id));
+    destaques.set(id, setTimeout(() => {
+      destaques.delete(id);
+      const atual = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+      if (atual) delete atual.dataset.destaque;
+    }, 2600));
     const tr = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
-    if (!tr) return;
-    tr.dataset.destaque = 'true';
-    setTimeout(() => { delete tr.dataset.destaque; }, 2600);
+    if (tr) tr.dataset.destaque = 'true';
   }
 
   function textoTd(texto, classe) {
@@ -1007,13 +1020,18 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const chaveLinha = video.chaveLinha ?? video.id;
       const anterior = linhasAtuais.get(chaveLinha);
       const reutilizavel = anterior?.video === video
-        && anterior.indice === indice
         && anterior.altura === altura
         && anterior.versaoPrevias === versaoPrevias;
       // `provisorio` vem marcado em `itensVisiveis`; a linha não tem id de
       // vídeo e por isso não passa por seleção, painel ou link.
       const elemento = reutilizavel ? anterior.elemento
         : video.provisorio ? linhaProvisoria(video) : linha(video, indice);
+      if (reutilizavel && anterior.indice !== indice) {
+        // Vídeo novo entrou acima: a linha desceu uma posição e o nó continua
+        // o mesmo (rolagem da célula, foco e destaque preservados).
+        elemento.dataset.indice = String(indice);
+        elemento.setAttribute('aria-rowindex', String(indice + 2));
+      }
       proximas.set(chaveLinha, { video, indice, elemento, altura, versaoPrevias });
       nodes.push(elemento);
       if (indice >= primeiroVisivel && indice < ultimoVisivel) visiveis.push(elemento);
@@ -1274,6 +1292,230 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return Math.max(0, indice * alturaLinha() - ancora.deslocamento);
   }
 
+  /* ------------------------------------- atualização por linha (SPEC f8) */
+
+  /**
+   * Sequência das inserções. Duas chamadas ao mesmo tempo (um lote e um vídeo
+   * avulso) aplicariam posições calculadas sobre listas diferentes; em fila,
+   * cada resposta é aplicada sobre a lista que a anterior deixou.
+   */
+  let filaInsercao = Promise.resolve();
+  let timerOpcoes = null;
+
+  /**
+   * Vídeos que acabaram de entrar (ou de mudar): a linha vai para o lugar que
+   * a ordenação manda, SEM recarregar a lista.
+   *
+   * A posição é do motor (`/api/biblioteca/posicao`), com os MESMOS filtros e
+   * ordenação da lista — a interface não reimplementa a regra de ordem.
+   * Devolve o que aconteceu com cada vídeo para quem chama decidir os avisos.
+   */
+  function inserirVideos(ids) {
+    const unicos = [...new Set((ids ?? []).filter(Boolean))];
+    const vez = filaInsercao.then(() => aplicarEntradas(unicos));
+    filaInsercao = vez.catch(() => {});
+    return vez;
+  }
+
+  async function aplicarEntradas(ids) {
+    const resultado = { novos: [], inseridos: [], atualizados: [], escondidos: [], foraDaTela: [], recarregou: false };
+    if (!ids.length) return resultado;
+    /*
+     * Ordenar por um campo que o resumo muda ("Conteúdo do resumo", "Situação
+     * do resumo"): a linha pode ter de trocar de lugar e o motor não calcula
+     * posição para essas ordenações. Recarrega, ancorado.
+     */
+    if (ordenacao === 'resumo' || ordenacao === 'resumo_estado') {
+      await carregar();
+      resultado.recarregou = true;
+      return resultado;
+    }
+    const geracaoAtual = geracao;
+    const p = consulta();
+    p.set('videoIds', ids.join(','));
+    let resposta;
+    try {
+      resposta = await api(`/api/biblioteca/posicao?${p}`);
+    } catch {
+      // Sem a posição do motor não se inventa lugar: recarrega a lista.
+      await carregar();
+      resultado.recarregou = true;
+      return resultado;
+    }
+    if (geracaoAtual !== geracao) {
+      // A consulta mudou no meio do caminho (filtro, busca, ordenação): a
+      // recarga que houve pode ter sido pedida antes de o vídeo existir.
+      await carregar();
+      resultado.recarregou = true;
+      return resultado;
+    }
+
+    const altura = alturaLinha();
+    const naTela = viewport.offsetParent !== null;
+    /*
+     * Âncora: a primeira linha visível, em coordenadas de `itens` (as
+     * provisórias ficam antes de todas, então o índice pode ser negativo).
+     * Linha inserida ACIMA da âncora empurraria a leitura uma linha para
+     * baixo; para a lista não pular, o scrollTop compensa exatamente a altura
+     * da linha. Linha inserida na área visível ou abaixo dela não mexe em
+     * nada: as de baixo descem, como numa lista comum.
+     */
+    const ancora = naTela ? capturarAncora() : null;
+    const indiceVisivel = ancora ? itensVisiveis().findIndex((v) => (v.chaveLinha ?? v.id) === ancora.chave) : -1;
+    const provisoriasNaFrente = itensVisiveis().length - itens.length;
+    let indiceAncora = indiceVisivel < 0 ? -1 : indiceVisivel - provisoriasNaFrente;
+    let acima = 0;
+    let semLinha = false;
+    const posicoes = new Map();
+
+    const entradas = [...resposta.itens].sort((a, b) => (a.posicao ?? Number.MAX_SAFE_INTEGER) - (b.posicao ?? Number.MAX_SAFE_INTEGER));
+    for (const { video, posicao } of entradas) {
+      if (!video) continue;
+      if (posicao === null) {
+        resultado.escondidos.push({ videoId: video.id, titulo: video.titulo });
+        continue;
+      }
+      posicoes.set(video.id, posicao);
+      const anterior = itens.findIndex((v) => v.id === video.id);
+      if (anterior < 0) resultado.novos.push(video);
+      if (anterior >= 0 && anterior === posicao) {
+        // Mesmo lugar: só o conteúdo muda (título, transcrição, situação).
+        itens[anterior] = video;
+        linhasAtuais.delete(video.id);
+        resultado.atualizados.push(video);
+        continue;
+      }
+      if (anterior >= 0) {
+        // Mudou de lugar: sai de onde estava e entra na posição nova.
+        itens.splice(anterior, 1);
+        if (indiceAncora >= 0) {
+          if (anterior < indiceAncora) { indiceAncora--; acima--; }
+          else if (anterior === indiceAncora) indiceAncora = -1;
+        }
+      }
+      if (posicao > itens.length) {
+        // Além da página carregada: não há linha para desenhar. Se o vídeo já
+        // estava carregado, a lista ficou com um buraco e precisa recarregar.
+        if (anterior >= 0) semLinha = true;
+        continue;
+      }
+      itens.splice(posicao, 0, video);
+      linhasAtuais.delete(video.id);
+      if (indiceAncora >= 0 && posicao < indiceAncora) { indiceAncora++; acima++; }
+      (anterior >= 0 ? resultado.atualizados : resultado.inseridos).push(video);
+    }
+    if (semLinha) {
+      await carregar();
+      resultado.recarregou = true;
+      return resultado;
+    }
+
+    total = resposta.total;
+    $('#contador').textContent = `${total} ${total === 1 ? 'vídeo' : 'vídeos'}`;
+    if (total > 0) {
+      tabela.hidden = false;
+      $('#vazio-biblioteca').hidden = true;
+    }
+    $('#carregamento-biblioteca').textContent = cursor
+      ? `${itens.length} de ${total} vídeos carregados`
+      : `${total} vídeos carregados`;
+    selecao.definirConsulta(parametrosAtuais, itens.map((v) => v.id), total);
+    if (acima && naTela) {
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + acima * altura);
+      posicaoSalva = viewport.scrollTop;
+    }
+    renderizar();
+
+    // O que entrou na área visível ganha destaque; o resto vira aviso.
+    for (const video of resultado.novos) {
+      if (estaNaTela(video.id)) destaqueTemporario(video.id);
+      else resultado.foraDaTela.push({ id: video.id, titulo: video.titulo, posicao: posicoes.get(video.id) });
+    }
+    if (resultado.novos.length) agendarOpcoes();
+    return resultado;
+  }
+
+  /** A linha do vídeo está desenhada e dentro da área visível agora? */
+  function estaNaTela(videoId) {
+    if (viewport.offsetParent === null) return false;
+    const tr = corpo.querySelector(`tr[data-id="${CSS.escape(videoId)}"]`);
+    if (!tr) return false;
+    const area = viewport.getBoundingClientRect();
+    const topo = area.top + (tabela.tHead?.offsetHeight ?? 38);
+    const r = tr.getBoundingClientRect();
+    return r.bottom > topo + 1 && r.top < area.bottom;
+  }
+
+  /** Opções de filtro (canais, playlists, coleções): relidas uma vez por rajada. */
+  function agendarOpcoes() {
+    clearTimeout(timerOpcoes);
+    timerOpcoes = setTimeout(() => { timerOpcoes = null; void carregarOpcoes(); }, 1500);
+  }
+
+  /**
+   * Um resumo terminou: só a linha do vídeo muda (SPEC f8, fatia 1).
+   *
+   * Com filtro de situação ativo ou ordenação por um campo que o resumo muda,
+   * o conjunto da lista muda e a recarga ancorada continua sendo o caminho.
+   */
+  async function atualizarAposResumo(videoId) {
+    if (!videoId) return;
+    invalidarResumos([videoId]);
+    if (situacoesSelecionadas().length || ordenacao === 'resumo' || ordenacao === 'resumo_estado') {
+      await carregar();
+      return;
+    }
+    if (!itens.some((v) => v.id === videoId)) return; // fora da página carregada
+    const geracaoAtual = geracao;
+    try {
+      const video = await api(`/api/biblioteca/${encodeURIComponent(videoId)}`);
+      if (geracaoAtual !== geracao) return;
+      const indice = itens.findIndex((v) => v.id === videoId);
+      if (indice < 0) return;
+      itens[indice] = video;
+      linhasAtuais.delete(videoId);
+      renderizar();
+    } catch {
+      // Vídeo removido no meio do caminho: um resumo não muda a lista.
+    }
+  }
+
+  /**
+   * Leva até o vídeo: rola até a linha quando ela está carregada; quando não
+   * está e a posição é conhecida, carrega até ela (no máximo 4 páginas) sem
+   * tocar em filtros; fora disso, usa a busca por título que já existe.
+   */
+  async function irParaVideo(video, posicao, { selecionar = false } = {}) {
+    if (!video) return false;
+    let indice = itens.findIndex((v) => v.id === video.id);
+    if (indice < 0 && Number.isInteger(posicao) && posicao >= 0 && cursor && !carregando && !falhaPagina) {
+      await carregarMais(Math.min(posicao + 1, itens.length + 4 * PAGINA));
+      indice = itens.findIndex((v) => v.id === video.id);
+    }
+    if (indice >= 0) {
+      if (selecionar) {
+        selecao.limpar();
+        selecao.marcar(video.id);
+      }
+      viewport.scrollTop = Math.max(0, indice * alturaLinha() - alturaLinha());
+      posicaoSalva = viewport.scrollTop;
+      // A janela é desenhada em torno da posição nova. Um quadro já agendado
+      // (fim de `carregarMais`, rolagem) traria a posição antiga: a linha
+      // não estaria na tela para receber o destaque.
+      if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }
+      posicaoPendente = null;
+      ancoraAltura = null;
+      linhasAtuais = new Map();
+      renderizar();
+      atualizarSelecao();
+      destaqueTemporario(video.id);
+      return true;
+    }
+    $('#busca').value = video.titulo ?? '';
+    await carregar({ reset: true });
+    return false;
+  }
+
   async function carregar({ reset = false, manterAviso = false } = {}) {
     const ancora = reset ? null : capturarAncora();
     const posicao = reset ? 0 : (viewport.offsetParent === null ? posicaoSalva : viewport.scrollTop);
@@ -1294,7 +1536,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       geracaoResumos++;
     }
     viewport.setAttribute('aria-busy', 'true');
-    $('#carregamento-biblioteca').textContent = 'Carregando vídeos…';
+    // Recarga ancorada (vídeo novo, resumo concluído) não é "carregar de novo":
+    // o rodapé fica como está para a lista não piscar. Trocar filtro ou busca
+    // continua anunciando o carregamento.
+    if (reset) $('#carregamento-biblioteca').textContent = 'Carregando vídeos…';
     try {
       const resposta = await api(`/api/biblioteca?${parametrosAtuais}`, { signal: controle.signal });
       if (atual !== geracao) return;
@@ -2359,26 +2604,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       atualizarSelecao();
     },
 
-    abrirVideo(video) {
-      if (!video) return;
-      // 1. já está carregado? rola até ele, sem tocar em filtros.
-      const naLista = itens.find((v) => v.id === video.id);
-      const indice = itens.findIndex((v) => v.id === video.id);
-      if (naLista && indice >= 0) {
-        selecao.limpar();
-        selecao.marcar(naLista.id);
-        viewport.scrollTop = Math.max(0, indice * alturaLinha() - alturaLinha());
-        posicaoSalva = viewport.scrollTop;
-        linhasAtuais = new Map();
-        renderizar();
-        atualizarSelecao();
-        destaqueTemporario(naLista.id);
-        return;
-      }
-      // 2. fora da página: usa a busca existente com o título do vídeo.
-      $('#busca').value = video.titulo ?? '';
-      void carregar({ reset: true });
-    },
+    /** "Localizar vídeo" (árvore lateral): rola até a linha e a seleciona. */
+    abrirVideo(video) { return irParaVideo(video, undefined, { selecionar: true }); },
+    /** "Mostrar" (aviso de vídeo novo fora da área visível): rola até a linha. */
+    irParaVideo,
+    estaNaTela,
+    /** Vídeos novos ou alterados, inseridos no lugar certo sem recarregar a lista. */
+    inserirVideos,
+    /** Resumo concluído: só a linha do vídeo é atualizada. */
+    atualizarAposResumo,
     /**
      * Marca o resumo em cache dos vídeos como obsoleto (nova versão, fixação,
      * remoção) e volta a ler só as linhas da janela. O texto anterior fica na

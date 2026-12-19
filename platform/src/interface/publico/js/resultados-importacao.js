@@ -49,6 +49,24 @@ export function resumoCategorias(contadores, { comFila = false } = {}) {
     .join(' · ');
 }
 
+/**
+ * Números do lote para a faixa de atividade: "3 de 6 importados, 1 já existia".
+ * Só as categorias com contagem aparecem, na ordem em que o usuário as entende.
+ */
+export function numerosDoLote(contadores) {
+  const c = contadores ?? {};
+  const total = Number(c.total ?? 0);
+  if (total <= 0) return '';
+  const partes = [`${Number(c.adicionados ?? 0)} de ${total} importados`];
+  const jaExistentes = Number(c.jaExistentes ?? 0);
+  if (jaExistentes > 0) partes.push(`${jaExistentes} ${jaExistentes === 1 ? 'já existia' : 'já existiam'}`);
+  const atualizados = Number(c.atualizados ?? 0);
+  if (atualizados > 0) partes.push(`${atualizados} ${atualizados === 1 ? 'atualizado' : 'atualizados'}`);
+  const falhos = Number(c.falhos ?? 0);
+  if (falhos > 0) partes.push(`${falhos} ${falhos === 1 ? 'falhou' : 'falharam'}`);
+  return partes.join(', ');
+}
+
 /** "Lendo playlist · 12 itens encontrados" — enquanto o total não é conhecido. */
 export function lendoPlaylist(contadores) {
   const n = Number(contadores?.total ?? 0);

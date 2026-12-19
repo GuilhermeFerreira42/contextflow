@@ -256,7 +256,8 @@ try {
       const b = document.querySelector('#atividade-biblioteca .faixa-atividade-barra');
       return b && b.getAttribute('aria-valuenow') === '33';
     });
-    assert.match(await faixa.textContent(), /processando itens · 1\/3/i);
+    // SPEC f8, fatia 1: a faixa mostra os números do lote ("N de M importados").
+    assert.match(await faixa.textContent(), /processando itens · 1 de 3 importados/i);
     await page.waitForFunction(id => /33%/.test(document.querySelector(`.acompanhamento-item[data-id="${id}"] .acompanhamento-situacao`)?.textContent ?? ''), pai.id);
     await irPara('importacoes');
     await page.waitForFunction(id => /1\/3 itens/.test(document.querySelector(`tr.trabalho[data-id="${id}"] .trabalho-meta`)?.textContent ?? ''), pai.id);

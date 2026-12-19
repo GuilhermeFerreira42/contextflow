@@ -1,3 +1,51 @@
+# Retomada vigente — F8, fatia 1: a Biblioteca se atualiza por linha — 19/12/2026
+
+Base `e8e5b76` (entrega do vídeo da F7), branch `arena/031ac07a-contextflow`,
+enviada ao GitHub; sem PR. Em 19/12/2026 o proprietário autorizou a execução
+autônoma, em quatro fatias, dos sete problemas que relatou: 3 e 7 nesta fatia,
+2 e 6 na fatia 2, 4 e 5 na fatia 3, 1 na fatia 4. A
+[SPEC da fatia 1](../../docs/specs/f8-atualizacao-biblioteca-por-linha.md) foi
+escrita antes de qualquer mudança de comportamento; implementação, testes,
+validação, documentação canônica e este registro entram em um único commit.
+
+O que mudou: o vídeo novo entra na posição que a ordenação manda, sem
+recarregar a lista (`GET /api/biblioteca/posicao`, mesmos filtros e ordenação
+da listagem), com destaque de 2,6 s quando está na área visível, aviso com
+"Mostrar" quando está fora dela e o aviso "Abrir na Biblioteca" quando o
+filtro o esconde; cada item de playlist ou lote entra assim que termina; a
+faixa de atividade mostra os números do lote ("3 de 6 importados, 1 já
+existia") e sai 6 s depois do último trabalho ativo; resumo concluído
+atualiza só a linha do vídeo; a grade deixa de carregar a transcrição ao ler
+o resumo (`?desatualizado=1` só no painel de leitura).
+
+Validação em Linux (Node v22.22.3, Chromium headless 158.0.8127.0, provedor
+HTTP controlado, ingestão simulada): 412 testes aprovados e nenhum ignorado
+(22 novos), 20 suítes E2E com 229 de 230 cenários aprovados — a única falha é
+"Arrastar por toque em tela estreita" em `ordem-colunas`, que também ocorre
+na base `e8e5b76` neste ambiente e na máquina do proprietário (assunto da fatia
+4); typecheck, build e fumaça OK. Medição com 1.200 vídeos: lote de 6 passou
+de 48 para 28 pedidos à API e de 4 para 0 recargas da lista; 5 resumos, de 73
+para 28 pedidos e de 5 para 0 recargas; lote com a lista no meio, de 37 para
+26, sem mover o vídeo que estava em leitura.
+
+Limitações: nenhum serviço real; medido só no Chromium headless em Linux;
+Windows não executado; `typecheck` não cobre o JavaScript da interface; a
+medição mostra este ambiente, não a máquina do proprietário. Detalhes no
+[estado canônico](../../docs/estado-atual.md) e na SPEC (§7).
+
+Evidências (fora do Git): `f8-fatia1-2026-12-19/` — `capturas/` (quatro
+capturas da suíte nova), `e2e-logs/` (saída das 20 suítes) e `medicao/`
+(`medicao-antes.json`, `medicao-depois.json`, `medir.mjs`).
+
+Próxima ação: fatia 2 (estado por vídeo: problemas 2 e 6), depois as fatias 3
+e 4, na mesma branch e sem pausar. A fatia 4 precisa tentar entrada de mouse
+real (xdotool/Xvfb ou equivalente) e dizer com clareza se não for possível. A
+aceitação da F7 continua pendente e intocada.
+
+---
+
+> Registro de 19/12/2026: a situação vigente é a da seção acima (F8, fatia 1).
+
 # Retomada vigente — F7 do pedido: selecionar todos os resultados, subtítulo, notificações e modularização — 18/12/2026
 
 Base `6ce8dcb` (ajustes da revisão F6), branch `arena/031ac07a-contextflow`,

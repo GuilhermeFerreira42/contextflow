@@ -160,6 +160,20 @@ inválido é 422) → `{ itens, proximoCursor, naoLidas, total }`, `POST
 coleções ou trabalhos, e a notificação não guarda chave de provedor, comando,
 transcrição, texto de resumo, endpoint nem mensagem bruta de erro.
 
+**Atualização da Biblioteca por linha (SPEC `f8-atualizacao-biblioteca-por-linha`,
+fatia 1).** `GET /api/biblioteca/posicao` aceita os MESMOS filtros e ordenação de
+`GET /api/biblioteca`, mais `videoIds` (1 a 100 ids separados por vírgula), e
+devolve `{ total, itens: [{ videoId, posicao, video }] }`: `posicao` é o índice
+base zero no conjunto filtrado e ordenado, com o mesmo desempate da listagem
+(`criado_em` e `id`), e vem `null` quando o filtro esconde o vídeo ou ele não
+existe (`video` vem `null` quando não existe). Ordenar por `resumo` ou
+`resumo_estado` é 422 — a interface recarrega a lista, ancorada. A rota é
+literal e vem antes de `/api/biblioteca/:id`. A expressão SQL da ordenação é
+uma função única (`expressaoDaOrdenacao`), usada pela listagem e pelo cálculo
+de posição. `GET /api/biblioteca/:id/resumo` só carrega a transcrição (para
+calcular `desatualizado`) quando o cliente pede `?desatualizado=1`; sem o
+parâmetro, a resposta não traz esse campo. Nenhuma migração.
+
 **Uma única fonte de verdade por dado.** Nenhum módulo importa detalhes internos de
 outro: a comunicação passa por contratos explícitos exportados pela API pública do módulo.
 

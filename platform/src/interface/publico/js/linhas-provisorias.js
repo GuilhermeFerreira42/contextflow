@@ -10,12 +10,13 @@ import { FASES } from './faixa-atividade.js';
  *   3. a cada ciclo da fila a provisória recebe o que o motor já sabe
  *      (título, miniatura, videoId) — sem segunda fila e sem inventar dados;
  *   4. quando o vídeo existe na API, a provisória sai e a linha real ocupa o
- *      lugar dela (reconciliação por `videoId`, sem duplicar);
+ *      lugar que a ordenação manda (reconciliação por `videoId`, sem
+ *      duplicar e sem recarregar a lista);
  *   5. em falha, a provisória sai e o aviso aponta Importações.
  *
  * A provisória é só apresentação: quem decide é o trabalho na fila.
  */
-export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, carregarBiblioteca, anunciarEntrada }) {
+export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anunciarVideos }) {
   const acompanhamentoProvisorio = new Map();
   const CHAVE_IMPORTACOES = 'contextflow.importacoes-acompanhadas';
 
@@ -79,9 +80,14 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, carrega
     }
   }
 
+  /**
+   * O trabalho terminou. Devolve `true` quando havia linha provisória para
+   * reconciliar; `false` quando o trabalho não era acompanhado por aqui (a
+   * quem chama cabe inserir o vídeo, se houver).
+   */
   async function reconciliar(t) {
     const acompanhamento = acompanhamentoProvisorio.get(t.id);
-    if (!acompanhamento) return;
+    if (!acompanhamento) return false;
     acompanhamentoProvisorio.delete(t.id);
     guardar();
 
@@ -104,17 +110,17 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, carrega
             `Vídeo importado, mas não entrou na coleção: ${erro.message}`;
         }
       }
-      // A provisória só sai depois que a Biblioteca recarregar; a deduplicação
-      // por `videoId` evita piscar uma linha a menos no intervalo.
+      // A provisória sai quando a linha real entra no lugar que a ordenação
+      // manda (SPEC f8, fatia 1) — sem recarregar a lista. A deduplicação por
+      // `videoId` evita piscar uma linha a menos no intervalo.
       bibliotecaUI.atualizarProvisoria(acompanhamento.chave, { estado: 'concluido', videoId });
-      await carregarBiblioteca();
+      await anunciarVideos([{ videoId, titulo: t.resultado?.video?.titulo ?? t.titulo }]);
       bibliotecaUI.removerProvisoria(acompanhamento.chave);
       const aviso = $('#resultado-biblioteca');
       if (!acompanhamentoProvisorio.size && aviso.textContent === 'Importação na fila. A linha provisória está no topo da Biblioteca.') {
         aviso.textContent = '';
         delete aviso.dataset.tipo;
       }
-      await anunciarEntrada(videoId, t.resultado?.video?.titulo ?? t.titulo);
     } else {
       // Falhou/cancelou: sai a provisória (o registro fica em Importações) e o
       // usuário é avisado, sem modal e sem tirá-lo da tela.
@@ -123,15 +129,15 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, carrega
       if (t.videoIdBiblioteca) {
         // Vídeo gravado sem legenda: entrou na Biblioteca, parcial, com motivo.
         aviso.textContent = `O vídeo entrou na Biblioteca sem transcrição: ${t.resultado?.transcricao?.motivo ?? t.erro ?? 'veja os detalhes em Importações.'}`;
-        await carregarBiblioteca();
-        await anunciarEntrada(t.videoIdBiblioteca, t.resultado?.video?.titulo ?? t.titulo);
+        await anunciarVideos([{ videoId: t.videoIdBiblioteca, titulo: t.resultado?.video?.titulo ?? t.titulo }]);
       } else {
+        // Nada entrou na Biblioteca: a lista não tem o que atualizar.
         aviso.textContent = t.estado === 'cancelado'
           ? 'Importação cancelada. O registro continua em Importações.'
           : `A importação falhou: ${t.erro ?? 'veja os detalhes em Importações.'}`;
-        await carregarBiblioteca();
       }
     }
+    return true;
   }
 
   return { seguir, ids, remover, restaurar, sincronizar, reconciliar };

@@ -348,7 +348,9 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     try {
       const [catalogo, grade, hist] = await Promise.all([
         estilosUI.garantir().then(lido => ({ estilos: lido.estilos }), erro => ({ erro })),
-        api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`),
+        // `desatualizado=1`: só o painel precisa saber se a transcrição mudou
+        // desde a versão; a grade não paga essa leitura (SPEC f8, fatia 1).
+        api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo?desatualizado=1`),
         api(`/api/resumos/${encodeURIComponent(video.id)}`),
       ]);
       if (geracao !== pedido) return;

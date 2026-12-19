@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Video, Colecao, AcaoLote } from '@contextflow/compartilhado';
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
-import { CAMPOS_ORDENACAO, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { CAMPOS_ORDENACAO, type FiltroBiblioteca, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
 import { SITUACOES_RESUMO, type SituacaoResumo, type SituacaoResumoId } from './situacao-resumo.ts';
 import type { RepositorioColecoes } from '../../persistencia/repositorio-colecoes.ts';
 
@@ -75,6 +75,18 @@ export class ServicoBiblioteca {
   async listarIds(entrada: ParametrosConsulta): Promise<{ ids: string[]; total: number }> {
     const ids = await this.#repositorio.listarIds(this.#filtro(entrada));
     return { ids, total: ids.length };
+  }
+  /**
+   * Posição de cada vídeo no conjunto filtrado e ordenado (SPEC f8, fatia 1).
+   * Os MESMOS filtros e ordenação da listagem decidem a posição; o teto de 100
+   * ids mantém a consulta barata e a URL dentro do limite do servidor.
+   */
+  async posicoes(entrada: ParametrosConsulta, ids: string[]): Promise<PosicoesBiblioteca> {
+    const validos = validarIds(ids);
+    if (validos.length > 100) throw new ErroValidacao('Informe no máximo 100 vídeos por consulta de posição.');
+    if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
+    if (entrada.ordenacaoDirecao && !['asc', 'desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
+    return this.#repositorio.posicoes(this.#filtro(entrada), validos);
   }
   async obter(id: string): Promise<Video> {
     const video = await this.#repositorio.porId(id);

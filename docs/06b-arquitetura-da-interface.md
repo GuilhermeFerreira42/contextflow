@@ -43,7 +43,7 @@ platform/src/interface/publico/
     ├── adicionar-link.js       janela de importação rápida
     ├── importar-lote.js        envio de lista de links colados
     ├── importacao-ui.js        formulários de Importações, mensagens e resultado
-    ├── entradas-biblioteca.js  entradas na Biblioteca, aviso de filtro, "Abrir na Biblioteca"
+    ├── entradas-biblioteca.js  entradas por linha, avisos de filtro e de fora da área visível, "Abrir na Biblioteca" e "Mostrar"
     ├── linhas-provisorias.js   linha provisória da janela Adicionar link
     ├── faixa-atividade.js      faixa de atividade da Biblioteca e rótulos de fase
     ├── resultados-importacao.js rótulos e contadores por resultado de importação
@@ -280,12 +280,12 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   e as categorias), os selos filtráveis e o "Repetir" de `falhou`, `cancelado` e
   `sem-legenda`; `acompanhamento.js` e `faixa-atividade.js` não mostram percentual
   durante a descoberta.
-- **Appearance progressiva.** `entradas-biblioteca.js` recarrega a Biblioteca quando
-  um item novo termina, ancorada no primeiro item visível (`capturarAncora` e
-  `posicaoDaAncora`, em `biblioteca.js`), e avisa em `#aviso-entrada-biblioteca`
-  quando `videoEscondidoPeloFiltro` diz que o filtro atual esconde o vídeo;
-  "Abrir na Biblioteca" abre o painel pelo id, sem limpar filtros.
-  `linhas-provisorias.js` acompanha a importação da janela Adicionar link.
+- **Appearance progressiva.** `entradas-biblioteca.js` anuncia à Biblioteca cada
+  item de playlist/lote que termina. Desde 19/12/2026 (SPEC
+  `f8-atualizacao-biblioteca-por-linha`, fatia 1) a linha entra no lugar que a
+  ordenação manda, sem recarregar a lista — ver "Atualização por linha".
+  `linhas-provisorias.js` acompanha a importação da janela Adicionar link e, ao
+  concluir, troca a provisória pela linha real.
 - **Organização.** `aplicacao.js` ficou com estado da sessão, navegação, costura
   entre módulos e boot; `importacao-ui.js` responde pelos formulários de Importações
   e pela mensagem de resultado do último trabalho pedido ali.
@@ -350,6 +350,38 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   de 5.000.
 - **Subtítulo.** O parágrafo do cabeçalho da Biblioteca foi removido;
   `.topo-tela-sem-descricao` ajusta o espaçamento.
+
+### Atualização por linha (SPEC `f8-atualizacao-biblioteca-por-linha`, fatia 1)
+
+- **Entrada por linha.** `biblioteca.js` (`inserirVideos` → `aplicarEntradas`)
+  pergunta ao motor a posição de cada vídeo novo (`GET /api/biblioteca/posicao`,
+  mesmos filtros e ordenação da lista) e insere a linha no lugar, sem recarregar
+  a lista. As inserções são enfileiradas: duas respostas ao mesmo tempo se
+  aplicariam sobre listas diferentes. Linha na área visível ganha destaque de
+  fundo por 2,6 s (`data-destaque`, lembrado por id, para sobreviver a uma
+  linha recriada); linha acima da área visível soma a altura dela ao `scrollTop`
+  interno, para o conteúdo ficar parado, e vai para o aviso; linha abaixo só vai
+  para o aviso; vídeo que o filtro esconde não mexe na lista. Vídeo já presente
+  que sai da página carregada, ordenação por `resumo`/`resumo_estado` e filtro
+  de situação com resumo concluído continuam recarregando, ancorados e sem
+  "Carregando vídeos…".
+- **Avisos.** `entradas-biblioteca.js` (`registrarVideos`, `anunciarEntradas`)
+  acumula em `#aviso-entrada-biblioteca` os vídeos novos ainda não vistos:
+  "N vídeos novos entraram na Biblioteca, fora da área visível." com
+  **"Mostrar"** (`mostrarForaDaTela` → `irParaVideo`, que carrega até a posição
+  quando ela está além da página carregada) e, para o vídeo que o filtro
+  esconde, "… mas o filtro atual não o mostra." com "Abrir na Biblioteca". O
+  aviso sai sozinho quando todos ficam visíveis (rolagem ou "Mostrar") ou quando
+  é dispensado.
+- **Resumo concluído.** `atualizarAposResumo(videoId)` lê o vídeo e o resumo
+  dele e redesenha só aquela linha; a árvore lateral e as opções de filtro só
+  são relidas quando vídeos entram (`agendarArvore`, uma vez por rajada).
+- **Faixa de atividade.** `faixa-atividade.js` mostra os números do lote
+  (`numerosDoLote`, em `resultados-importacao.js`) e guarda o resultado final
+  por 6 s depois do último trabalho ativo, com temporizador próprio — o polling
+  de trabalhos para quando a fila fica vazia.
+- **Leitura do resumo.** A grade pede `GET /api/biblioteca/:id/resumo` sem
+  `desatualizado`; só `painel-leitura.js` pede `?desatualizado=1`.
 
 ## Árvore lateral
 

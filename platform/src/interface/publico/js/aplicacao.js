@@ -112,7 +112,11 @@ function mostrarTela(nome) {
   // Cada tela busca o que precisa ao ser aberta: a Biblioteca reflete a última
   // importação sem exigir recarregar a página. A promise é devolvida para
   // quem precisa esperar a lista (ex.: "Abrir na Biblioteca").
-  if (nome === 'biblioteca') return carregarBiblioteca();
+  if (nome === 'biblioteca') {
+    // Vídeo novo avisado como "fora da área visível" pode já estar à vista
+    // quando o usuário volta para a Biblioteca.
+    return carregarBiblioteca().then(() => { entradasUI.conferirVisiveis(); });
+  }
   if (nome === 'importacoes') {
     void importacaoUI.carregarDiagnostico();
     void carregarTrabalhos();
@@ -147,6 +151,16 @@ const bibliotecaUI = criarBiblioteca({
   aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
   estilos: estilosUI,
 });
+
+let timerArvore = null;
+/**
+ * A árvore lateral (meses, canais, playlists, coleções) muda quando vídeos
+ * entram ou saem — não quando um resumo termina. Relida uma vez por rajada.
+ */
+function agendarArvore() {
+  clearTimeout(timerArvore);
+  timerArvore = setTimeout(() => { timerArvore = null; void arvoreUI.carregar(); }, 1500);
+}
 
 async function carregarBiblioteca() {
   await Promise.all([bibliotecaUI.carregar(), bibliotecaUI.carregarOpcoes(), bibliotecaUI.carregarSituacoes()]);
@@ -217,7 +231,7 @@ const entradasUI = criarEntradasBiblioteca({
   bibliotecaUI,
   painelUI,
   mostrarTela,
-  carregarBiblioteca,
+  aoEntrarVideos: () => agendarArvore(),
 });
 
 const provisoriasUI = criarLinhasProvisorias({
@@ -225,8 +239,7 @@ const provisoriasUI = criarLinhasProvisorias({
   $,
   bibliotecaUI,
   arvoreUI,
-  carregarBiblioteca,
-  anunciarEntrada: entradasUI.anunciarEntrada,
+  anunciarVideos: entradasUI.registrarVideos,
 });
 
 const adicionarLinkUI = criarAdicionarLink({
@@ -513,13 +526,23 @@ const trabalhosUI = criarTrabalhos({
     estado.pendentes.delete(id);
     provisoriasUI.remover(id);
   },
-  // Um trabalho terminou: atualiza Biblioteca, árvore e o cartão de resumo.
+  // Um trabalho terminou: a Biblioteca muda só no que o trabalho tocou
+  // (SPEC f8, fatia 1) — sem recarregar a lista inteira.
   aoConcluir: async (t) => {
     estado.pendentes.delete(t.id);
-    if (t.tipo === 'gerar-resumo' && t.videoId) bibliotecaUI.invalidarResumos([t.videoId]);
     importacaoUI.mostrarResultadoTrabalho(t);
-    await provisoriasUI.reconciliar(t);
-    await carregarBiblioteca();
+    if (t.tipo === 'gerar-resumo') {
+      // Resumo concluído: só a linha do vídeo.
+      await bibliotecaUI.atualizarAposResumo(t.videoId);
+    } else {
+      const acompanhado = await provisoriasUI.reconciliar(t);
+      if (!acompanhado) {
+        // Importação fora da janela "Adicionar link": o vídeo entra na lista
+        // como qualquer outro. Sem vídeo na Biblioteca, nada muda.
+        const videoId = t.estado === 'concluido' ? (t.videoId ?? t.resultado?.video?.id ?? null) : t.videoIdBiblioteca;
+        if (videoId) await entradasUI.registrarVideos([{ videoId, titulo: t.resultado?.video?.titulo ?? t.titulo }]);
+      }
+    }
     // O motor criou a notificação na mesma transação que terminou o trabalho.
     void notificacoesEventos.sincronizar();
     if (['importar-playlist', 'importar-lote'].includes(t.tipo)) {
@@ -527,14 +550,14 @@ const trabalhosUI = criarTrabalhos({
       await entradasUI.anunciarEntradas([t]);
       entradasUI.esquecer(t.id);
     }
-    void arvoreUI.carregar();
+    if (t.tipo !== 'gerar-resumo') agendarArvore();
   },
   aoMudarAtivos: (ativos, acompanhados) => {
     if (restaurarAcompanhamento) {
       restaurarAcompanhamento = false;
       acompanhamentoUI.restaurarAtivos(ativos);
     }
-    desenharAtividadeBiblioteca($, ativos);
+    desenharAtividadeBiblioteca($, ativos, acompanhados);
     acompanhamentoUI.absorver(acompanhados);
     void provisoriasUI.sincronizar(ativos);
     void entradasUI.anunciarEntradas(ativos);
@@ -858,12 +881,7 @@ function ligarEventos() {
   importacaoUI.ligar();
   lembrarExpansao($('#painel-lote-importacoes'), 'importacoes');
 
-  $('#abrir-entrada-biblioteca')?.addEventListener('click', () => {
-    const videoId = $('#aviso-entrada-biblioteca')?.dataset.videoId;
-    entradasUI.fecharAviso();
-    if (videoId) void entradasUI.abrirNaBiblioteca(videoId);
-  });
-  $('#fechar-aviso-entrada')?.addEventListener('click', entradasUI.fecharAviso);
+  entradasUI.ligar();
 
   ligarLimpezaHistorico();
   ligarReparoMiniaturas();

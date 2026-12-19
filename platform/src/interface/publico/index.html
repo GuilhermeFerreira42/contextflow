@@ -295,13 +295,16 @@
           <div class="faixa-atividade" id="atividade-biblioteca" role="status" aria-live="polite" hidden></div>
           <p id="resultado-biblioteca" role="status" aria-live="polite"></p>
           <!--
-            Vídeo que acabou de entrar e o filtro atual esconde (SPEC f6, item 4).
-            A interface avisa e oferece "Abrir na Biblioteca" — que abre o painel
-            do vídeo pelo id, SEM limpar filtros, busca ou ordenação.
+            Vídeo que acabou de entrar e não está à vista (SPEC f6, item 4; SPEC
+            f8, fatia 1). O filtro atual o esconde → "Abrir na Biblioteca" abre
+            o painel do vídeo pelo id; ele está só fora da área visível →
+            "Mostrar" leva até a linha. Nada limpa filtros, busca ou ordenação.
           -->
           <div id="aviso-entrada-biblioteca" class="aviso-entrada" role="status" aria-live="polite" hidden>
             <span id="aviso-entrada-texto"></span>
             <button type="button" class="botao-secundario" id="abrir-entrada-biblioteca" data-acao="abrir-entrada">Abrir na Biblioteca</button>
+            <!-- SPEC f8, fatia 1: vídeo novo fora da área visível. -->
+            <button type="button" class="botao-secundario" id="mostrar-entrada-biblioteca" data-acao="mostrar-entrada" hidden>Mostrar</button>
             <button type="button" class="botao-icone" id="fechar-aviso-entrada" aria-label="Dispensar aviso" title="Dispensar aviso">✕</button>
           </div>
 

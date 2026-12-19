@@ -1,41 +1,79 @@
 import { terminados } from './resultados-importacao.js';
 
 /**
- * Entradas na Biblioteca (SPEC f6, item 4).
+ * Entradas na Biblioteca (SPEC f6, item 4; SPEC f8, fatia 1).
  *
  * Cada item de playlist/lote entra na Biblioteca assim que termina de gravar,
  * enquanto os demais continuam processando. A cada ciclo da fila, os itens
- * finalizados que ainda não tínhamos visto recarregam a lista — ancorada no
- * primeiro item visível, sem mexer em filtro, ordenação, seleção ou posição.
+ * finalizados que ainda não tínhamos visto são entregues à Biblioteca, que
+ * insere a linha no lugar que a ordenação manda — sem recarregar a lista, sem
+ * mexer em filtro, ordenação, seleção ou posição de leitura.
  *
- * Se o filtro atual esconde o vídeo novo, a interface AVISA e oferece "Abrir
- * na Biblioteca" (abre o painel do vídeo pelo id). Os filtros não são limpos.
+ * O que não aparece na tela é avisado, sem limpar nada:
+ *  - vídeo que o filtro atual esconde → "Abrir na Biblioteca" (abre o painel
+ *    do vídeo pelo id);
+ *  - vídeo fora da área visível → "Mostrar" (leva até a linha).
  */
-export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostrarTela, carregarBiblioteca }) {
+export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostrarTela, aoEntrarVideos }) {
   const entradasVistas = new Map();      // trabalhoId -> ids de itens já anunciados
   const assinaturasEntradas = new Map(); // trabalhoId -> contagem já consultada
+  const foraDaTela = new Map();          // vídeo novo que o usuário ainda não viu
+  let escondido = null;                  // último vídeo escondido pelo filtro
   let anunciando = false;
+  let quadroRolagem = null;
 
   function fecharAviso() {
     const caixa = $('#aviso-entrada-biblioteca');
     if (caixa) caixa.hidden = true;
+    foraDaTela.clear();
+    escondido = null;
   }
 
-  function mostrarEntradaEscondida(videoId, titulo) {
+  /** Texto e ações do aviso seguem o que está pendente. */
+  function desenharAviso() {
     const caixa = $('#aviso-entrada-biblioteca');
     if (!caixa) return;
-    $('#aviso-entrada-texto').textContent = `${titulo ? `“${titulo}”` : 'Um vídeo novo'} entrou na Biblioteca, mas o filtro atual não o mostra.`;
-    caixa.dataset.videoId = videoId;
+    const abrir = $('#abrir-entrada-biblioteca');
+    const mostrar = $('#mostrar-entrada-biblioteca');
+    const n = foraDaTela.size;
+    if (!escondido && !n) {
+      caixa.hidden = true;
+      delete caixa.dataset.videoId;
+      return;
+    }
+    const partes = [];
+    if (n === 1) {
+      const [video] = foraDaTela.values();
+      partes.push(`${video.titulo ? `“${video.titulo}”` : 'Um vídeo novo'} entrou na Biblioteca, fora da área visível.`);
+    } else if (n > 1) {
+      partes.push(`${n} vídeos novos entraram na Biblioteca, fora da área visível.`);
+    }
+    if (escondido) {
+      partes.push(`${escondido.titulo ? `“${escondido.titulo}”` : 'Um vídeo novo'} entrou na Biblioteca, mas o filtro atual não o mostra.`);
+    }
+    $('#aviso-entrada-texto').textContent = partes.join(' ');
+    if (escondido) caixa.dataset.videoId = escondido.videoId;
+    else delete caixa.dataset.videoId;
+    if (abrir) abrir.hidden = !escondido;
+    if (mostrar) mostrar.hidden = !n;
     caixa.hidden = false;
   }
 
-  /** Um vídeo acabou de entrar: se o filtro atual o esconde, avisa (sem limpar nada). */
-  async function anunciarEntrada(videoId, titulo) {
-    if (!videoId) return;
-    try {
-      if (!(await bibliotecaUI.videoEscondidoPeloFiltro(videoId))) return;
-    } catch { /* Sem resposta do motor, não se inventa um aviso. */ }
-    mostrarEntradaEscondida(videoId, titulo);
+  /**
+   * Entrega vídeos recém-chegados à Biblioteca e atualiza os avisos.
+   * `novos` = [{ videoId, titulo }]. Devolve o resultado de `inserirVideos`.
+   */
+  async function registrarVideos(novos) {
+    const ids = (novos ?? []).map((n) => n.videoId).filter(Boolean);
+    if (!ids.length) return null;
+    const resultado = await bibliotecaUI.inserirVideos(ids);
+    // A lista recarregou: ela já mostra tudo o que passou pelo filtro.
+    if (!resultado || resultado.recarregou) return resultado;
+    for (const video of resultado.foraDaTela) foraDaTela.set(video.id, video);
+    if (resultado.escondidos.length) escondido = resultado.escondidos.at(-1);
+    desenharAviso();
+    if (resultado.novos.length) aoEntrarVideos?.(resultado.novos.length);
+    return resultado;
   }
 
   async function anunciarEntradas(trabalhos) {
@@ -51,17 +89,31 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
         let vistos = entradasVistas.get(t.id);
         if (!vistos) { vistos = new Set(); entradasVistas.set(t.id, vistos); }
         try {
-          const pagina = await api(`/api/trabalhos/${t.id}/itens?ordem=finalizados&limite=50`);
-          for (const item of pagina.itens) {
-            if (vistos.has(item.id)) continue;
-            vistos.add(item.id);
-            if (item.videoIdBiblioteca) novos.push({ videoId: item.videoIdBiblioteca, titulo: item.resultado?.video?.titulo ?? item.titulo });
+          /*
+           * Os itens vêm do que terminou por último para o primeiro. Mais de
+           * 100 podem terminar entre dois ciclos da fila, então a leitura
+           * pagina até alcançar um item já visto — e não além disso.
+           */
+          let cursor = null;
+          for (let pagina = 0; pagina < 20; pagina++) {
+            const url = `/api/trabalhos/${t.id}/itens?ordem=finalizados&limite=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+            const lote = await api(url);
+            let alcancouVisto = false;
+            for (const item of lote.itens) {
+              if (vistos.has(item.id)) { alcancouVisto = true; break; }
+              vistos.add(item.id);
+              if (item.videoIdBiblioteca) novos.push({ videoId: item.videoIdBiblioteca, titulo: item.resultado?.video?.titulo ?? item.titulo });
+            }
+            if (alcancouVisto || !lote.proximoCursor) break;
+            cursor = lote.proximoCursor;
           }
-        } catch { /* O próximo ciclo tenta de novo. */ }
+        } catch {
+          // Sem resposta: o próximo ciclo tenta de novo (a assinatura sai).
+          assinaturasEntradas.delete(t.id);
+        }
       }
       if (!novos.length) return;
-      await carregarBiblioteca();
-      for (const { videoId, titulo } of novos) await anunciarEntrada(videoId, titulo);
+      await registrarVideos(novos);
     } finally {
       anunciando = false;
     }
@@ -82,11 +134,47 @@ export function criarEntradasBiblioteca({ api, $, bibliotecaUI, painelUI, mostra
     return aberto;
   }
 
+  /** "Mostrar": leva até o vídeo novo que está mais acima na ordenação atual. */
+  async function mostrarForaDaTela() {
+    if (!foraDaTela.size) return;
+    const alvo = [...foraDaTela.values()].sort((a, b) => (a.posicao ?? Number.MAX_SAFE_INTEGER) - (b.posicao ?? Number.MAX_SAFE_INTEGER))[0];
+    const foi = await bibliotecaUI.irParaVideo(alvo, alvo.posicao);
+    // Chegou à linha: o vídeo foi visto. Sem conseguir, a busca por título
+    // assume e o aviso sai — ele deixaria de valer para a lista mostrada.
+    foraDaTela.delete(alvo.id);
+    desenharAviso();
+    return foi;
+  }
+
+  /** O usuário rolou até um vídeo avisado: o aviso não precisa mais dele. */
+  function conferirRolagem() {
+    quadroRolagem = null;
+    if (!foraDaTela.size) return;
+    let mudou = false;
+    for (const video of [...foraDaTela.values()]) {
+      if (bibliotecaUI.estaNaTela(video.id)) { foraDaTela.delete(video.id); mudou = true; }
+    }
+    if (mudou) desenharAviso();
+  }
+
+  function ligar() {
+    $('#abrir-entrada-biblioteca')?.addEventListener('click', () => {
+      const videoId = $('#aviso-entrada-biblioteca')?.dataset.videoId;
+      fecharAviso();
+      if (videoId) void abrirNaBiblioteca(videoId);
+    });
+    $('#mostrar-entrada-biblioteca')?.addEventListener('click', () => { void mostrarForaDaTela(); });
+    $('#fechar-aviso-entrada')?.addEventListener('click', fecharAviso);
+    $('#biblioteca-viewport')?.addEventListener('scroll', () => {
+      if (quadroRolagem === null) quadroRolagem = requestAnimationFrame(conferirRolagem);
+    }, { passive: true });
+  }
+
   /** O trabalho terminou: o que foi anunciado para ele não precisa ser lembrado. */
   function esquecer(trabalhoId) {
     entradasVistas.delete(trabalhoId);
     assinaturasEntradas.delete(trabalhoId);
   }
 
-  return { anunciarEntrada, anunciarEntradas, fecharAviso, abrirNaBiblioteca, esquecer };
+  return { anunciarEntradas, registrarVideos, fecharAviso, abrirNaBiblioteca, esquecer, ligar, conferirVisiveis: conferirRolagem };
 }

@@ -52,6 +52,25 @@ export interface PaginaBiblioteca {
   proximoCursor: string | null;
 }
 
+/**
+ * Um vídeo pedido e a posição dele no conjunto filtrado e ordenado — o que a
+ * interface precisa para inserir a linha no lugar certo sem recarregar a
+ * lista (SPEC f8, fatia 1).
+ */
+export interface PosicaoVideo {
+  videoId: string;
+  /** Índice base zero no conjunto; `null` quando o filtro esconde ou o vídeo não existe. */
+  posicao: number | null;
+  /** Vídeo completo (a mesma projeção da lista); `null` quando não existe. */
+  video: Video | null;
+}
+
+export interface PosicoesBiblioteca {
+  /** Tamanho do conjunto filtrado no momento da consulta. */
+  total: number;
+  itens: PosicaoVideo[];
+}
+
 export interface RepositorioBiblioteca {
   inserir(video: Video): Promise<void>;
   atualizar(video: Video): Promise<void>;
@@ -65,6 +84,12 @@ export interface RepositorioBiblioteca {
    * condições de `consultar` decidem os dois conjuntos.
    */
   listarIds(filtro: FiltroBiblioteca): Promise<string[]>;
+  /**
+   * Posição de cada vídeo no conjunto filtrado e ordenado, com o vídeo
+   * completo. A posição é a do MESMO desempate da listagem (`criado_em` e
+   * `id`), então inserir a linha em `posicao` reproduz a ordem do motor.
+   */
+  posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca>;
   contagem(): Promise<number>;
   remover(id: IdVideo): Promise<void>;
 }

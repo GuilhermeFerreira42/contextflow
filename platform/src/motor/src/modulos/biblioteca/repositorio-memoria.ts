@@ -3,7 +3,8 @@
  * Ela existe para validar o contrato — será substituída na F2 pela persistente.
  */
 import type { IdVideo, Video } from '@contextflow/compartilhado';
-import { compararVideos, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { ErroDominio } from '../../nucleo/erros.ts';
+import { compararVideos, ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
 import { idSituacaoResumo, rotuloSituacaoResumo } from './situacao-resumo.ts';
 
 /** Cópia com a situação do resumo decidida pela regra única (espelho do SQL). */
@@ -58,6 +59,23 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
 
   async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
     return this.#filtrados(filtro).map((v) => v.id);
+  }
+
+  /** Espelho do SQLite: a posição é o índice na mesma ordem de `consultar`. */
+  async posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca> {
+    const { campo } = ordemBiblioteca(filtro);
+    if (campo === 'resumo' || campo === 'resumo_estado') {
+      throw new ErroDominio('validacao', 'A posição não é calculada para esta ordenação.', 422);
+    }
+    const todos = this.#filtrados(filtro).sort((a, b) => compararVideos(a, b, filtro));
+    const ordem = new Map(todos.map((v, indice) => [v.id, indice]));
+    return {
+      total: todos.length,
+      itens: ids.map((id) => {
+        const video = this.porIdMapa.get(id) ?? null;
+        return { videoId: id, posicao: ordem.get(id) ?? null, video: video ? comSituacao(video) : null };
+      }),
+    };
   }
 
   async consultar(opcoes: { filtro: FiltroBiblioteca; cursor: string | null; limite: number }): Promise<PaginaBiblioteca> {

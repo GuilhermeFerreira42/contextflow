@@ -7,7 +7,7 @@
 import type { EstadoTranscricao, IdVideo, Video } from '@contextflow/compartilhado';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Driver } from '../../persistencia/banco.ts';
-import { ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type PosicaoVideo, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
 import { sqlEstadoResumo, sqlResumoPronto, sqlTextoResumoExibido } from '../../persistencia/resumo-exibido-sql.ts';
 import { SITUACOES_RESUMO, rotuloDaSituacao, sqlSituacaoResumo } from './situacao-resumo.ts';
 import { textoVisivel } from './texto-visivel.ts';
@@ -75,6 +75,24 @@ const COLUNAS = `id, youtube_id, titulo, canal_id, canal_nome, duracao_segundos,
                  (SELECT tr.estado FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_estado,
                  (SELECT tr.motivo FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_motivo,
                  (SELECT tr.codigo_motivo FROM transcricoes tr WHERE tr.video_id=videos.id ORDER BY tr.atualizado_em DESC LIMIT 1) AS transcricao_codigo`;
+
+/**
+ * Expressão SQL da ordenação — fonte única para a listagem paginada e para o
+ * cálculo de posição (SPEC f8, fatia 1): as duas precisam concordar, ou a
+ * linha inserida na posição informada ficaria fora da ordem da lista.
+ *
+ * `semTexto` marca a única coluna com célula vazia ("Conteúdo do resumo"),
+ * que vai para o fim nas duas direções.
+ */
+function expressaoDaOrdenacao(campo: string): { expressao: string; semTexto: string | null } {
+  const expressoes: Record<string, string> = { criado_em: 'criado_em', titulo: 'titulo COLLATE NOCASE',
+    canal: "COALESCE(canal_nome,'') COLLATE NOCASE", duracao: 'COALESCE(duracao_segundos,-1)', estado: 'estado COLLATE NOCASE',
+    resumo: `cf_texto_visivel(${sqlTextoResumoExibido('videos.id')}) COLLATE NOCASE`,
+    resumo_estado: `(${sqlSituacaoResumo('videos.id')}) COLLATE NOCASE` };
+  const expressao = expressoes[campo];
+  if (!expressao) throw new ErroDominio('validacao', 'Ordenação inválida.', 422);
+  return { expressao, semTexto: campo === 'resumo' ? `(${expressao} IS NULL OR ${expressao} = '')` : null };
+}
 
 export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   private readonly db: Driver;
@@ -231,6 +249,51 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
     return linhas.map(l => l.id);
   }
 
+  /**
+   * Posição de cada vídeo no conjunto filtrado e ordenado (SPEC f8, fatia 1).
+   *
+   * A posição é a quantidade de vídeos do conjunto que vêm ANTES do vídeo na
+   * ordem da listagem — o mesmo desempate de `consultar` (`criado_em` e `id`).
+   * Vídeo que o filtro esconde (ou que não existe) vem com `posicao: null`.
+   *
+   * Ordenar por "Conteúdo do resumo" ou "Situação do resumo" é recusado: as
+   * duas expressões são calculadas por linha e a contagem custaria o mesmo
+   * que recarregar a lista — a interface recarrega nesses casos.
+   */
+  async posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca> {
+    const { condicoes, params } = this.#condicoes(filtro);
+    const onde = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
+    const total = Number(this.db.prepare(`SELECT COUNT(*) n FROM videos ${onde}`).get(...params as never[])!.n);
+    const { campo, direcao } = ordemBiblioteca(filtro);
+    if (campo === 'resumo' || campo === 'resumo_estado') {
+      throw new ErroDominio('validacao', 'A posição não é calculada para esta ordenação.', 422);
+    }
+    const { expressao } = expressaoDaOrdenacao(campo);
+    // Na ordem descendente, quem vem antes tem valor MAIOR (o cursor da
+    // listagem usa o comparador oposto porque procura o que vem depois).
+    const comparador = direcao === 'asc' ? '<' : '>';
+    // "Vem antes" na ordem `expressao DIREÇÃO, criado_em DESC, id ASC`
+    // (para `criado_em` a ordem é `criado_em DIREÇÃO, id ASC`).
+    const antes = campo === 'criado_em'
+      ? `(criado_em ${comparador} ? OR (criado_em = ? AND id < ?))`
+      : `((${expressao}) ${comparador} ? OR ((${expressao}) = ? AND (criado_em > ? OR (criado_em = ? AND id < ?))))`;
+    const contaAntes = this.db.prepare(`SELECT COUNT(*) n FROM videos ${onde ? `${onde} AND ` : 'WHERE '}${antes}`);
+    const passaFiltro = this.db.prepare(`SELECT COUNT(*) n FROM videos ${onde ? `${onde} AND ` : 'WHERE '}videos.id = ?`);
+    const referencia = this.db.prepare(`SELECT id, criado_em, ${expressao} AS valor FROM videos WHERE id = ?`);
+
+    const itens: PosicaoVideo[] = [];
+    for (const id of ids) {
+      const video = await this.porId(id);
+      if (!video) { itens.push({ videoId: id, posicao: null, video: null }); continue; }
+      if (!Number((passaFiltro.get(...params as never[], id) as { n: number }).n)) { itens.push({ videoId: id, posicao: null, video }); continue; }
+      const ref = referencia.get(id) as { id: string; criado_em: string; valor: string | number | null };
+      const valores = campo === 'criado_em' ? [ref.criado_em, ref.criado_em, ref.id] : [ref.valor, ref.valor, ref.criado_em, ref.criado_em, ref.id];
+      const posicao = Number((contaAntes.get(...params as never[], ...(valores as never[])) as { n: number }).n);
+      itens.push({ videoId: id, posicao, video });
+    }
+    return { total, itens };
+  }
+
   async consultar(opcoes: {
     filtro: FiltroBiblioteca;
     cursor: string | null;
@@ -241,14 +304,8 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
 
     const total = Number(this.db.prepare(`SELECT COUNT(*) n FROM videos ${condicoes.length ? 'WHERE '+condicoes.join(' AND ') : ''}`).get(...params as never[])!.n);
     const { campo, direcao } = ordemBiblioteca(filtro);
-    const expressoes: Record<string, string> = { criado_em: 'criado_em', titulo: 'titulo COLLATE NOCASE',
-      canal: "COALESCE(canal_nome,'') COLLATE NOCASE", duracao: 'COALESCE(duracao_segundos,-1)', estado: 'estado COLLATE NOCASE',
-      resumo: `cf_texto_visivel(${sqlTextoResumoExibido('videos.id')}) COLLATE NOCASE`,
-      resumo_estado: `(${sqlSituacaoResumo('videos.id')}) COLLATE NOCASE` };
-    const expressao = expressoes[campo];
-    if (!expressao) throw new ErroDominio('validacao', 'Ordenação inválida.', 422);
     // Só "Conteúdo do resumo" tem célula vazia: ela vai para o fim nas duas direções.
-    const semTexto = campo === 'resumo' ? `(${expressao} IS NULL OR ${expressao} = '')` : null;
+    const { expressao, semTexto } = expressaoDaOrdenacao(campo);
     const direcaoSql = direcao === 'asc' ? 'ASC' : 'DESC';
     const comparador = direcao === 'asc' ? '>' : '<';
     if (cursor) {

@@ -1648,6 +1648,22 @@ body {
 .tabela-biblioteca tbody tr.selecionada td {
   background: var(--azul-fraco);
 }
+/* Linha que acabou de entrar na Biblioteca (SPEC f8, fatia 1): destaque de
+ * fundo por 2,6 s. Com "reduzir movimento" o fundo fica o mesmo tempo e sai
+ * de uma vez, sem animação. */
+.tabela-biblioteca tbody tr[data-destaque='true'] > td {
+  animation: destacar-entrada-biblioteca 2.6s ease-out 1;
+}
+@keyframes destacar-entrada-biblioteca {
+  0%, 60% { background: color-mix(in srgb, var(--azul) 20%, transparent); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabela-biblioteca tbody tr[data-destaque='true'] > td {
+    animation: none;
+    background: color-mix(in srgb, var(--azul) 20%, transparent);
+  }
+}
 
 /* `table-layout: fixed` distribui a sobra da tabela entre as colunas que não
  * declaram largura. Quando as demais somem, toda a sobra caía aqui: a coluna

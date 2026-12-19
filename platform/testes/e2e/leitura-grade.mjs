@@ -347,7 +347,9 @@ try {
   });
 
   await teste('Falha de leitura: erro recuperável, sem esticar a linha', async () => {
-    const rota = `**/api/biblioteca/${idDe(4)}/resumo`;
+    // O painel de leitura pede `?desatualizado=1` (SPEC f8, fatia 1): o
+    // padrão cobre a URL da grade e a do painel, com ou sem consulta.
+    const rota = `**/api/biblioteca/${idDe(4)}/resumo*`;
     await page.route(rota, r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, erro: { codigo: 'indisponivel', mensagem: 'Falha controlada.' } }) }));
     await page.reload();
     await page.waitForFunction(() => document.querySelector('tr[data-id="lg-04"] .resumo-falha'));

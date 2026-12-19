@@ -214,6 +214,22 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
      * roteador casa por caminho, na ordem de registro.
      */
     .obter('/api/biblioteca/ids', ({ requisicao }) => biblioteca.listarIds(filtroDaConsulta(requisicao.consulta)))
+    /*
+     * SPEC f8, fatia 1: posição de vídeos no conjunto filtrado e ordenado, com
+     * o vídeo completo. É o que permite à Biblioteca inserir a linha nova no
+     * lugar certo sem recarregar a lista. Rota literal antes de
+     * `/api/biblioteca/:id`, pelo mesmo motivo de `/ids`.
+     */
+    .obter('/api/biblioteca/posicao', async ({ requisicao }) => {
+      const ids = (requisicao.consulta.get('videoIds') ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+      const resultado = await biblioteca.posicoes({
+        ...filtroDaConsulta(requisicao.consulta),
+        ordenacao: requisicao.consulta.get('ordenacao') ?? undefined,
+        ordenacaoDirecao: requisicao.consulta.get('ordenacaoDirecao') ?? undefined,
+      }, ids);
+      miniaturas.aplicarEmVideos(resultado.itens.flatMap((item) => (item.video ? [item.video] : [])));
+      return resultado;
+    })
     .obter('/api/biblioteca/situacoes-resumo', () => biblioteca.listarSituacoesResumo())
     .obter('/api/biblioteca/playlists', () => biblioteca.listarPlaylists())
     .obter('/api/biblioteca/canais', () => biblioteca.listarCanais())
@@ -483,6 +499,13 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
         // entre "não existe" e "falhou".
         return { videoId: id, estado: 'pendente' as const, texto: null, provedor: null, modelo: null, atualizadoEm: null, versaoId: null, estilo: null, fixada: false };
       }
+      /*
+       * SPEC f8, fatia 1: saber se a transcrição mudou desde a versão exige
+       * carregar todos os trechos e calcular o hash (medido: ~30 ms com 15 mil
+       * trechos, por linha da grade, a cada recarga). A grade não usa esse
+       * campo; só o painel de leitura, que pede `?desatualizado=1`.
+       */
+      if (requisicao.consulta.get('desatualizado') !== '1') return resumo;
       const transcricao = await repositorioTranscricoes.porVideo(id);
       return { ...resumo, desatualizado: transcricao ? revisaoTranscricao(transcricao) !== resumo.revisaoTranscricao : true };
     });

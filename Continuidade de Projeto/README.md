@@ -20,6 +20,17 @@ humano continua pendente.
 
 ## Histórico de entregas
 
+Em 19/12/2026, o proprietário autorizou a execução autônoma, em quatro fatias,
+dos sete problemas que relatou (problemas 3 e 7 na fatia 1; 2 e 6 na fatia 2;
+4 e 5 na fatia 3; 1 na fatia 4). A fatia 1, "a Biblioteca se atualiza por
+linha", tem
+[SPEC](../docs/specs/f8-atualizacao-biblioteca-por-linha.md) própria, foi
+implementada e validada tecnicamente em 19/12/2026 na branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; o aceite do proprietário está
+pendente. Logs, capturas e medições ficam em
+`Continuidade de Projeto/f8-fatia1-2026-12-19/`, fora do Git, e o registro de
+leitura no topo de `Continuidade de Projeto/LEIA-ME.md`.
+
 Em 18/12/2026, o proprietário pediu "Selecionar todos os resultados", a remoção
 do subtítulo da Biblioteca, notificações persistentes com sino logo após a busca
 e a organização modular. A
