@@ -451,7 +451,12 @@ try {
     // Abrir o destino marca como lida: a contagem do grupo e o sino descem na hora.
     await page.locator(`#lista-notificacoes .notificacao[data-id="${alvo.id}"] .notificacao-corpo`).click();
     await page.locator('#painel-leitura').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#painel-notificacoes').isHidden(), true, 'o painel fecha ao abrir o destino');
+    // O painel de notificações fecha quando a navegação termina (o vídeo é
+    // buscado no motor). Espera-se o fechamento em vez de conferir um único
+    // instante: com o motor lento, a leitura do vídeo demora mais que a
+    // conferência, e a falha seria da medição, não do comportamento. O que se
+    // verifica continua o mesmo — o painel fecha ao abrir o destino.
+    await page.locator('#painel-notificacoes').waitFor({ state: 'hidden', timeout: 5000 });
     assert.equal(await contadorDoSino(), String(antes.naoLidas - 1));
     await page.locator('#fechar-painel').click();
     await page.locator('#painel-leitura').waitFor({ state: 'hidden' });
