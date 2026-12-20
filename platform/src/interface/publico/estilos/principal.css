@@ -2455,6 +2455,45 @@ input[type='checkbox'] {
   display: none;
 }
 
+/* Aviso flutuante das ações de leitura (SPEC 2026-12-20, §3.3): sobreposto à
+   grade, sem ocupar espaço — a lista não se move quando ele aparece. A região
+   fica sempre na árvore de acessibilidade; só a visibilidade muda. */
+.aviso-leitura {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio);
+  background: var(--grafite-800);
+  color: var(--texto-forte);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  /* Sem transição: a regra global de "menos movimento" (duração mínima em
+     `*`, com `transition-property: all` por omissão) manteria o aviso um
+     quadro visível depois de escondido. */
+  transition: none;
+}
+.aviso-leitura[data-visivel='sim'] {
+  visibility: visible;
+  opacity: 1;
+}
+.aviso-leitura[data-tipo='erro'] {
+  border-color: var(--erro);
+  box-shadow: inset 3px 0 0 var(--erro), 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+.aviso-leitura[data-tipo='sucesso'] {
+  border-color: var(--sucesso);
+}
+
 /* ------------------------------------------------ colunas ocultas */
 
 /* Cada opção do painel esconde o seu cabeçalho E as suas células: o seletor

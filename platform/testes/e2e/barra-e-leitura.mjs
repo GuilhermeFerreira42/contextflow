@@ -116,6 +116,8 @@ let browser, page;
 const falhas = [], erros = [];
 let total = 0;
 const teste = async (nome, fn) => {
+  // `APENAS=trecho` roda só os cenários cujo nome contém o trecho (depuração).
+  if (process.env.APENAS && !nome.includes(process.env.APENAS)) return;
   total++;
   try { await fn(); console.log(`PASS ${nome}`); }
   catch (e) {
@@ -649,6 +651,220 @@ try {
     assert.equal(await lerAreaDeTransferencia(), textoEsperado(id));
     await page.locator('#fechar-painel').click();
     await page.locator('#painel-leitura').waitFor({ state: 'hidden' });
+  });
+
+  /* ------------------------------------------------ 3. marcar como lido */
+
+  /** Pedidos à API durante uma ação, sem os de resumo das linhas da janela. */
+  const pedidosDurante = async (acao) => {
+    const pedidos = [];
+    const ouvir = (r) => {
+      const u = new URL(r.url());
+      if (u.pathname.startsWith('/api/') && !u.pathname.endsWith('/resumo')) pedidos.push(`${r.method()} ${u.pathname}`);
+    };
+    page.on('request', ouvir);
+    try { await acao(); } finally { page.off('request', ouvir); }
+    return pedidos;
+  };
+  const listaPronta = (total) => page.waitForFunction((n) => document.querySelector('#biblioteca-viewport')?.getAttribute('aria-busy') === 'false'
+    && document.querySelector('#contador')?.textContent.trim() === `${n} vídeos`, total);
+
+  await teste('Marcar como lido sem filtro: só o indicador muda; nós, rolagem interna, seleção de texto e foco continuam; a lista não é relida', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await esperarResumo(id);
+    const antes = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const regiao = tr.querySelector('.resumo-rolagem');
+      regiao.scrollTop = Math.floor((regiao.scrollHeight - regiao.clientHeight) / 2);
+      const faixa = document.createRange();
+      faixa.selectNodeContents(regiao.querySelectorAll('p')[2]);
+      const selecao = window.getSelection();
+      selecao.removeAllRanges();
+      selecao.addRange(faixa);
+      const botao = tr.querySelector('.alternar-lido');
+      // Quem lê com o teclado está com o foco na região do resumo.
+      regiao.focus();
+      window.__nos = { tr, regiao, img: tr.querySelector('.miniatura img'), botao, copia: tr.querySelector('.copiar-resumo') };
+      const vp = document.querySelector('#biblioteca-viewport');
+      return { scrollTop: regiao.scrollTop, texto: selecao.toString(), listaScroll: vp.scrollTop, gradeTopo: vp.getBoundingClientRect().top };
+    }, id);
+    const pedidos = await pedidosDurante(async () => {
+      await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+      await page.waitForSelector(`#corpo-biblioteca tr[data-id="${id}"][data-lido="true"]`);
+    });
+    const depois = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const n = window.__nos;
+      const botao = tr.querySelector('.alternar-lido');
+      const regiao = tr.querySelector('.resumo-rolagem');
+      const vp = document.querySelector('#biblioteca-viewport');
+      return {
+        mesmosNos: tr === n.tr && regiao === n.regiao && tr.querySelector('.miniatura img') === n.img && botao === n.botao && tr.querySelector('.copiar-resumo') === n.copia,
+        scrollTop: regiao.scrollTop,
+        texto: window.getSelection().toString(),
+        focoNaRegiao: document.activeElement === regiao,
+        pressionado: botao.getAttribute('aria-pressed'),
+        dica: botao.title,
+        listaScroll: vp.scrollTop,
+        gradeTopo: vp.getBoundingClientRect().top,
+        resultado: document.querySelector('#resultado-biblioteca').textContent,
+        aviso: document.querySelector('#aviso-leitura').dataset.visivel ?? null,
+      };
+    }, id);
+    assert.deepEqual(pedidos, [`PATCH /api/biblioteca/${id}/lido`], 'só a gravação: a lista não é relida');
+    assert.equal(depois.mesmosNos, true, 'linha, região de rolagem, miniatura e botões continuam os mesmos nós');
+    assert.equal(depois.scrollTop, antes.scrollTop, 'a rolagem interna do resumo não se move');
+    assert.equal(depois.texto, antes.texto, 'a seleção de texto continua');
+    assert.equal(depois.focoNaRegiao, true, 'o foco continua onde estava');
+    assert.equal(depois.pressionado, 'true');
+    assert.equal(depois.dica, 'Marcar como não lido');
+    assert.equal(depois.listaScroll, antes.listaScroll);
+    assert.equal(depois.gradeTopo, antes.gradeTopo);
+    assert.equal(depois.resultado, '');
+    assert.equal(depois.aviso, null);
+
+    // O segundo clique lê o estado atual (lido) e desmarca.
+    await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+    await page.waitForSelector(`#corpo-biblioteca tr[data-id="${id}"][data-lido="false"]`);
+    assert.equal(await page.locator(`tr[data-id="${id}"] .alternar-lido`).getAttribute('aria-pressed'), 'false');
+    assert.equal(contarNoBanco('SELECT COUNT(*) AS n FROM videos WHERE id = ? AND lido_em IS NOT NULL', id), 0);
+  });
+
+  await teste('Com o filtro "Não lidos": a linha marcada sai; as outras continuam os mesmos nós; a posição não muda', async () => {
+    await irParaBiblioteca(1440);
+    await page.locator('#abrir-filtros').click();
+    await page.locator('#filtro-leitura').selectOption('nao-lidos');
+    await listaPronta(620);
+    await dormir(300);
+    const id = 'bl-615';
+    await esperarResumo(id);
+    const antes = await page.evaluate(() => {
+      const vp = document.querySelector('#biblioteca-viewport');
+      const topo = vp.getBoundingClientRect().top + (document.querySelector('.tabela-biblioteca thead')?.offsetHeight ?? 38);
+      const trs = [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')];
+      window.__linhas = new Map(trs.map((tr) => [tr.dataset.id, tr]));
+      window.__ocupado = [];
+      new MutationObserver(() => window.__ocupado.push(document.querySelector('#biblioteca-viewport').getAttribute('aria-busy')))
+        .observe(vp, { attributes: true, attributeFilter: ['aria-busy'] });
+      const ancora = trs.find((tr) => tr.getBoundingClientRect().bottom > topo + 1);
+      return {
+        ids: trs.map((tr) => tr.dataset.id),
+        scrollTop: vp.scrollTop,
+        ancoraId: ancora.dataset.id,
+        ancoraTopo: ancora.getBoundingClientRect().top,
+        total: vp.dataset.total,
+      };
+    });
+    assert.ok(antes.ids.indexOf(id) > antes.ids.indexOf(antes.ancoraId), 'a linha marcada está abaixo da primeira visível');
+    const pedidos = await pedidosDurante(async () => {
+      await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+      await page.waitForFunction((alvo) => !document.querySelector(`tr[data-id="${alvo}"]`)
+        && document.querySelector('#contador')?.textContent.trim() === '619 vídeos', id);
+    });
+    const depois = await page.evaluate((alvo) => {
+      const vp = document.querySelector('#biblioteca-viewport');
+      const trs = [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')];
+      const anteriores = window.__linhas;
+      const mesmas = trs.filter((tr) => anteriores.get(tr.dataset.id) === tr).length;
+      const sumidas = [...anteriores.keys()].filter((chave) => !document.querySelector(`tr[data-id="${chave}"]`));
+      return {
+        mesmas,
+        sumidas,
+        desenhadas: trs.length,
+        scrollTop: vp.scrollTop,
+        total: vp.dataset.total,
+        carregados: vp.dataset.carregados,
+        ocupado: window.__ocupado,
+        contador: document.querySelector('#contador-selecao').textContent,
+      };
+    }, id);
+    assert.deepEqual(pedidos, [`PATCH /api/biblioteca/${id}/lido`, 'GET /api/biblioteca'], 'uma releitura silenciosa da lista');
+    assert.deepEqual(depois.sumidas, [id], 'só a linha marcada saiu');
+    assert.equal(depois.mesmas, antes.ids.length - 1, 'todas as outras linhas continuam os mesmos nós');
+    assert.equal(depois.scrollTop, antes.scrollTop, 'a posição da lista não muda');
+    assert.equal(depois.total, '619');
+    assert.equal(depois.contador, '0 selecionados · 619 resultados');
+    assert.deepEqual(depois.ocupado, [], 'a releitura não anuncia carregamento');
+    const ancoraTopo = await page.evaluate((chave) => document.querySelector(`tr[data-id="${chave}"]`).getBoundingClientRect().top, antes.ancoraId);
+    assert.equal(ancoraTopo, antes.ancoraTopo, 'a primeira linha visível continua no mesmo lugar');
+    assert.equal(contarNoBanco('SELECT COUNT(*) AS n FROM videos WHERE id = ? AND lido_em IS NOT NULL', id), 1);
+    // Tira o filtro (o painel de filtros continua aberto) e fecha o painel.
+    await page.locator('#filtro-leitura').selectOption('');
+    await listaPronta(620);
+    await page.locator('#abrir-filtros').click();
+  });
+
+  await teste('Falha ao gravar: aviso flutuante sem mover a grade; indicador reconciliado com o que o motor tem', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await esperarResumo(id);
+    const antes = await page.evaluate(() => ({
+      topo: document.querySelector('#biblioteca-viewport').getBoundingClientRect().top,
+      resultado: document.querySelector('#resultado-biblioteca').offsetHeight,
+    }));
+    const falhaAoGravar = (rota) => rota.fulfill({
+      status: 500, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, erro: { codigo: 'falha_simulada', mensagem: 'Falha simulada' } }),
+    });
+    const lerTela = () => page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const aviso = document.querySelector('#aviso-leitura');
+      const r = aviso.getBoundingClientRect();
+      const vp = document.querySelector('#biblioteca-viewport').getBoundingClientRect();
+      return {
+        texto: aviso.textContent,
+        tipo: aviso.dataset.tipo,
+        sobreGrade: r.width > 0 && r.left >= vp.left && r.right <= vp.right && r.top >= vp.top && r.bottom <= vp.bottom + 1,
+        lido: tr.dataset.lido,
+        pressionado: tr.querySelector('.alternar-lido').getAttribute('aria-pressed'),
+        topo: vp.top,
+        resultado: document.querySelector('#resultado-biblioteca').offsetHeight,
+      };
+    }, id);
+    const gravarNoBanco = (valor) => app.banco.db.prepare('UPDATE videos SET lido_em = ? WHERE id = ?').run(valor, id);
+
+    // (a) O motor não tem a marcação: o indicador continua como estava.
+    await page.route(`**/api/biblioteca/${id}/lido`, falhaAoGravar);
+    let pedidos = await pedidosDurante(async () => {
+      await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+      await page.waitForFunction(() => document.querySelector('#aviso-leitura').dataset.visivel === 'sim');
+    });
+    let m = await lerTela();
+    assert.deepEqual(pedidos, [`PATCH /api/biblioteca/${id}/lido`, `GET /api/biblioteca/${id}`], 'grava, falha e lê o vídeo para reconciliar');
+    assert.match(m.texto, /Não foi possível marcar como lido: Falha simulada/);
+    assert.equal(m.tipo, 'erro');
+    assert.equal(m.sobreGrade, true, 'o aviso fica sobre a área da grade');
+    assert.equal(m.lido, 'false');
+    assert.equal(m.pressionado, 'false');
+    assert.equal(m.topo, antes.topo, 'a grade não se move');
+    assert.equal(m.resultado, antes.resultado);
+
+    // (b) O motor tem a marcação (gravada direto no banco): o indicador é corrigido.
+    gravarNoBanco(new Date().toISOString());
+    await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+    await page.waitForFunction(() => document.querySelector('#aviso-leitura').textContent.includes('consta como lido'));
+    m = await lerTela();
+    assert.match(m.texto, /A gravação não foi confirmada, mas o vídeo consta como lido\./);
+    assert.equal(m.lido, 'true');
+    assert.equal(m.pressionado, 'true');
+
+    // (c) A releitura do vídeo também falha: nada é confirmado, o indicador não muda.
+    await page.unroute(`**/api/biblioteca/${id}/lido`);
+    await page.route(`**/api/biblioteca/${id}`, falhaAoGravar);
+    await page.route(`**/api/biblioteca/${id}/lido`, falhaAoGravar);
+    await page.locator(`tr[data-id="${id}"] .alternar-lido`).click();
+    await page.waitForFunction(() => document.querySelector('#aviso-leitura').textContent.includes('não pôde ser confirmado'));
+    m = await lerTela();
+    assert.match(m.texto, /Não foi possível marcar como não lido e o estado de leitura não pôde ser confirmado: Falha simulada/);
+    assert.equal(m.lido, 'true', 'sem confirmação, o indicador não é mudado');
+    await page.unroute(`**/api/biblioteca/${id}`);
+    await page.unroute(`**/api/biblioteca/${id}/lido`);
+
+    // O aviso some sozinho.
+    await page.waitForFunction(() => document.querySelector('#aviso-leitura').dataset.visivel === undefined, null, { timeout: 15000 });
+    assert.equal(await page.locator('#aviso-leitura').isVisible(), false);
+    gravarNoBanco(null);
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => assert.deepEqual(erros, []));

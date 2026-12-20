@@ -17,6 +17,7 @@ import { criarMenuEstilo } from './menu-estilo.js';
 import { criarSelecao } from './selecao-resultados.js';
 import { criarBarraFerramentas } from './barra-ferramentas.js';
 import { copiarComRetorno, textoPuroDe } from './copiar-texto.js';
+import { criarLeitura } from './leitura.js';
 
 export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
@@ -831,7 +832,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     alternar.title = lido ? 'Marcar como não lido' : 'Marcar como lido';
     alternar.append(icone(['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'm8.5 12 2.5 2.5 4.5-5']));
     alternar.querySelector('path:last-child')?.classList.add('marca');
-    alternar.addEventListener('click', () => { void definirLido(video.id, !lido); });
+    // O clique lê o estado ATUAL, não o do momento em que a linha foi criada:
+    // a linha é corrigida no lugar quando o motor confirma (SPEC 2026-12-20).
+    alternar.addEventListener('click', () => { void definirLido(video.id, !lidoAtual(video.id, tr)); });
+    // Clique do mouse não tira o foco da leitura nem apaga a seleção de texto
+    // (o padrão do navegador faria as duas coisas). Pelo teclado, o foco é do
+    // botão e continua nele.
+    alternar.addEventListener('mousedown', evento => evento.preventDefault());
     const linhaTitulo = document.createElement('div');
     linhaTitulo.className = 'titulo-linha';
     linhaTitulo.append(alternar, nome);
@@ -1640,35 +1647,138 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
-  /**
-   * Marca o vídeo como lido ou não lido (SPEC f8, fatia 2). O motor grava a
-   * data/hora; aqui só a linha é atualizada. Com o filtro "Leitura" ativo,
-   * quem sai do conjunto recarrega a lista ancorada.
+  /*
+   * Leitura (SPEC 2026-12-20, grupo 3): quem grava é `leitura.js` — o motor
+   * decide e devolve; a grade só aplica. O indicador nunca muda antes da
+   * confirmação do motor.
    */
-  async function definirLido(videoId, lido) {
-    try {
-      const resposta = await api(`/api/biblioteca/${encodeURIComponent(videoId)}/lido`, {
-        method: 'PATCH',
-        body: JSON.stringify({ lido }),
-      });
-      await aplicarLido(videoId, resposta.lidoEm ?? null);
-    } catch (erro) {
-      $('#resultado-biblioteca').textContent = erro.message;
-    }
+  const leitura = criarLeitura({ api, aplicar: aplicarLido });
+
+  /** Estado de leitura atual do vídeo — não o do momento em que a linha nasceu. */
+  function lidoAtual(videoId, tr) {
+    const video = itens.find(v => v.id === videoId);
+    return video ? Boolean(video.lidoEm) : tr?.dataset.lido === 'true';
   }
 
-  /** Aplica na lista o estado de leitura que o motor gravou (linha ou painel). */
+  /** Corrige só o indicador de leitura da linha: `data-lido`, `aria-pressed` e dica. */
+  function atualizarIndicadorLido(tr, lido) {
+    tr.dataset.lido = String(lido);
+    const botao = tr.querySelector('.alternar-lido');
+    if (!botao) return;
+    botao.setAttribute('aria-pressed', String(lido));
+    botao.title = lido ? 'Marcar como não lido' : 'Marcar como lido';
+  }
+
+  /** Marca o vídeo como lido ou não lido a partir da linha. */
+  const definirLido = (videoId, lido) => leitura.definir(videoId, lido);
+
+  /**
+   * Aplica na lista o estado de leitura que o motor gravou (linha ou painel).
+   *
+   * Sem filtro que tire o vídeo do conjunto, só o indicador da linha muda: o
+   * objeto do vídeo é atualizado no lugar e nenhum redesenho é agendado — a
+   * linha, a região de rolagem, a miniatura e o botão continuam os mesmos nós.
+   * Com o filtro "Leitura" em que o vídeo sai do conjunto, a lista é relida do
+   * motor de forma silenciosa.
+   */
   async function aplicarLido(videoId, lidoEm) {
-    const indice = itens.findIndex(v => v.id === videoId);
-    if (indice < 0) return; // fora da página carregada: nada a desenhar
     const filtro = $('#filtro-leitura').value;
-    if (filtro && (filtro === 'lidos') !== (lidoEm !== null)) {
-      await carregar();
+    const indice = itens.findIndex(v => v.id === videoId);
+    if (indice < 0) {
+      // Fora das páginas carregadas (marcação pelo painel): nada a desenhar.
+      // Com filtro ativo, a releitura silenciosa corrige o total.
+      if (filtro) await relerSilencioso();
       return;
     }
-    itens[indice] = { ...itens[indice], lidoEm };
-    linhasAtuais.delete(videoId);
-    agendar();
+    if (filtro && (filtro === 'lidos') !== (lidoEm !== null)) {
+      await relerSilencioso();
+      return;
+    }
+    itens[indice].lidoEm = lidoEm;
+    assinaturas.delete(itens[indice]);
+    const linha = linhasAtuais.get(videoId);
+    if (linha) atualizarIndicadorLido(linha.elemento, lidoEm !== null);
+  }
+
+  const esperar = (ms) => new Promise(ok => setTimeout(ok, ms));
+
+  /** Assinatura do conteúdo de um vídeo (chaves em ordem), para comparar duas leituras. */
+  const assinaturas = new WeakMap();
+  function assinatura(video) {
+    let valor = assinaturas.get(video);
+    if (valor === undefined) {
+      valor = JSON.stringify(video, (chave, item) => {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const ordenado = {};
+          for (const nome of Object.keys(item).sort()) ordenado[nome] = item[nome];
+          return ordenado;
+        }
+        return item;
+      });
+      assinaturas.set(video, valor);
+    }
+    return valor;
+  }
+
+  /**
+   * Relê a lista do motor sem que nada pisque: mesma consulta, mesma âncora de
+   * rolagem. As linhas cujo conteúdo não mudou continuam sendo os mesmos nós
+   * (o objeto anterior é mantido); só sai a linha que deixou o conjunto. O
+   * cache de resumos é preservado.
+   */
+  async function relerSilencioso(tentativa = 0) {
+    // Uma carga em curso (página seguinte, troca de filtro) mexe em `itens`:
+    // espera terminar para reler sobre a lista certa.
+    for (let i = 0; i < 100 && carregando; i++) await esperar(50);
+    if (carregando || tentativa > 2) return;
+    const geracaoAtual = geracao;
+    const parametros = parametrosAtuais;
+    const alvo = itens.length;
+    const lidos = [];
+    let cursorNovo = null;
+    let totalNovo = total;
+    try {
+      do {
+        const p = new URLSearchParams(parametros);
+        if (cursorNovo) p.set('cursor', cursorNovo);
+        const resposta = await api(`/api/biblioteca?${p}`, { signal: controle?.signal });
+        // A consulta mudou no meio do caminho: quem carregou por último vale.
+        if (geracaoAtual !== geracao) return;
+        // Uma carga começou durante a releitura: espera e relê de novo.
+        if (carregando) return relerSilencioso(tentativa + 1);
+        lidos.push(...resposta.itens);
+        cursorNovo = resposta.proximoCursor;
+        totalNovo = resposta.total;
+      } while (cursorNovo && lidos.length < alvo);
+    } catch (erro) {
+      if (erro.name === 'AbortError' || geracaoAtual !== geracao) return;
+      // A lista na tela continua válida; só não foi reconciliada com o motor.
+      leitura.aviso.mostrar(`Não foi possível atualizar a lista: ${erro.message}`, { tipo: 'erro' });
+      return;
+    }
+
+    const anteriores = new Map(itens.map(v => [v.id, v]));
+    itens = lidos.map(novo => {
+      const anterior = anteriores.get(novo.id);
+      return anterior && assinatura(anterior) === assinatura(novo) ? anterior : novo;
+    });
+    total = totalNovo;
+    cursor = cursorNovo;
+
+    const ancora = capturarAncora();
+    const posicao = viewport.offsetParent === null ? posicaoSalva : viewport.scrollTop;
+    atualizarContagem();
+    $('#carregamento-biblioteca').textContent = cursor
+      ? `${itens.length} de ${total} vídeos carregados`
+      : `${total} vídeos carregados`;
+    selecao.definirConsulta(parametros, itens.map(v => v.id), total);
+    const ancorada = posicaoDaAncora(ancora);
+    const destino = ancorada ?? posicao;
+    if (ancorada !== null) posicaoPendente = destino;
+    renderizar();
+    viewport.scrollTop = destino;
+    posicaoSalva = viewport.scrollTop;
+    atualizarResumoFiltros();
   }
 
   /**
@@ -1707,6 +1817,19 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return false;
   }
 
+  /** Contagem e estado vazio da lista, a partir de `total` e dos filtros ativos. */
+  function atualizarContagem() {
+    const semItens = total === 0;
+    $('#vazio-biblioteca').hidden = !semItens;
+    tabela.hidden = semItens;
+    const filtrando = Boolean($('#busca').value.trim()) || temFiltroAtivo();
+    $('#vazio-biblioteca .vazio-titulo').textContent = filtrando ? 'Nenhum vídeo encontrado' : 'Biblioteca vazia';
+    $('#vazio-biblioteca .vazio-texto').textContent = filtrando
+      ? 'Nenhum vídeo corresponde aos filtros atuais. Ajuste ou limpe os filtros.'
+      : 'Importe um vídeo pela janela "Adicionar link" ou pela tela de Importações.';
+    $('#contador').textContent = `${total} ${total === 1 ? 'vídeo' : 'vídeos'}`;
+  }
+
   async function carregar({ reset = false, manterAviso = false } = {}) {
     const ancora = reset ? null : capturarAncora();
     const posicao = reset ? 0 : (viewport.offsetParent === null ? posicaoSalva : viewport.scrollTop);
@@ -1738,16 +1861,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       total = resposta.total;
       cursor = resposta.proximoCursor;
       selecao.definirConsulta(parametrosAtuais, itens.map(v => v.id), total);
-      const semItens = total === 0;
-      $('#vazio-biblioteca').hidden = !semItens;
-      tabela.hidden = semItens;
-      $('#vazio-biblioteca .vazio-titulo').textContent = $('#busca').value.trim() || temFiltroAtivo()
-        ? 'Nenhum vídeo encontrado'
-        : 'Biblioteca vazia';
-      $('#vazio-biblioteca .vazio-texto').textContent = $('#busca').value.trim() || temFiltroAtivo()
-        ? 'Nenhum vídeo corresponde aos filtros atuais. Ajuste ou limpe os filtros.'
-        : 'Importe um vídeo pela janela "Adicionar link" ou pela tela de Importações.';
-      $('#contador').textContent = `${total} ${total === 1 ? 'vídeo' : 'vídeos'}`;
+      atualizarContagem();
       for (const th of tabela.querySelectorAll('th[data-ordenacao]')) {
         const ativo = th.dataset.ordenacao === ordenacao;
         th.setAttribute('aria-sort', ativo ? (direcao === 'asc' ? 'ascending' : 'descending') : 'none');
