@@ -4,7 +4,158 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Pedido vigente — 20/12/2026: barra de ferramentas e ações de leitura (implementado; aceite humano pendente)
+
+Em 20/12/2026 o proprietário pediu seis grupos de mudanças na Biblioteca:
+(1) barra de ferramentas em uma linha; (2) "Copiar" ao lado de "ver resumo
+completo"; (3) marcar como lido sem piscar; (4) leitura em lote com um
+controle compacto "Leitura"; (5) remoção da frase "As ações incluem todos os
+IDs selecionados, inclusive fora do filtro atual."; (6) implementação nos
+módulos adequados, testes em navegador real com dados descartáveis, capturas
+comparáveis, resultados reais, limitações, roteiro de homologação,
+documentação e um commit por fatia. A SPEC é
+[`specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md`](specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md)
+(texto do pedido, decisões de produto, contratos, fatias e critérios A1–A10).
+
+**Estado.** As cinco fatias estão implementadas e com validação técnica. O
+aceite humano é do proprietário e está pendente. Não há PR. Branch
+`arena/031ac07a-contextflow`.
+
+| Fatia | O que entregou | Commit |
+| --- | --- | --- |
+| SPEC | investigação antes de mudar; contratos e critérios | `e934389` |
+| 1 | barra em uma linha (níveis 0 a 6) e remoção da frase (grupos 1 e 5) | `7f091b3` |
+| 2 | "Copiar" na linha do resumo: texto integral da versão exibida (grupo 2) | `a573de9` |
+| 3 | marcar como lido sem piscar; falha reconciliada; aviso flutuante (grupo 3) | `4873fd1` |
+| — | correção de medição na suíte `duplicados-e-notificacoes` (só teste) | `3cbb8f7` |
+| 4 | leitura em lote: `POST /api/biblioteca/lido` e menu "Leitura" (grupo 4) | `20cddbc` |
+| 5 | esta documentação, a continuidade e o roteiro de homologação (grupo 6) | este commit |
+
+**O que mudou, por grupo.**
+
+1. **Barra em uma linha.** `barra-ferramentas.js` mede a linha e aplica o menor
+   nível que cabe (0 a 6): 1 leva as coleções para o painel do botão
+   "Coleções" (os mesmos elementos de antes); 2 encurta "Selecionar todos os
+   resultados"; 3 deixa a densidade só com ícone; 4 deixa "Visualização" só
+   com o ícone e o contador sem o total; 5 deixa as ações de vídeo só com
+   ícone; 6 é a rolagem horizontal, o limite declarado. Nenhum controle é
+   removido. "Gerar resumos" e "Reimportar" continuam diretos.
+2. **Copiar.** `copiar-texto.js` extrai o texto puro do resumo já renderizado
+   e grava na área de transferência; o botão confirma "Copiado" ou diz
+   "Falha ao copiar" com o motivo. O painel de leitura passou a usar o mesmo
+   módulo.
+3. **Marcar como lido.** `leitura.js` grava e só devolve sucesso com a
+   confirmação do motor; a grade (`biblioteca.js`) atualiza só o indicador da
+   linha. Com filtro que tira o vídeo do conjunto, a lista é relida de forma
+   silenciosa (mesma consulta, mesma âncora; as linhas que não mudaram
+   continuam os mesmos nós). Em falha, o indicador é reconciliado com o que o
+   motor tem gravado e o aviso flutuante `#aviso-leitura` aparece sobre a
+   grade, sem deslocá-la.
+4. **Leitura em lote.** Na barra, com seleção, o botão "Leitura" abre o menu
+   "Marcar como lidos" / "Marcar como não lidos". O estado pedido vale para
+   todos os selecionados, inclusive fora da área visível e das páginas
+   carregadas; seleção mista não inverte ninguém; a seleção fica congelada
+   durante a operação e é preservada inteira depois. No motor,
+   `POST /api/biblioteca/lido` usa a mesma expressão SQL e a mesma
+   idempotência da rota individual, em uma transação por requisição: ID
+   inexistente é falha daquele ID; erro inesperado desfaz o bloco inteiro e
+   responde 500; corpo inválido é 422. A interface envia blocos de 5.000 IDs,
+   aplica o confirmado e, quando algo não pôde ser confirmado, relê a lista
+   em silêncio. O menu não agrupa os demais comandos.
+5. **Frase removida.** O texto e o espaço reservado a ele não existem mais; a
+   seleção continua valendo para o conjunto inteiro.
+
+**Resultados medidos** (app real, Chromium headless real, dados descartáveis;
+vídeos, transcrições e resumos inseridos direto no banco; provedor de IA e
+yt-dlp dublês).
+
+- **Barra** (60 vídeos; `relatorio-antes.json`, `relatorio-depois-fatia1.json`,
+  `relatorio-depois-lote.json`): antes, sem seleção, a barra já media 33 px de
+  1920 a 1280 px (70 px em 1024 px); com seleção, passava a 82 px em 1920 e
+  1600 px, 118 px em 1440, 1366 e 1280 px e 193 px em 1024 px, e a frase
+  acrescentava 17 px — o espaço até a grade ia de 45 px para 135/170/245 px.
+  Depois: 33 px de 1920 a 768 px e 37 px em 390 px, com e sem seleção, uma
+  linha, sem sobreposição e sem transbordo de página; o espaço até a grade é
+  45 px com e sem seleção (49 px em 390 px). Níveis livre/com seleção, já com
+  o controle "Leitura": 1920 0/0, 1600 0/1, 1440 0/3, 1366 0/4, 1280 0/4,
+  1024 2/5, 768 2/5, 390 6/6. Em 390 px a linha rola horizontalmente (na
+  medição da fatia 1: 395 px de conteúdo sem seleção e 660 px com seleção em
+  354 px de área). O menu "Leitura" (240×84 px; 240×88 em 390 px) cabe na
+  janela em todas as larguras.
+- **Copiar** (`relatorio-copia.json`): 80 medições (Ampliado e Compacto, 1440
+  e 390 px, fonte de 11 a 20 px, alturas 64/88/136 px, resumo longo e curto),
+  0 problemas, 0 erros de página.
+- **Marcar como lido** (`relatorio-antes.json`, `relatorio-depois-lido.json`):
+  antes, sem filtro, a linha, a região de rolagem, a miniatura e o botão eram
+  substituídos e a seleção de texto e o foco se perdiam; com o filtro "Não
+  lidos", marcar o último vídeo recarregava a lista (0 de 7 linhas
+  sobreviventes). Depois: sem filtro, os mesmos nós, rolagem interna (1912),
+  seleção e foco mantidos, 0 pedidos extras; com o filtro, a linha sai, 6 de
+  7 linhas desenhadas continuam as mesmas e a lista fica no fim; em falha,
+  aviso sobre a grade, grade no mesmo lugar (topo em 110 px), indicador igual
+  ao estado persistido.
+- **Lote** (`relatorio-depois-lote.json`; suíte com 620 e 5.020 vídeos): 60
+  selecionados, sem filtro → 1 `POST /api/biblioteca/lido`, nenhuma releitura,
+  "60 vídeos marcados como lidos.", as 24 linhas desenhadas lidas e os mesmos
+  nós, seleção preservada; com filtro "Lidos" → 1 POST e 1 releitura
+  silenciosa, todas as linhas saem e a seleção fica ("60 selecionados · 0
+  resultados"); falha parcial → "59 de 60 vídeos marcados como lidos. 1 não
+  pôde ser marcado: Vídeo inexistente: inv-059."; sem resposta do motor →
+  "Não foi possível confirmar a leitura de 60 vídeos: Falha simulada." e uma
+  releitura silenciosa. Com 5.020 selecionados, dois blocos (5.000 e 20) e
+  resultado somado.
+
+**Validação** (no código de `20cddbc`, mais este commit de documentação):
+`npm run typecheck` 0; `npm test` 444/444 (11 testes novos de integração do
+lote); `npm run verificar` "TUDO OK"; `npm run build` OK; runner CDP 57/57; 22 suítes
+Playwright com 211 cenários, 0 falhas (23 suítes e 268 aprovações no total,
+somando o runner CDP), com `test:e2e:barra-e-leitura` 21/21 (barra, cópia,
+leitura individual e lote) e `test:e2e:duplicados-e-notificacoes` 14/14.
+
+**Limites e não executados.**
+
+- Só Chromium headless em Linux; Windows não executado. No nível 6, a barra
+  de rolagem clássica do Windows acrescenta a altura dela abaixo da linha
+  (limite declarado na SPEC; não medido aqui).
+- Sem serviço real: yt-dlp e provedor de IA são dublês.
+- A cópia depende de contexto seguro (`127.0.0.1`/`localhost`) e da permissão
+  do navegador; o texto copiado é texto puro, sem marcação e sem o endereço
+  dos links.
+- Com seleção, 1366 e 1280 px passaram para o nível 4 (contador sem o total e
+  "Visualização" só com o ícone) depois que o controle "Leitura" foi
+  acrescentado: antes dele, 1366 px estava no nível 2 e 1280 px no nível 3.
+- O lote é uma transação por requisição (bloco de 5.000): um bloco que falha
+  de forma inesperada é desfeito por inteiro e relatado como "não foi
+  possível confirmar". O aviso mostra o motivo da primeira falha.
+- Com filtro ativo e seleção, a releitura silenciosa pode fazer a seleção
+  buscar de novo os IDs do resultado em segundo plano (comportamento que já
+  existia quando o conjunto muda).
+- A releitura silenciosa depende de o motor devolver os mesmos dados para as
+  linhas que não mudaram; se devolver algo diferente, a linha é refeita —
+  nunca pior que o comportamento anterior.
+- O `painel-leitura.js` continua gravando por conta própria e chamando
+  `bibliotecaUI.aplicarLido`; o controle individual do painel não mudou, como
+  a SPEC pede.
+- A largura necessária por nível não é mensurável a partir do nível 1 (a
+  sonda satura na largura disponível).
+- Tab a partir do último botão do painel de coleções leva o foco ao botão
+  "Coleções" com o painel aberto; a suíte afirma essa ordem e o caso não foi
+  decidido contra a SPEC.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/barra-e-leitura-2026-12-20/`:
+`REGISTRO.txt` (investigação e fatias 1 a 4), `investigacao/` (roteiros de
+medição e relatórios JSON) e `capturas/` (barra nas oito larguras com e sem
+seleção, menu "Leitura", cópia, marcar como lido e lote).
+
+**Roteiro de homologação.**
+[`roteiro-homologacao-2026-12-20.md`](roteiro-homologacao-2026-12-20.md).
+
 ## Pedido vigente — 19/12/2026
+
+> Em 20/12/2026 chegou um pedido novo (barra de ferramentas e ações de
+> leitura), implementado na seção acima. O pedido de 19/12/2026 continua
+> entregue e com aceite pendente; o vídeo de pré-homologação da F8 também.
 
 Os sete problemas relatados pelo proprietário, o texto original e as decisões
 de produto das quatro fatias estão em
@@ -322,7 +473,8 @@ de exceções. O Chromium do Playwright não serviu: o binário instalado é o
 `--headless=old` — a primeira tentativa falhou na calibração porque nenhuma
 janela foi aberta. Só o mouse foi exercitado com entrada real; o toque continua
 coberto por eventos de toque via CDP na suíte E2E. Roteiro e evidências em
-`Continuidade de Projeto/f8-fatia4-2026-12-19/` (fora do Git).
+`Continuidade de Projeto/Continuidade de Projeto/f8-fatia4-2026-12-19/`
+(fora do Git).
 
 **Limites e não executados.**
 

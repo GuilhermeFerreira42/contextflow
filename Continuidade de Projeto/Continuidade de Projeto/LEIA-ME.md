@@ -1,4 +1,58 @@
-# Retomada vigente — vídeo de pré-homologação da F8 — 20/12/2026
+# Retomada vigente — barra de ferramentas e ações de leitura — 20/12/2026
+
+Última mudança de código: `20cddbc` (leitura em lote, fatia 4 do pedido de
+20/12/2026); esta atualização é só de documentação (fatia 5). Branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; sem PR. A SPEC é
+[`docs/specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md`](../../docs/specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md);
+a seção canônica, com resultados medidos e limites, é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md); o roteiro de
+homologação é
+[`docs/roteiro-homologacao-2026-12-20.md`](../../docs/roteiro-homologacao-2026-12-20.md).
+
+Pedido do proprietário (20/12/2026), em seis grupos: barra de ferramentas em
+uma linha; "Copiar" ao lado de "ver resumo completo"; marcar como lido sem
+piscar; leitura em lote com um controle compacto "Leitura"; remoção da frase
+"As ações incluem todos os IDs selecionados, inclusive fora do filtro atual.";
+e a validação com dados descartáveis, capturas, resultados reais, limitações,
+roteiro de homologação, documentação e um commit por fatia.
+
+Fatias (um commit cada): SPEC `e934389`; fatia 1 `7f091b3` (barra em uma
+linha, níveis 0 a 6, e remoção da frase — grupos 1 e 5); fatia 2 `a573de9`
+("Copiar" na linha do resumo — grupo 2); fatia 3 `4873fd1` (marcar como lido
+sem piscar, falha reconciliada, aviso flutuante — grupo 3); `3cbb8f7` (só
+teste: a suíte `duplicados-e-notificacoes` passou a esperar o fechamento do
+painel de notificações em vez de conferir um único instante); fatia 4
+`20cddbc` (`POST /api/biblioteca/lido` e menu "Leitura" — grupo 4); fatia 5
+(documentação, este registro e o roteiro — grupo 6).
+
+Validação no código de `20cddbc`: `npm run typecheck` 0; `npm test` 444/444
+(11 testes novos de integração do lote); `npm run verificar` "TUDO OK";
+`npm run build` OK; runner CDP 57/57; 22 suítes Playwright com 211 cenários,
+0 falhas (23 suítes e 268 aprovações no total); `test:e2e:barra-e-leitura`
+21/21 e `test:e2e:duplicados-e-notificacoes` 14/14.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/barra-e-leitura-2026-12-20/`
+— `REGISTRO.txt` (investigação e fatias 1 a 4), `investigacao/` (roteiros de
+medição e relatórios JSON) e `capturas/` (barra nas oito larguras com e sem
+seleção, menu "Leitura", cópia, marcar como lido e lote).
+
+Limites: só Chromium headless em Linux; yt-dlp e provedor de IA dublês; a
+cópia depende de contexto seguro (`127.0.0.1`/`localhost`); com seleção, 1366
+e 1280 px ficam no nível 4 da barra desde que o controle "Leitura" foi
+acrescentado; o lote é uma transação por requisição (bloco de 5.000). A
+lista completa está na seção canônica.
+
+Próxima ação: o proprietário roda o roteiro de homologação e dá o aceite dos
+seis grupos. O aceite da F8 (quatro fatias) e o da F7 continua pendente; no
+Windows, repetir o item 14 do vídeo da F8 com toque real e a validação com
+yt-dlp e provedor reais.
+
+---
+
+> Registro de 20/12/2026 (fim do dia): a situação vigente é a do topo deste arquivo (barra de ferramentas e ações de leitura). A seção abaixo (vídeo de pré-homologação da F8) passa a ser registro: o vídeo continua disponível e o aceite da F8 segue pendente.
+
+# Registro — vídeo de pré-homologação da F8 — 20/12/2026
 
 Código inalterado: a última mudança de código é `a5acd5b` (F8, fatia 4) e o
 último commit é `efefd22` (documentação), branch
