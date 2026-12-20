@@ -1,3 +1,42 @@
+# Retomada vigente — verificação do sistema inteiro e diagnóstico da falha de resumos — 19/12/2026
+
+Código inalterado: a última mudança de código é `a5acd5b` (F8, fatia 4), branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; sem PR. O proprietário clonou
+a branch no Windows 11, viu o resumo do vídeo de 19/12/2026 como "Falhou" ("O
+provedor recusou o pedido…") enquanto Configurações dizia "Conexão aceita pelo
+endpoint… Modelos: meu-pool.", enviou o log do LiteLLM e pediu a verificação do
+sistema inteiro. Este registro e a seção canônica em
+[`docs/estado-atual.md`](../../docs/estado-atual.md) entram em um commit só de
+documentação.
+
+Conclusão: o sistema está funcionando e não há regressão no código. O 400 vem
+da NVIDIA (`Function id '948fe171-…': DEGRADED function cannot be invoked`,
+função em estado DEGRADED na NVIDIA Cloud Functions; o mesmo function id e o
+mesmo modelo `nvidia/nemotron-3-ultra-550b-a55b` foram relatados por outro
+usuário em 19/12/2026). O LiteLLM não repetiu (`should_retry_this_error`) e
+não tem fallback. O ContextFlow recebe 400, marca o trabalho como falho com
+"O provedor recusou o pedido…" e oferece "Repetir", sem nova tentativa
+automática; o teste de conexão só lista modelos (`GET /models`).
+
+Validação em Linux (Node v22.22.3, Chromium headless 158, provedor HTTP
+controlado): typecheck, 433 testes, fumaça e build OK; 22 suítes E2E com 260
+de 260 cenários aprovados. Limites: a Arena não alcança o LiteLLM, a NVIDIA nem
+o banco do proprietário; o mouse real não foi refeito nesta rodada.
+
+`provedores.ts` está idêntico à base `be4f903` e a F8 não tocou
+`modulos/resumos/`. Não há teste automatizado que devolva 400 do provedor; a
+reprodução com o corpo exato do log está na seção canônica.
+
+Próxima ação: o proprietário ajusta o pool do LiteLLM (`meu-pool`) e investiga
+a função da NVIDIA com um agente na própria máquina; o roteiro, o contrato do
+ContextFlow com o provedor e as fontes estão na seção "Verificação do sistema
+inteiro e diagnóstico da falha de resumos" de `docs/estado-atual.md`. O aceite
+das quatro fatias e o da F7 continua pendente.
+
+---
+
+> Registro de 19/12/2026: a situação vigente é a do topo deste arquivo (verificação do sistema inteiro e diagnóstico da falha de resumos); a seção abaixo (F8, fatia 4) passa a ser registro.
+
 # Retomada vigente — F8, fatia 4: arrastar a linha inteira e o cabeçalho para reordenar colunas — 19/12/2026
 
 Base `49812df` (fatia 3), branch `arena/031ac07a-contextflow`, enviada ao

@@ -53,6 +53,17 @@ mouse real ficam em `Continuidade de Projeto/f8-fatia4-2026-12-19/`, fora do
 Git, e o registro de leitura no topo de
 `Continuidade de Projeto/LEIA-ME.md`.
 
+Ainda em 19/12/2026, o proprietário relatou falha na geração de resumos no
+Windows 11 ("Falhou", "O provedor recusou o pedido…") e pediu a verificação do
+sistema inteiro. A Arena não mudou código: validou a branch
+`arena/031ac07a-contextflow` (433 testes e 260 de 260 cenários E2E aprovados)
+e registrou o diagnóstico — o 400 vem da NVIDIA (função em estado DEGRADED) e
+o LiteLLM o repassa sem fallback — em
+[`docs/estado-atual.md`](../docs/estado-atual.md), na seção "Verificação do
+sistema inteiro e diagnóstico da falha de resumos", com o roteiro para o
+pool. O registro de leitura está no topo de
+`Continuidade de Projeto/LEIA-ME.md`.
+
 Em 18/12/2026, o proprietário pediu "Selecionar todos os resultados", a remoção
 do subtítulo da Biblioteca, notificações persistentes com sino logo após a busca
 e a organização modular. A

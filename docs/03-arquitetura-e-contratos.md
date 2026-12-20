@@ -38,6 +38,26 @@ Configuração não secreta em `ia/config.json`; credenciais separadas em
 `ia/secrets.json`, sob a pasta de dados, protegidas por DPAPI CurrentUser no
 Windows ou permissões POSIX. API nunca devolve a chave salva.
 
+**Contrato com o provedor de resumos (implementado; registrado em 19/12/2026).**
+A geração usa `POST {baseUrl}/chat/completions` com `authorization: Bearer` e
+corpo `{ model, messages: [{ role: 'user', content: prompt }], stream: false,
+max_tokens: maxSaida }` no provedor OpenAI compatível (`openai`:
+`max_completion_tokens`; `ollama`: `POST /api/chat` com `options.num_ctx` e
+`options.num_predict`; `anthropic`: `POST /messages` com `max_tokens`), sem
+redirecionamento e com `timeoutSegundos` por chamada. O teste de conexão usa
+`GET {baseUrl}/models` (`ollama`: `/api/tags`), uma tentativa, e não gera
+resumo. Resposta não 2xx: 401/403 → `auth_invalido`; 429 → `rate_limit`; 500
+ou mais → `provedor_indisponivel`; demais status (400) →
+`requisicao_provedor_invalida` (HTTP 422), "O provedor recusou o pedido.
+Confira modelo, contexto e limites de saída."; o corpo da resposta é
+descartado. Rede e tempo limite viram `rede_provedor` e `timeout_provedor`.
+Há até 3 tentativas para `rate_limit`, `provedor_indisponivel`,
+`timeout_provedor`, `rede_provedor` e `resumo_vazio`, com espera
+`max(retry-after, 250 ms × 2^(n−1))`; 400, 401 e 403 não são repetidos. Um
+trabalho falho fica "Falhou" até `POST /api/trabalhos/:id/repetir`. O pedido é
+o mesmo desde a base `be4f903`; a verificação de 19/12/2026 está em
+`estado-atual.md`.
+
 **Estilos e versões (SPEC `f6-presets-e-rolagem-resumos`).** Uma aba do painel é
 um *estilo* estável (`resumos/estilos.ts`); uma geração concluída é uma *versão*
 distinta e imutável. A migração 007 cria `resumos_versoes` (ID estável, estilo,

@@ -11,7 +11,180 @@ de produto das quatro fatias estão em
 [`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
 qualquer fatia. Resumo: as quatro fatias foram entregues em 19/12/2026 — 1
 (problemas 3 e 7), 2 (2 e 6), 3 (4 e 5) e 4 (1). Sem PR; a aceitação da F7 não
-é tocada; coleções não são apagadas; sem perguntas ao proprietário.
+é tocada; coleções não são apagadas; sem perguntas ao proprietário. Depois das
+quatro fatias o proprietário relatou falha na geração de resumos; a
+verificação do sistema inteiro e o diagnóstico estão na seção seguinte.
+
+## Verificação do sistema inteiro e diagnóstico da falha de resumos (19/12/2026; nenhuma mudança de código)
+
+Depois das quatro fatias, o proprietário clonou a branch
+`arena/031ac07a-contextflow` no Windows 11 e relatou "regressão": o vídeo
+adicionado em 19/12/2026 ficou com o resumo "Falhou" e a mensagem "O provedor
+recusou o pedido. Confira modelo, contexto e limites de saída.", enquanto
+Configurações dizia "Conexão aceita pelo endpoint. Nenhum resumo foi
+solicitado. Modelos: meu-pool.". Ele enviou o log do LiteLLM
+(`C:\Users\Usuario\LiteLLM-NVIDIA\NVIDIA\nemotron-3-ultra-550b-a55b`, proxy em
+`0.0.0.0:4000`) e pediu a verificação do sistema inteiro. Nenhum código mudou
+nesta rodada: a última mudança de código é `a5acd5b` (fatia 4) e este registro
+entra em um commit só de documentação.
+
+**Conclusão.** O sistema está funcionando e a falha não é regressão do código:
+o provedor recusou o pedido. O 400 vem da NVIDIA (função em estado DEGRADED) e
+o LiteLLM o repassa sem tentar outro deployment.
+
+**Validação do sistema inteiro** (19/12/2026; Linux, Node v22.22.3, Chromium
+headless 158, provedor HTTP controlado, dados descartáveis):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| 22 suítes E2E (`test:e2e` e `test:e2e:<nome>`) | 260 cenários, 260 aprovados, 0 falhas |
+
+Por suíte: `base` 57/57, `resumos` 9/9, `resultado-importacao` 8/8,
+`ordem-colunas` 16/16, `estado-leitura` 11/11, `atualizacao-biblioteca` 9/9,
+`duplicados-e-notificacoes` 14/14, `notificacoes` 13/13, `refinamentos` 9/9,
+`estilos` 6/6, `estilo-padrao` 9/9, `estilos-recuperacao` 9/9,
+`filtro-situacao` 9/9, `ordenacao-titulo` 5/5, `revisao` 10/10, `leitura`
+12/12, `pos-f6` 13/13, `miniatura` 4/4, `capas` 3/3, `visualizacao` 4/4,
+`estabilizacao` 15/15, `selecao-resultados` 15/15.
+
+Limites desta rodada: a Arena não alcança o LiteLLM, a NVIDIA nem o banco do
+proprietário; os testes usam provedor HTTP controlado, não o modelo real. A
+instabilidade conhecida de `resultado-importacao` não apareceu. O teste de
+mouse real não foi refeito (foi feito na entrega da fatia 4, no mesmo commit,
+11/11).
+
+**O que o log do LiteLLM mostra.**
+
+- `POST /chat/completions` devolveu 400 às 19:42:50 e às 19:44:31, com
+  `{'status': 400, 'title': 'Bad Request', 'detail': "Function id
+  '948fe171-ce7a-4332-8bc0-5e14e90259f9': DEGRADED function cannot be
+  invoked"}`, `Received Model Group=meu-pool` e
+  `Available Model Group Fallbacks=None`.
+- `GET /models` devolveu 200 duas vezes. O teste de conexão do ContextFlow
+  só lista modelos; por isso "Conexão aceita".
+- O roteador do LiteLLM decidiu não repetir (`should_retry_this_error`) e não
+  há fallback. A configuração registra quatro entradas `meu-pool`.
+- Segundo o fórum de desenvolvedores da NVIDIA, cada modelo hospedado é uma
+  "função" da NVIDIA Cloud Functions com um estado; quando está DEGRADED, o
+  roteador bloqueia as novas invocações com 400. Outro usuário registrou em
+  19/12/2026 o mesmo function id e o mesmo modelo
+  (`nvidia/nemotron-3-ultra-550b-a55b`) com o mesmo erro.
+
+**Por que não é regressão.**
+
+- `platform/src/motor/src/modulos/resumos/provedores.ts`, o cliente que monta
+  o pedido, está idêntico à base da branch `be4f903`
+  (`git diff be4f903..HEAD -- platform/src/motor/src/modulos/resumos/provedores.ts`
+  é vazio). Os commits da F8 (`b5010f7..a5acd5b`) não tocaram
+  `platform/src/motor/src/modulos/resumos/`.
+- Reprodução com as respostas exatas do log, usando o código atual:
+  `/models` 200 → "Conexão aceita pelo endpoint. Nenhum resumo foi solicitado.
+  Modelos: meu-pool."; `/chat/completions` 400 → erro de domínio
+  `requisicao_provedor_invalida`, "O provedor recusou o pedido. Confira
+  modelo, contexto e limites de saída.", em uma única chamada;
+  `/chat/completions` 200 → texto do resumo. O pedido enviado é
+  `{"model":"meu-pool","messages":[{"role":"user","content":"…"}],"stream":false,"max_tokens":809600}`.
+  As duas telas do proprietário são a resposta prevista a essas duas
+  respostas.
+- Não há teste automatizado que devolva 400 do provedor (o servidor de teste
+  usa 200, 401, 429 e 503); a reprodução acima foi feita com um cliente de
+  teste nesta sessão, com o roteiro em "Como reproduzir".
+
+**Contrato com o provedor** (o que o pool precisa atender; código em
+`resumos/provedores.ts` e `resumos/configuracao.ts`):
+
+- **Geração**: `POST {baseUrl}/chat/completions`, `content-type:
+  application/json`, `authorization: Bearer <chave>`, sem redirecionamento,
+  tempo limite `timeoutSegundos` (90 s na configuração do proprietário). Corpo
+  no provedor OpenAI compatível: `{ model, messages: [{ role: 'user', content:
+  prompt }], stream: false, max_tokens: maxSaida }`; no `openai`:
+  `max_completion_tokens`; no `ollama`: `POST /api/chat` com `options.num_ctx`
+  e `options.num_predict`; no `anthropic`: `POST /messages` com `max_tokens`.
+- **Teste de conexão**: `GET {baseUrl}/models` (`ollama`: `/api/tags`), 15 s,
+  uma tentativa; não gera resumo.
+- **Configuração**: `ia/config.json` na pasta de dados
+  (`CONTEXTFLOW_DADOS`, ou `%APPDATA%/ContextFlow` no Windows); a chave fica
+  em `ia/secrets.json`, protegida por DPAPI CurrentUser no Windows. Campos:
+  `provedor`, `modelo`, `baseUrl`, `prompt`, `versaoPrompt`, `contexto` (2.048
+  a 1.000.000), `maxSaida` (128 a 1.000.000), `concorrencia` (1 a 4),
+  `timeoutSegundos` (1 a 300), `precoEntrada`, `precoSaida`, `estiloPadrao`.
+  O endpoint precisa ser HTTPS, ou HTTP em loopback, sem credenciais nem
+  parâmetros na URL.
+
+| Resposta do provedor | O que o ContextFlow faz |
+|---|---|
+| 401, 403 | `auth_invalido`; sem nova tentativa |
+| 429 | `rate_limit`; até 3 tentativas |
+| 500 ou mais | `provedor_indisponivel`; até 3 tentativas |
+| outros status (400) | `requisicao_provedor_invalida` (HTTP 422 no app); sem nova tentativa |
+| rede, tempo limite | `rede_provedor`, `timeout_provedor`; até 3 tentativas |
+
+O corpo de uma resposta não 2xx é descartado, então o `detail` do provedor
+não chega à tela. Nova tentativa: até 3 chamadas, com espera
+`max(retry-after, 250 ms × 2^(n−1))` (250 ms e 500 ms). Um trabalho que falha
+fica "Falhou" até "Repetir" (`POST /api/trabalhos/:id/repetir`).
+
+**Roteiro para o pool e para a investigação local** (o proprietário conduz,
+com um agente na própria máquina; a Arena não executou nenhum destes passos):
+
+1. Confirmar o provedor sem o ContextFlow: uma chamada direta à NVIDIA com o
+   mesmo modelo e a mesma chave do LiteLLM. Se vier o mesmo 400, está
+   confirmado que a falha é da função da NVIDIA.
+2. Ler o `config.yaml` do LiteLLM: as quatro entradas `meu-pool` apontam para
+   o mesmo modelo? para a mesma chave? Se todas forem a mesma função da
+   NVIDIA, não há para onde desviar.
+3. Fazer o pool sobreviver a uma função degradada: tirar o deployment
+   degradado do pool, ou configurar fallback para outro grupo de modelos, ou
+   fazer o roteador tratar esse erro como transitório e tentar outro
+   deployment. O LiteLLM tratou o 400 como erro do pedido e não repetiu;
+   conferir na documentação da versão instalada quais regras valem para 400.
+4. Com o pool respondendo, clicar em "Repetir" no ContextFlow: o trabalho é
+   enfileirado de novo e não é preciso salvar a configuração de novo.
+5. Observar se aparece outro 400 depois que a função voltar: a configuração
+   do proprietário envia `max_tokens: 809600` ("Saída máxima"), acima do que
+   as fontes consultadas registram para o modelo (65.536 em um guia de
+   terceiros; 235.929 no OpenRouter; a documentação da NVIDIA registra
+   262.144 de contexto nativo, com 1M apenas mediante configuração do
+   servidor). Não é a causa de agora; se o novo 400 mencionar `max_tokens`,
+   reduzir esse limite.
+6. Trazer para a Arena: o `config.yaml` sem a chave, a resposta da chamada
+   direta e o log do LiteLLM com detalhe.
+
+**Como reproduzir** (a partir de `platform/`, Node ≥ 22.5; arquivo temporário,
+fora do Git):
+
+```js
+import { ClienteProvedor } from './src/motor/src/modulos/resumos/provedores.ts';
+import { validarConfig } from './src/motor/src/modulos/resumos/configuracao.ts';
+const c = validarConfig({ provedor: 'compativel', modelo: 'meu-pool', baseUrl: 'http://127.0.0.1:4000/v1', maxSaida: 809600, contexto: 1000000, timeoutSegundos: 90 });
+const corpo400 = { status: 400, title: 'Bad Request', detail: "Function id '948fe171-ce7a-4332-8bc0-5e14e90259f9': DEGRADED function cannot be invoked" };
+const cliente = new ClienteProvedor(async () => new Response(JSON.stringify(corpo400), { status: 400 }));
+try { await cliente.completar(c, 'chave', 'prompt', AbortSignal.timeout(90000), () => {}); }
+catch (e) { console.log(e.codigo, '|', e.message); }
+// requisicao_provedor_invalida | O provedor recusou o pedido. Confira modelo, contexto e limites de saída.
+```
+
+**Melhorias possíveis no ContextFlow (não feitas; dependem de decisão do
+proprietário):** mostrar o `detail` do provedor na falha; tratar esse 400 como
+transitório, com nova tentativa; teste de conexão que faça uma geração
+mínima.
+
+**Fontes consultadas em 19/12/2026** (externas; não são documentação do
+projeto):
+
+- <https://forums.developer.nvidia.com/t/status-400-title-bad-request/375165> — estado DEGRADED de função na NVIDIA Cloud Functions.
+- <https://github.com/Alishahryar1/free-claude-code/issues/2758> — mesmo function id e mesmo modelo com o mesmo erro em 19/12/2026.
+- <https://docs.nvidia.com/nim/large-language-models/2.0.8/day-0/get-started-nemotron-3-ultra.html> — contexto nativo de 262.144 tokens; 1M exige configuração do servidor.
+- <https://asadwebs.com/blog/nvidia-nemotron-3-ultra-setup-guide> e <https://byteexplained.com/research/ai-observatory/models/nvidia-nemotron-3-ultra-550b-a55b/> — limites de saída de terceiros (65.536; 235.929 no OpenRouter).
+
+**Próxima ação:** o proprietário vai ajustar o pool do LiteLLM e investigar
+a função da NVIDIA com um agente na própria máquina, a partir desta seção.
+O aceite das quatro fatias e o da F7 continua pendente. Nenhuma mudança de
+código foi feita nesta rodada.
 
 ## Entrega — F8, fatia 4: arrastar a linha inteira e o cabeçalho para reordenar colunas (19/12/2026; implementada; aceite humano pendente)
 
@@ -121,7 +294,9 @@ coberto por eventos de toque via CDP na suíte E2E. Roteiro e evidências em
 - A instabilidade de `resultado-importacao` (acima), preexistente.
 
 **Próxima ação:** as quatro fatias do pedido de 19/12/2026 estão entregues e
-enviadas ao GitHub; falta o aceite do proprietário. Nada mais foi autorizado.
+enviadas ao GitHub; falta o aceite do proprietário. A verificação do sistema
+inteiro de 19/12/2026 e o diagnóstico da falha de resumos estão na seção
+acima. Nada mais foi autorizado.
 
 > A seção abaixo (F8, fatia 3) passa a ser registro. A situação vigente é a
 > desta seção.
