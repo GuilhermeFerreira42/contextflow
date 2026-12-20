@@ -112,16 +112,21 @@ rótulos "VÍDEOS" e "COLEÇÃO"); a barra útil mede 1.628 px em 1920, 1.148 px
   | --- | --- |
   | 0 | nada: tudo na linha |
   | 1 | coleções viram o botão "Coleções", que abre um painel com seletor, Adicionar, Retirar e Nova coleção |
-  | 2 | Ampliado/Compacto viram ícones (nome acessível e dica mantidos) |
-  | 3 | "Selecionar todos os resultados" vira "Selecionar todos"; espaçamentos menores |
-  | 4 | "Visualização" fica só com o ícone |
-  | 5 | o contador mostra só "N selecionados" (o total continua na pílula do título) |
+  | 2 | "Selecionar todos os resultados" vira "Selecionar todos"; espaçamentos menores |
+  | 3 | Ampliado/Compacto viram ícones (nome acessível e dica mantidos) |
+  | 4 | "Visualização" fica só com o ícone; o contador mostra só "N selecionados" (o total continua na pílula do título) |
+  | 5 | Reimportar, Gerar resumos, Leitura e Remover ficam só com o ícone (nome acessível e dica mantidos) |
   | 6 | a linha rola horizontalmente: é o limite declarado |
 
   Para voltar um nível, exige-se folga de 24 px, para a barra não oscilar.
+  O nível fica em `data-nivel` e é conferido nos testes.
 - **Larguras extremas (nível 6)**: uma linha rolável, com todos os controles
   alcançáveis por rolagem e por teclado. Nada é cortado sem saída. O limite
   encontrado é medido e declarado na entrega; não se afirma que tudo cabe.
+  O navegador só rola até um controle que esteja inteiramente fora da área;
+  por isso, quando o foco chega por teclado a um controle cortado, a linha
+  rola até ele. Com ponteiro não há esse deslocamento, para o clique não
+  cair em outro elemento.
 - **Coleções**: os mesmos elementos de hoje (seletor, Adicionar, Retirar, Nova
   coleção) — sem cópia. No nível 0 ficam na linha; do nível 1 em diante, o
   mesmo bloco é exibido em um painel flutuante preso ao botão "Coleções", com
@@ -129,7 +134,9 @@ rótulos "VÍDEOS" e "COLEÇÃO"); a barra útil mede 1.628 px em 1920, 1.148 px
   próprio botão, e foco devolvido. O painel fecha ao acionar uma ação.
 - **Leitura**: botão "Leitura" com menu de dois itens, "Marcar como lidos" e
   "Marcar como não lidos". Nada mais entra nesse menu.
-- **Alvos**: altura mínima de 31 px em todos os controles da barra; nenhum
+- **Alvos**: botões e seletor com 31 px de altura; os itens do alternador
+  com 27 px dentro de um controle de 33 px. A barra tem 33 px em todos os
+  níveis de 0 a 5 (37 px no nível 6, por causa da barra de rolagem). Nenhum
   botão perde a função em nenhum nível.
 - **Frase removida** (grupo 5): o parágrafo e o espaço que ele ocupava saem; a
   seleção continua funcionando igual, inclusive com IDs fora do filtro.

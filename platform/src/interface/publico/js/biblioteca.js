@@ -15,11 +15,20 @@ import {
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 import { criarSelecao } from './selecao-resultados.js';
+import { criarBarraFerramentas } from './barra-ferramentas.js';
 
 export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
+  // Barra de ferramentas: mede a linha e compacta o que for preciso; cuida do
+  // painel de coleções. Não conhece vídeos (SPEC 2026-12-20).
+  const barraFerramentas = criarBarraFerramentas({
+    barra: $('#barra-biblioteca'),
+    linha: $('#barra-linha'),
+    gatilho: $('#abrir-colecoes'),
+    bloco: $('#bloco-colecoes'),
+  });
 
   const viewport = $('#biblioteca-viewport');
   const corpo = $('#corpo-biblioteca');
@@ -409,10 +418,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function atualizarSelecao() {
     const n = selecionados.size;
     const carregandoTodos = selecao.carregando();
-    $('#contador-selecao').textContent = carregandoTodos
+    // O contador tem duas partes para o nível 4 da barra poder esconder só o
+    // total (que continua na pílula do título) sem trocar o texto do todo.
+    $('#contador-selecao .contador-selecionados').textContent = carregandoTodos
       ? 'Selecionando todos os resultados…'
-      : `${n} selecionados · ${total} resultados`;
-    $('#aviso-selecao').hidden = !n;
+      : `${n} selecionados`;
+    $('#contador-selecao .contador-resultados').textContent = carregandoTodos ? '' : ` · ${total} resultados`;
     // O grupo de lote só existe quando há o que fazer com ele. Sem seleção,
     // seus botões ficariam desabilitados na tela ocupando a linha inteira —
     // era metade da poluição da barra.
@@ -444,6 +455,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const caixa = linha.querySelector('input');
       if (caixa) caixa.checked = marcado;
     }
+    // A seleção muda o que a barra precisa mostrar: refaz a medição.
+    barraFerramentas.medir();
   }
 
   function selecionar(video, indice, evento) {

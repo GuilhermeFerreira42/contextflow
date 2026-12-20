@@ -174,12 +174,24 @@ try {
     if (!(await no.isVisible())) await page.locator(`.grupo-arvore[data-grupo="${grupo}"] .grupo-cabecalho`).click();
     await no.click();
   };
+  /**
+   * Deixa os controles de coleção acessíveis. A barra é uma linha só
+   * (SPEC 2026-12-20): quando não há espaço, os MESMOS controles passam a
+   * viver no painel do botão "Coleções".
+   */
+  const abrirColecoes = async () => {
+    if (await page.locator('#abrir-colecoes').isVisible()) {
+      await page.locator('#abrir-colecoes').click();
+      await page.locator('#bloco-colecoes').waitFor({ state: 'visible' });
+    }
+  };
   /** Cria uma coleção pela própria interface (o botão vive no grupo de lote, que exige seleção). */
   const criarColecao = async (nome) => {
     if (await page.locator('#grupo-lote').isHidden()) {
       await page.locator('#corpo-biblioteca tr[data-id]').first().locator('input').click();
       await page.locator('#grupo-lote').waitFor({ state: 'visible' });
     }
+    await abrirColecoes();
     await page.locator('#nova-colecao').click();
     await page.locator('#nome-colecao').fill(nome);
     await page.locator('#formulario-colecao button[type=submit]').click();
@@ -234,7 +246,9 @@ try {
     await esperarContador(TOTAL, TOTAL);
     await conferirCabecalho('marcado');
     assert.equal(await page.locator('#selecionar-visiveis').getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator('#aviso-selecao').isHidden(), false);
+    // A frase "As ações incluem todos os IDs selecionados…" foi removida da
+    // barra (SPEC 2026-12-20, grupo 5); a seleção continua valendo para todos.
+    assert.equal(await page.locator('#aviso-selecao').count(), 0, 'a frase sobre IDs fora do filtro não existe mais');
 
     // A barra de ações em lote aparece com a seleção e encolhe a área da
     // grade: a janela virtual pode perder ou ganhar uma linha por isso. O
@@ -417,6 +431,7 @@ try {
     await page.locator('#selecionar-visiveis').click();
     await esperarContador(DO_ALFA, DO_ALFA);
     const lote = page.waitForRequest(r => r.url().endsWith('/api/biblioteca/lote') && r.method() === 'POST');
+    await abrirColecoes();
     await page.locator('#adicionar-colecao').click();
     const corpo = (await lote).postDataJSON();
     assert.equal(corpo.acao, 'colecao');
@@ -438,6 +453,7 @@ try {
     page.on('request', ouvir);
     await page.locator('#selecionar-visiveis').click();
     await esperarContador(TOTAL, TOTAL);
+    await abrirColecoes();
     await page.locator('#adicionar-colecao').click();
     await page.waitForFunction(n => document.querySelector('#resultado-biblioteca')?.textContent.includes(`${n} IDs processados`), TOTAL);
     page.off('request', ouvir);

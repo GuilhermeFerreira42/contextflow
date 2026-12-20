@@ -258,77 +258,74 @@
             </div>
           </div>
 
-          <!-- Barra de ferramentas: seleção, colunas, modo -->
-          <div class="barra-ferramentas">
-            <!--
-              Hierarquia da barra (ajuste pós-F6, item 7).
+          <!--
+            Barra de ferramentas da Biblioteca (SPEC 2026-12-20, grupos 1 e 5).
 
-              Antes eram 11 botões e um seletor na mesma linha, todos com o
-              mesmo peso. Agora há três grupos visuais:
+            Uma linha, quatro grupos separados por divisórias: seleção, ações
+            de vídeo, coleções e visualização. `barra-ferramentas.js` mede a
+            linha e compacta o que for preciso (classes `c1`…`c6` em
+            `#barra-biblioteca`); nenhum controle é removido em nenhum nível.
 
-                1. seleção  — sempre visível; é o estado da lista;
-                2. lote     — SÓ aparece com seleção ativa, agrupado por
-                              assunto (vídeo | coleção), com o destrutivo
-                              separado dos demais;
-                3. aparência — Visualização e densidade, à direita.
+            As ações de vídeo só aparecem com seleção. "Gerar resumos" e
+            "Reimportar" ficam sempre visíveis e diretos. As coleções são os
+            MESMOS elementos de antes (`#bloco-colecoes`): na linha no nível 0
+            e, do nível 1 em diante, no painel que o botão "Coleções" abre.
+          -->
+          <div class="barra-ferramentas" id="barra-biblioteca" data-nivel="0">
+            <div class="barra-linha" id="barra-linha">
+              <div class="acoes-lote" id="acoes-biblioteca">
+                <div class="grupo-selecao" role="group" aria-label="Seleção">
+                  <span id="contador-selecao" class="contador-selecao" role="status"><span class="contador-selecionados">0 selecionados</span><span class="contador-resultados"> · 0 resultados</span></span>
+                  <button id="selecionar-visiveis" type="button" class="botao-secundario" aria-pressed="false" aria-label="Selecionar todos os resultados" title="Selecionar todos os resultados da consulta, inclusive os que estão fora da tela" data-rotulo-longo="Selecionar todos os resultados" data-rotulo-curto="Selecionar todos" data-rotulo-nivel="2">Selecionar todos os resultados</button>
+                  <button id="limpar-selecao" type="button" class="botao-secundario" disabled>Limpar</button>
+                </div>
 
-              Nenhum controle foi removido. `#nova-colecao` continua aqui e
-              também no painel de lote: é a ação que cria o destino usado pelo
-              seletor ao lado.
-            -->
-            <div class="acoes-lote" id="acoes-biblioteca">
-              <div class="grupo-selecao" role="group" aria-label="Seleção">
-                <span id="contador-selecao" class="contador-selecao" role="status">0 selecionados</span>
-                <button id="selecionar-visiveis" type="button" class="botao-secundario" aria-pressed="false">Selecionar todos os resultados</button>
-                <button id="limpar-selecao" type="button" class="botao-secundario" disabled>Limpar</button>
-              </div>
-
-              <div class="grupo-lote" id="grupo-lote" hidden>
-                <div class="grupo-lote-bloco" role="group" aria-label="Ações sobre os vídeos selecionados">
-                  <span class="grupo-rotulo">Vídeos</span>
-                  <button id="reimportar-selecao" type="button" class="botao-secundario" disabled>Reimportar</button>
-                  <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
-                       a ação principal confirma com o estilo padrão; a seta
-                       abre o catálogo e permite uma escolha pontual para a
-                       seleção inteira. -->
-                  <div class="botao-dividido" role="group" aria-label="Gerar resumos da seleção">
-                    <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled>Gerar resumos</button>
-                    <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                <div class="grupo-lote" id="grupo-lote" hidden>
+                  <div class="grupo-lote-bloco grupo-videos" role="group" aria-label="Ações sobre os vídeos selecionados">
+                    <button id="reimportar-selecao" type="button" class="botao-secundario" disabled aria-label="Reimportar" data-dica="Reimportar" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg><span class="rotulo-acao">Reimportar</span></button>
+                    <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
+                         a ação principal confirma com o estilo padrão; a seta
+                         abre o catálogo e permite uma escolha pontual para a
+                         seleção inteira. -->
+                    <div class="botao-dividido" role="group" aria-label="Gerar resumos da seleção">
+                      <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled aria-label="Gerar resumos" data-dica="Gerar resumos" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/></svg><span class="rotulo-acao">Gerar resumos</span></button>
+                      <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    </div>
+                    <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled aria-label="Remover" data-dica="Remover" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg><span class="rotulo-acao">Remover</span></button>
                   </div>
-                  <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled>Remover</button>
-                </div>
 
-                <div class="grupo-lote-bloco" role="group" aria-label="Coleções">
-                  <span class="grupo-rotulo">Coleção</span>
-                  <select id="colecao-destino" aria-label="Coleção de destino">
-                    <option value="">Escolha uma coleção</option>
-                  </select>
-                  <button id="adicionar-colecao" type="button" class="botao-secundario" disabled>Adicionar</button>
-                  <button id="desvincular-colecao" type="button" class="botao-secundario" disabled>Retirar</button>
-                  <button id="nova-colecao" type="button" class="botao-secundario">Nova coleção</button>
+                  <div class="grupo-lote-bloco grupo-colecoes" id="bloco-colecoes" role="group" aria-label="Coleções">
+                    <span class="grupo-rotulo">Coleção</span>
+                    <select id="colecao-destino" aria-label="Coleção de destino">
+                      <option value="">Escolha uma coleção</option>
+                    </select>
+                    <button id="adicionar-colecao" type="button" class="botao-secundario" disabled>Adicionar</button>
+                    <button id="desvincular-colecao" type="button" class="botao-secundario" disabled>Retirar</button>
+                    <button id="nova-colecao" type="button" class="botao-secundario">Nova coleção</button>
+                  </div>
+                  <button id="abrir-colecoes" type="button" class="botao-secundario botao-menu" aria-expanded="false" aria-controls="bloco-colecoes">Coleções <span class="seta-para-baixo" aria-hidden="true"></span></button>
                 </div>
               </div>
-            </div>
 
-            <div class="ferramentas-visual">
-              <button type="button" class="botao-secundario" id="abrir-colunas" aria-expanded="false" aria-controls="painel-colunas">
-                <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 4v16"/></svg> Visualização
-              </button>
-              <div class="alternador-modo" role="group" aria-label="Densidade da linha">
-                <button type="button" class="modo-item ativo" data-modo="ampliado" title="Linhas ampliadas">
-                  Ampliado
+              <div class="ferramentas-visual">
+                <button type="button" class="botao-secundario" id="abrir-colunas" aria-expanded="false" aria-controls="painel-colunas" aria-label="Visualização" title="Visualização: colunas, altura das linhas e fonte do resumo">
+                  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 4v16"/></svg>
+                  <span class="rotulo-visualizacao">Visualização</span>
                 </button>
-                <button type="button" class="modo-item" data-modo="compacto" title="Linhas compactas">
-                  Compacto
-                </button>
+                <div class="alternador-modo" role="group" aria-label="Densidade da linha">
+                  <button type="button" class="modo-item ativo" data-modo="ampliado" title="Linhas ampliadas" aria-label="Ampliado">
+                    <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 15h10"/></svg>
+                    <span class="rotulo-modo">Ampliado</span>
+                  </button>
+                  <button type="button" class="modo-item" data-modo="compacto" title="Linhas compactas" aria-label="Compacto">
+                    <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/></svg>
+                    <span class="rotulo-modo">Compacto</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Aviso sobre a seleção -->
-          <p id="aviso-selecao" class="contador" hidden>
-            As ações incluem todos os IDs selecionados, inclusive fora do filtro atual.
-          </p>
           <!--
             Atividade da Biblioteca.
 
