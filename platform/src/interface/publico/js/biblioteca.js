@@ -15,7 +15,7 @@ import {
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 import { criarSelecao } from './selecao-resultados.js';
-import { criarBarraFerramentas } from './barra-ferramentas.js';
+import { criarBarraFerramentas, criarMenuLeitura } from './barra-ferramentas.js';
 import { copiarComRetorno, textoPuroDe } from './copiar-texto.js';
 import { criarLeitura } from './leitura.js';
 
@@ -23,6 +23,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
+  // Menu "Leitura" da barra (SPEC 2026-12-20, grupo 4); criado em `ligar`.
+  let menuLeitura = null;
   // Barra de ferramentas: mede a linha e compacta o que for preciso; cuida do
   // painel de coleções. Não conhece vídeos (SPEC 2026-12-20).
   const barraFerramentas = criarBarraFerramentas({
@@ -434,6 +436,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     // Sem seleção a seta some junto com o grupo: um menu aberto não pode
     // ficar órfão apontando para um controle invisível.
     if (n === 0) menuEstilos?.fechar();
+    // "Leitura" é ação de lote: sem seleção ou com uma operação em andamento,
+    // o botão fica desativado e o menu não fica órfão. Quem cuida disso é o
+    // próprio menu (a barra não conhece vídeos; recebe o estado de ocupação).
+    menuLeitura?.definirOcupado(!n || ocupado);
     for (const id of ['limpar-selecao', 'reimportar-selecao', 'remover-selecao']) $('#' + id).disabled = !n || ocupado;
     $('#adicionar-colecao').disabled = !n || ocupado || !$('#colecao-destino').value;
     $('#desvincular-colecao').disabled = !n || ocupado || !$('#filtro-colecao').value;
@@ -1652,7 +1658,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * decide e devolve; a grade só aplica. O indicador nunca muda antes da
    * confirmação do motor.
    */
-  const leitura = criarLeitura({ api, aplicar: aplicarLido });
+  const leitura = criarLeitura({
+    api,
+    aplicar: aplicarLido,
+    aplicarLote: aplicarLidoEmLote,
+    reler: () => relerSilencioso(),
+  });
 
   /** Estado de leitura atual do vídeo — não o do momento em que a linha nasceu. */
   function lidoAtual(videoId, tr) {
@@ -1682,22 +1693,67 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * motor de forma silenciosa.
    */
   async function aplicarLido(videoId, lidoEm) {
+    if (aplicarLidoNaLista(videoId, lidoEm)) await relerSilencioso();
+  }
+
+  /**
+   * Aplica na lista o estado de leitura de um vídeo, sem redesenhar nada.
+   * Devolve `true` quando a lista precisa ser relida: o filtro atual tira o
+   * vídeo do conjunto, ou o vídeo está fora das páginas carregadas com filtro
+   * ativo (o total muda). `posicoes` (id → índice) evita a busca por vídeo
+   * quando são milhares de uma vez.
+   */
+  function aplicarLidoNaLista(videoId, lidoEm, posicoes) {
     const filtro = $('#filtro-leitura').value;
-    const indice = itens.findIndex(v => v.id === videoId);
-    if (indice < 0) {
-      // Fora das páginas carregadas (marcação pelo painel): nada a desenhar.
-      // Com filtro ativo, a releitura silenciosa corrige o total.
-      if (filtro) await relerSilencioso();
-      return;
-    }
-    if (filtro && (filtro === 'lidos') !== (lidoEm !== null)) {
-      await relerSilencioso();
-      return;
-    }
+    const indice = posicoes ? (posicoes.get(videoId) ?? -1) : itens.findIndex(v => v.id === videoId);
+    if (indice < 0) return Boolean(filtro);
+    if (filtro && (filtro === 'lidos') !== (lidoEm !== null)) return true;
     itens[indice].lidoEm = lidoEm;
     assinaturas.delete(itens[indice]);
     const linha = linhasAtuais.get(videoId);
     if (linha) atualizarIndicadorLido(linha.elemento, lidoEm !== null);
+    return false;
+  }
+
+  /**
+   * Lote: aplica todos os vídeos que o motor confirmou e relê a lista UMA
+   * vez, se algum deles saiu do conjunto filtrado (SPEC 2026-12-20, §3.4).
+   */
+  async function aplicarLidoEmLote(definidos) {
+    if (!definidos.length) return;
+    const posicoes = new Map(itens.map((v, indice) => [v.id, indice]));
+    let precisaReler = false;
+    for (const { videoId, lidoEm } of definidos) {
+      if (aplicarLidoNaLista(videoId, lidoEm, posicoes)) precisaReler = true;
+    }
+    if (precisaReler) await relerSilencioso();
+  }
+
+  /**
+   * Leitura em lote da seleção (SPEC 2026-12-20, grupo 4). O estado pedido
+   * vale para todos os selecionados — inclusive os que estão fora da área
+   * visível e das páginas já carregadas. Durante a operação a seleção fica
+   * congelada; depois, ela é preservada inteira, inclusive a dos vídeos que
+   * saíram do filtro.
+   */
+  async function marcarLeituraDaSelecao(lido) {
+    const ids = [...selecionados];
+    if (ocupado || !ids.length) return;
+    const gatilho = $('#abrir-leitura');
+    // O menu devolve o foco ao botão antes de agir; se a operação desativar o
+    // botão, o foco é devolvido a ele quando ela terminar.
+    const devolverFoco = document.activeElement === gatilho;
+    ocupado = true;
+    atualizarSelecao();
+    try {
+      await leitura.definirLote(ids, lido);
+    } catch (erro) {
+      leitura.aviso.mostrar(`Não foi possível marcar a leitura da seleção: ${erro.message}`, { tipo: 'erro' });
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+      if (devolverFoco && !gatilho.disabled) gatilho.focus({ preventScroll: true });
+    }
   }
 
   const esperar = (ms) => new Promise(ok => setTimeout(ok, ms));
@@ -2733,6 +2789,11 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       rotulo: 'Estilos de resumo para a seleção',
     });
     $('#gerar-resumos-selecao').addEventListener('click', () => { void resumirComPadrao(); });
+    menuLeitura = criarMenuLeitura({
+      gatilho: $('#abrir-leitura'),
+      menu: $('#menu-leitura-biblioteca'),
+      aoEscolher: lido => { void marcarLeituraDaSelecao(lido); },
+    });
     lerPreferencias();
     // Aplica a ordem salva ao cabeçalho antes de montar a lista do painel.
     for (const nome of ordemColunas) tabela.tHead.rows[0].append(tabela.querySelector(`th[data-coluna="${nome}"]`));

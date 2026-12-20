@@ -256,6 +256,16 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       if (typeof corpo?.lido !== 'boolean') throw new ErroValidacao('Informe lido (verdadeiro ou falso).');
       return biblioteca.definirLido(id, corpo.lido);
     })
+    /*
+     * SPEC 2026-12-20, §3.4: leitura em lote. Mesma gravação da rota
+     * individual, em UMA transação por requisição: erro inesperado desfaz o
+     * bloco inteiro e responde 500. ID inexistente é falha daquele ID.
+     */
+    .postar('/api/biblioteca/lido', async ({ requisicao }) => {
+      const corpo = requisicao.corpo as { ids?: unknown; lido?: unknown } | undefined;
+      if (!corpo || typeof corpo !== 'object') throw new ErroValidacao('Informe ids e lido.');
+      return biblioteca.definirLidoEmLote(corpo.ids, corpo.lido);
+    })
     .postar('/api/biblioteca/lote', async ({ requisicao }) => {
       const corpo = requisicao.corpo as { acao: import('@contextflow/compartilhado').AcaoLote; ids: string[]; colecaoId?: string; chaveRequisicao?: string } | undefined;
       if (!corpo || !corpo.acao || !Array.isArray(corpo.ids) || corpo.ids.length === 0) {

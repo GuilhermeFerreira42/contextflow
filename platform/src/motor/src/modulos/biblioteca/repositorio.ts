@@ -84,6 +84,25 @@ export interface PosicoesBiblioteca {
   itens: PosicaoVideo[];
 }
 
+/** Um vídeo cujo estado de leitura foi gravado, com a data/hora que ficou no banco. */
+export interface LidoDefinido {
+  videoId: string;
+  lidoEm: string | null;
+}
+
+/**
+ * Resultado da leitura em lote (SPEC 2026-12-20, §3.4). `processados` é
+ * `definidos.length`; cada ID pedido está em `definidos` ou em `falhas` —
+ * nunca nos dois. O bloco inteiro é desfeito se algo inesperado falhar, então
+ * "erro" nunca significa "metade aplicada".
+ */
+export interface ResultadoLoteLeitura {
+  lido: boolean;
+  processados: number;
+  definidos: LidoDefinido[];
+  falhas: { id: string; codigo: string; mensagem: string }[];
+}
+
 export interface RepositorioBiblioteca {
   inserir(video: Video): Promise<void>;
   atualizar(video: Video): Promise<void>;
@@ -109,6 +128,13 @@ export interface RepositorioBiblioteca {
    * é erro de domínio `nao_encontrado` (404).
    */
   definirLido(id: IdVideo, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }>;
+  /**
+   * SPEC 2026-12-20, §3.4: grava o estado de leitura de vários vídeos com a
+   * MESMA expressão e a mesma idempotência de `definirLido`, em UMA transação:
+   * erro inesperado desfaz o bloco inteiro. ID inexistente é falha daquele
+   * ID (`nao_encontrado`), não do bloco.
+   */
+  definirLidoEmLote(ids: IdVideo[], lido: boolean): Promise<ResultadoLoteLeitura>;
   contagem(): Promise<number>;
   remover(id: IdVideo): Promise<void>;
 }

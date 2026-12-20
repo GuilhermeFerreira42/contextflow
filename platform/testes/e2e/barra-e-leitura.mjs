@@ -134,6 +134,12 @@ try {
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', (e) => erros.push(e.message));
+  // Pedidos de IDs do resultado em segundo plano (estado da caixa do cabeçalho).
+  const ehIds = (r) => new URL(r.url()).pathname === '/api/biblioteca/ids';
+  let idsEmVoo = 0;
+  page.on('request', (r) => { if (ehIds(r)) idsEmVoo++; });
+  page.on('requestfinished', (r) => { if (ehIds(r)) idsEmVoo--; });
+  page.on('requestfailed', (r) => { if (ehIds(r)) idsEmVoo--; });
 
   /* ---------------------------------------------------------- utilidades */
 
@@ -220,7 +226,7 @@ try {
         assert.ok(m.transbordoPagina <= 0, `${largura}px ${estado}: página transbordando ${m.transbordoPagina}px`);
       }
       assert.ok(Math.abs(livre.espacoAteGrade - selecao.espacoAteGrade) <= 1, `${largura}px: a seleção deslocou a grade (${livre.espacoAteGrade} → ${selecao.espacoAteGrade})`);
-      for (const id of ['contador-selecao', 'selecionar-visiveis', 'limpar-selecao', 'reimportar-selecao', 'gerar-resumos-selecao', 'gerar-resumos-estilo', 'remover-selecao', 'abrir-colunas']) {
+      for (const id of ['contador-selecao', 'selecionar-visiveis', 'limpar-selecao', 'reimportar-selecao', 'gerar-resumos-selecao', 'gerar-resumos-estilo', 'abrir-leitura', 'remover-selecao', 'abrir-colunas']) {
         assert.ok(selecao.visiveis.includes(id), `${largura}px: ${id} não está na linha`);
       }
       assert.ok(selecao.visiveis.includes('colecao-destino') || selecao.visiveis.includes('abrir-colecoes'), `${largura}px: coleções inacessíveis`);
@@ -865,6 +871,334 @@ try {
     await page.waitForFunction(() => document.querySelector('#aviso-leitura').dataset.visivel === undefined, null, { timeout: 15000 });
     assert.equal(await page.locator('#aviso-leitura').isVisible(), false);
     gravarNoBanco(null);
+  });
+
+  /* -------------------------------------------------- 4. leitura em lote */
+
+  const zerarLeitura = () => app.banco.db.prepare('UPDATE videos SET lido_em = NULL').run();
+  const marcarNoBanco = (ids, valor) => {
+    const q = app.banco.db.prepare('UPDATE videos SET lido_em = ? WHERE id = ?');
+    for (const id of ids) q.run(valor, id);
+  };
+  const lidosNoBanco = () => contarNoBanco('SELECT COUNT(*) AS n FROM videos WHERE lido_em IS NOT NULL');
+  const lidoEmNoBanco = (id) => app.banco.db.prepare('SELECT lido_em FROM videos WHERE id = ?').get(id)?.lido_em ?? null;
+  const esperarAviso = (trecho) => page.waitForFunction((t) => {
+    const a = document.querySelector('#aviso-leitura');
+    return a.dataset.visivel === 'sim' && a.textContent.includes(t);
+  }, trecho);
+  const abrirMenuLeitura = async () => {
+    await page.locator('#abrir-leitura').click();
+    await page.locator('#menu-leitura-biblioteca').waitFor({ state: 'visible' });
+  };
+  const escolherNoMenu = async (lido) => {
+    await abrirMenuLeitura();
+    await page.locator(`#menu-leitura-biblioteca [data-lido="${lido}"]`).click();
+  };
+  /** Retrato da grade: linhas desenhadas, leitura, seleção, aviso e posição. */
+  const retratoDoLote = () => page.evaluate(() => {
+    const trs = [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')];
+    const vp = document.querySelector('#biblioteca-viewport');
+    const aviso = document.querySelector('#aviso-leitura');
+    const anteriores = window.__lote;
+    return {
+      ids: trs.map((tr) => tr.dataset.id),
+      lidos: trs.filter((tr) => tr.dataset.lido === 'true').map((tr) => tr.dataset.id),
+      selecionados: trs.filter((tr) => tr.classList.contains('selecionada')).map((tr) => tr.dataset.id),
+      mesmosNos: anteriores ? trs.filter((tr) => anteriores.get(tr.dataset.id) === tr).length : null,
+      sumidas: anteriores ? [...anteriores.keys()].filter((id) => !document.querySelector(`tr[data-id="${id}"]`)) : null,
+      contador: document.querySelector('#contador-selecao').textContent,
+      total: document.querySelector('#contador').textContent.trim(),
+      aviso: aviso.textContent,
+      tipo: aviso.dataset.tipo ?? null,
+      scrollTop: vp.scrollTop,
+      topo: vp.getBoundingClientRect().top,
+      resultado: document.querySelector('#resultado-biblioteca').offsetHeight,
+      vazio: !document.querySelector('#vazio-biblioteca').hidden,
+    };
+  });
+  const guardarNos = () => page.evaluate(() => {
+    window.__lote = new Map([...document.querySelectorAll('#corpo-biblioteca tr[data-id]')].map((tr) => [tr.dataset.id, tr]));
+  });
+  /**
+   * Com poucas linhas selecionadas, a seleção busca em segundo plano os IDs do
+   * resultado (para o estado da caixa do cabeçalho). Espera isso terminar para
+   * que o pedido não caia no meio da medição do lote.
+   */
+  const esperarIdsDoResultado = async () => {
+    for (let i = 0; i < 200 && idsEmVoo > 0; i++) await dormir(50);
+    assert.equal(idsEmVoo, 0, 'a busca de IDs em segundo plano não terminou');
+  };
+
+  await teste('Leitura em lote: menu com duas escolhas; estado explícito em todos os selecionados, inclusive fora da tela e das páginas carregadas; seleção preservada', async () => {
+    zerarLeitura();
+    // Três já lidos, com data conhecida: a seleção é mista e ninguém pode ser invertido.
+    const jaLidos = ['bl-000', 'bl-300', 'bl-619'];
+    marcarNoBanco(jaLidos, '2026-01-01T00:00:00.000Z');
+    await irParaBiblioteca(1440);
+    await page.locator('#selecionar-visiveis').click();
+    await esperarContador(TOTAL, TOTAL);
+    const antes = await retratoDoLote();
+    await guardarNos();
+    const carregados = await page.evaluate(() => Number(document.querySelector('#biblioteca-viewport').dataset.carregados));
+    assert.ok(carregados < TOTAL, `a seleção vai além do carregado (${carregados} de ${TOTAL})`);
+    assert.deepEqual(antes.lidos, ['bl-619'], 'a lista já mostra o vídeo pré-marcado como lido');
+
+    // O menu: duas escolhas, teclado, Escape e clique fora.
+    assert.equal(await page.locator('#abrir-leitura').isDisabled(), false);
+    await abrirMenuLeitura();
+    assert.equal(await page.locator('#abrir-leitura').getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await page.locator('#menu-leitura-biblioteca [role="menuitem"]').allTextContents(), ['Marcar como lidos', 'Marcar como não lidos']);
+    const focado = () => page.evaluate(() => document.activeElement?.dataset?.lido ?? document.activeElement?.id ?? null);
+    assert.equal(await focado(), 'true', 'o foco entra pelo primeiro item');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focado(), 'false');
+    await page.keyboard.press('End');
+    assert.equal(await focado(), 'false');
+    await page.keyboard.press('Home');
+    assert.equal(await focado(), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#menu-leitura-biblioteca').isVisible(), false);
+    assert.equal(await foco(), 'abrir-leitura', 'Escape fecha e devolve o foco ao botão');
+    await abrirMenuLeitura();
+    await page.locator('.topo-titulo h1').first().click();
+    assert.equal(await page.locator('#menu-leitura-biblioteca').isVisible(), false, 'clique fora fecha');
+    assert.equal(await page.locator('#abrir-leitura').getAttribute('aria-expanded'), 'false');
+
+    // "Marcar como lidos" para os 620 selecionados.
+    const pedidos = await pedidosDurante(async () => {
+      await escolherNoMenu(true);
+      await esperarAviso('marcados como lidos');
+    });
+    const depois = await retratoDoLote();
+    assert.deepEqual(pedidos, ['POST /api/biblioteca/lido'], 'uma gravação em lote; a lista não é relida');
+    assert.equal(depois.aviso, '620 vídeos marcados como lidos.');
+    assert.equal(depois.tipo, 'info');
+    assert.equal(depois.lidos.length, depois.ids.length, 'todas as linhas desenhadas ficaram lidas');
+    assert.equal(depois.selecionados.length, depois.ids.length, 'a seleção continua');
+    assert.equal(depois.contador, '620 selecionados · 620 resultados');
+    assert.equal(depois.mesmosNos, antes.ids.length, 'nenhuma linha foi refeita');
+    assert.equal(depois.scrollTop, antes.scrollTop);
+    assert.equal(depois.topo, antes.topo, 'a grade não se move');
+    assert.equal(depois.resultado, antes.resultado);
+    assert.equal(lidosNoBanco(), TOTAL, 'todos os selecionados, inclusive fora das páginas carregadas');
+    for (const id of jaLidos) assert.equal(lidoEmNoBanco(id), '2026-01-01T00:00:00.000Z', 'quem já estava lido mantém a data');
+    assert.equal(await page.locator('#menu-leitura-biblioteca').isVisible(), false);
+
+    // O estado se mantém depois de recarregar.
+    await irParaBiblioteca(1440);
+    const recarregado = await retratoDoLote();
+    assert.equal(recarregado.lidos.length, recarregado.ids.length);
+    assert.equal(recarregado.contador, '0 selecionados · 620 resultados');
+
+    // "Marcar como não lidos" pelo teclado, com a seleção mista (três lidos).
+    await page.locator('#selecionar-visiveis').click();
+    await esperarContador(TOTAL, TOTAL);
+    await guardarNos();
+    await page.locator('#abrir-leitura').focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focado(), 'true', 'a seta para baixo abre o menu no primeiro item');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focado(), 'false');
+    await page.keyboard.press('Enter');
+    await esperarAviso('marcados como não lidos');
+    const desfeito = await retratoDoLote();
+    assert.equal(desfeito.aviso, '620 vídeos marcados como não lidos.');
+    assert.equal(desfeito.lidos.length, 0, 'ninguém foi invertido: todos passaram a não lidos');
+    assert.equal(desfeito.contador, '620 selecionados · 620 resultados');
+    assert.equal(desfeito.mesmosNos, desfeito.ids.length);
+    assert.equal(lidosNoBanco(), 0);
+    assert.equal(await foco(), 'abrir-leitura', 'o foco volta ao botão depois da operação');
+    await limparSelecao();
+
+    // Em 390 px (nível 6, a linha rola) o menu cabe na janela.
+    await irParaBiblioteca(390);
+    await selecionar(3);
+    await esperarIdsDoResultado();
+    await abrirMenuLeitura();
+    const menu = await page.evaluate(() => {
+      const r = document.querySelector('#menu-leitura-biblioteca').getBoundingClientRect();
+      return { dentro: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight, largura: r.width };
+    });
+    assert.equal(menu.dentro, true, 'menu dentro da janela em 390 px');
+    assert.ok(menu.largura > 100 && menu.largura <= 390 - 16, `largura do menu em 390 px: ${menu.largura}`);
+    await page.keyboard.press('Escape');
+    await limparSelecao();
+  });
+
+  await teste('Lote com o filtro "Não lidos": as linhas marcadas saem, as outras continuam os mesmos nós; a seleção é preservada, inclusive a dos que saíram', async () => {
+    zerarLeitura();
+    await irParaBiblioteca(1440);
+    await page.locator('#abrir-filtros').click();
+    await page.locator('#filtro-leitura').selectOption('nao-lidos');
+    await listaPronta(TOTAL);
+    await page.locator('#abrir-filtros').click();
+    await dormir(300);
+    await selecionar(3);
+    await esperarIdsDoResultado();
+    const antes = await retratoDoLote();
+    await guardarNos();
+    const pedidos = await pedidosDurante(async () => {
+      await escolherNoMenu(true);
+      await esperarAviso('marcados como lidos');
+    });
+    const depois = await retratoDoLote();
+    // Uma gravação e UMA releitura silenciosa. O conjunto de resultados encolheu,
+    // então a seleção refaz em segundo plano os IDs do resultado (é o que decide
+    // o estado da caixa do cabeçalho) — no máximo um pedido, e nunca uma segunda
+    // releitura da lista.
+    assert.equal(pedidos[0], 'POST /api/biblioteca/lido');
+    assert.equal(pedidos.filter((p) => p === 'GET /api/biblioteca').length, 1, 'uma única releitura silenciosa');
+    assert.ok(pedidos.filter((p) => p === 'GET /api/biblioteca/ids').length <= 1, 'no máximo uma busca de IDs do resultado');
+    assert.ok(pedidos.every((p) => ['POST /api/biblioteca/lido', 'GET /api/biblioteca', 'GET /api/biblioteca/ids'].includes(p)), `pedidos inesperados: ${pedidos.join(', ')}`);
+    assert.deepEqual(depois.sumidas, antes.ids.slice(0, 3), 'só as linhas marcadas saíram');
+    assert.equal(depois.mesmosNos, antes.ids.length - 3, 'as outras continuam os mesmos nós');
+    assert.equal(depois.scrollTop, antes.scrollTop, 'a posição da lista não muda');
+    assert.equal(depois.topo, antes.topo);
+    assert.equal(depois.total, '617 vídeos');
+    assert.equal(depois.contador, '3 selecionados · 617 resultados', 'a seleção dos que saíram do filtro fica');
+    assert.equal(depois.aviso, '3 vídeos marcados como lidos.');
+    assert.equal(depois.tipo, 'info');
+    assert.equal(lidosNoBanco(), 3);
+
+    // Filtro "Lidos": os três estão lá, lidos e ainda selecionados.
+    await page.locator('#abrir-filtros').click();
+    await page.locator('#filtro-leitura').selectOption('lidos');
+    await listaPronta(3);
+    await page.locator('#abrir-filtros').click();
+    const lidos = await retratoDoLote();
+    assert.deepEqual([...lidos.ids].sort(), [...antes.ids.slice(0, 3)].sort());
+    assert.equal(lidos.lidos.length, 3);
+    assert.equal(lidos.selecionados.length, 3, 'seleção preservada depois da troca de filtro');
+    assert.equal(lidos.contador, '3 selecionados · 3 resultados');
+
+    // "Marcar como não lidos" com o filtro "Lidos": todos saem; a seleção fica.
+    await escolherNoMenu(false);
+    await esperarAviso('marcados como não lidos');
+    const vazio = await retratoDoLote();
+    assert.equal(vazio.ids.length, 0);
+    assert.equal(vazio.vazio, true, 'estado vazio do filtro');
+    assert.equal(vazio.total, '0 vídeos');
+    assert.equal(vazio.contador, '3 selecionados · 0 resultados');
+    assert.equal(vazio.aviso, '3 vídeos marcados como não lidos.');
+    assert.equal(lidosNoBanco(), 0);
+
+    // Sem filtro: os três continuam selecionados e não lidos.
+    await page.locator('#abrir-filtros').click();
+    await page.locator('#filtro-leitura').selectOption('');
+    await listaPronta(TOTAL);
+    await page.locator('#abrir-filtros').click();
+    const semFiltro = await retratoDoLote();
+    assert.equal(semFiltro.lidos.length, 0);
+    assert.deepEqual(semFiltro.selecionados, antes.ids.slice(0, 3));
+    await limparSelecao();
+  });
+
+  await teste('Lote com falha parcial e sem resposta: o que funcionou fica, a falha é relatada, e a releitura silenciosa reconcilia', async () => {
+    zerarLeitura();
+    await irParaBiblioteca(1440);
+    await selecionar(5);
+    await esperarIdsDoResultado();
+    const ids = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada')].map((tr) => tr.dataset.id));
+    assert.equal(ids.length, 5);
+    const antes = await retratoDoLote();
+    await guardarNos();
+
+    // (a) Sem resposta do motor — que chegou a gravar um dos vídeos (gravação
+    // direta no banco): nada é aplicado sem confirmação, e a releitura
+    // silenciosa corrige a linha que o motor tem como lida.
+    marcarNoBanco([ids[0]], '2026-02-02T00:00:00.000Z');
+    await page.route('**/api/biblioteca/lido', (rota) => rota.fulfill({
+      status: 500, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, erro: { codigo: 'falha_simulada', mensagem: 'Falha simulada' } }),
+    }));
+    let pedidos = await pedidosDurante(async () => {
+      await escolherNoMenu(true);
+      await esperarAviso('Não foi possível confirmar a leitura');
+    });
+    await page.unroute('**/api/biblioteca/lido');
+    let m = await retratoDoLote();
+    assert.deepEqual(pedidos, ['POST /api/biblioteca/lido', 'GET /api/biblioteca'], 'grava, falha e relê a lista em silêncio');
+    assert.equal(m.aviso, 'Não foi possível confirmar a leitura de 5 vídeos: Falha simulada.');
+    assert.equal(m.tipo, 'erro');
+    assert.deepEqual(m.lidos, [ids[0]], 'a lista mostra o que o motor tem gravado');
+    assert.equal(m.mesmosNos, antes.ids.length - 1, 'só a linha reconciliada foi refeita');
+    assert.equal(m.contador, '5 selecionados · 620 resultados');
+    assert.equal(m.topo, antes.topo, 'a grade não se move');
+    assert.equal(m.resultado, antes.resultado);
+
+    // (b) Falha parcial real: um dos selecionados deixa de existir no motor
+    // (removido direto do banco, como um vídeo apagado por fora). Os outros
+    // quatro são gravados e aplicados; a falha é dita com o motivo.
+    const removido = ids[1];
+    app.banco.db.prepare('DELETE FROM videos WHERE id = ?').run(removido);
+    try {
+      await escolherNoMenu(true);
+      await esperarAviso('não pôde ser marcado');
+      m = await retratoDoLote();
+      assert.equal(m.aviso, `4 de 5 vídeos marcados como lidos. 1 não pôde ser marcado: Vídeo inexistente: ${removido}.`);
+      assert.equal(m.tipo, 'erro');
+      assert.deepEqual([...m.lidos].sort(), [ids[0], ids[2], ids[3], ids[4]].sort(), 'o que funcionou fica aplicado');
+      assert.equal(m.selecionados.length, 5, 'a seleção inteira é preservada');
+      assert.equal(m.contador, '5 selecionados · 620 resultados');
+      assert.equal(lidosNoBanco(), 4);
+    } finally {
+      const i = Number(removido.slice(3));
+      const criado = new Date(Date.UTC(2026, 0, 1) + i * 3600000).toISOString();
+      app.banco.db.prepare(`INSERT INTO videos(id,youtube_id,titulo,canal_id,canal_nome,duracao_segundos,url,miniatura_url,publicado_em,estado,criado_em,atualizado_em)
+        VALUES(?,?,?,?,?,?,?,NULL,NULL,'pronto',?,?)`).run(removido, `b${String(i).padStart(10, '0')}`, `Vídeo ${String(i).padStart(3, '0')}`, i < DO_ALFA ? 'canal-alfa' : 'canal-beta', i < DO_ALFA ? 'Canal Alfa' : 'Canal Beta', 60 + i, `https://www.youtube.com/watch?v=b${String(i).padStart(10, '0')}`, criado, criado);
+    }
+    await limparSelecao();
+    zerarLeitura();
+  });
+
+  await teste('Lote maior que o teto: blocos de 5.000 IDs, resultado somado, seleção preservada', async () => {
+    zerarLeitura();
+    const db = app.banco.db;
+    const inserir = db.prepare(`INSERT INTO videos(id,youtube_id,titulo,canal_id,canal_nome,duracao_segundos,url,miniatura_url,publicado_em,estado,criado_em,atualizado_em)
+      VALUES(?,?,?,'canal-beta','Canal Beta',60,?,NULL,NULL,'pronto',?,?)`);
+    const antigos = '2025-01-01T00:00:00.000Z';
+    const EXTRAS = 4400;
+    db.exec('BEGIN');
+    for (let i = 0; i < EXTRAS; i++) {
+      const id = `bl-x${String(i).padStart(4, '0')}`;
+      inserir.run(id, `x${String(i).padStart(10, '0')}`, `Antigo ${i}`, `https://www.youtube.com/watch?v=x${String(i).padStart(10, '0')}`, antigos, antigos);
+    }
+    db.exec('COMMIT');
+    const corpos = [];
+    const ouvir = (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/biblioteca/lido') corpos.push(r.postDataJSON());
+    };
+    try {
+      await irParaBiblioteca(1440);
+      await page.locator('#selecionar-visiveis').click();
+      await esperarContador(TOTAL + EXTRAS, TOTAL + EXTRAS);
+      page.on('request', ouvir);
+      await escolherNoMenu(true);
+      await esperarAviso('marcados como lidos');
+      page.off('request', ouvir);
+      const m = await retratoDoLote();
+      assert.deepEqual(corpos.map((c) => c.ids.length), [5000, 20], 'dois blocos: 5.000 e o resto');
+      assert.ok(corpos.every((c) => c.lido === true));
+      assert.equal(new Set(corpos.flatMap((c) => c.ids)).size, TOTAL + EXTRAS, 'cada ID uma vez');
+      assert.equal(m.aviso, '5020 vídeos marcados como lidos.');
+      assert.equal(m.tipo, 'info');
+      assert.equal(m.contador, '5020 selecionados · 5020 resultados');
+      assert.equal(lidosNoBanco(), TOTAL + EXTRAS);
+
+      // O caminho de volta também vai em blocos.
+      corpos.length = 0;
+      page.on('request', ouvir);
+      await escolherNoMenu(false);
+      await esperarAviso('marcados como não lidos');
+      page.off('request', ouvir);
+      assert.deepEqual(corpos.map((c) => c.ids.length), [5000, 20]);
+      assert.equal(lidosNoBanco(), 0);
+      await limparSelecao();
+    } finally {
+      page.off('request', ouvir);
+      db.exec("DELETE FROM videos WHERE id LIKE 'bl-x%'");
+      zerarLeitura();
+    }
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => assert.deepEqual(erros, []));

@@ -270,6 +270,9 @@
             "Reimportar" ficam sempre visíveis e diretos. As coleções são os
             MESMOS elementos de antes (`#bloco-colecoes`): na linha no nível 0
             e, do nível 1 em diante, no painel que o botão "Coleções" abre.
+            "Leitura" (SPEC 2026-12-20, grupo 4) abre o menu com as duas
+            escolhas explícitas para a seleção: marcar como lidos ou como não
+            lidos. Os demais comandos continuam onde estão.
           -->
           <div class="barra-ferramentas" id="barra-biblioteca" data-nivel="0">
             <div class="barra-linha" id="barra-linha">
@@ -291,6 +294,11 @@
                       <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled aria-label="Gerar resumos" data-dica="Gerar resumos" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/></svg><span class="rotulo-acao">Gerar resumos</span></button>
                       <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
                     </div>
+                    <!-- Leitura em lote (SPEC 2026-12-20, grupo 4): o menu
+                         pede um estado EXPLÍCITO para toda a seleção; nada é
+                         invertido. A escolha é devolvida à grade, que pede a
+                         gravação ao motor. -->
+                    <button id="abrir-leitura" type="button" class="botao-secundario botao-menu" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="menu-leitura-biblioteca" aria-label="Leitura" data-dica="Leitura" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/><path d="m9 8 2 2 4-4"/></svg><span class="rotulo-acao">Leitura</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
                     <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled aria-label="Remover" data-dica="Remover" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg><span class="rotulo-acao">Remover</span></button>
                   </div>
 
@@ -323,6 +331,15 @@
                   </button>
                 </div>
               </div>
+            </div>
+            <!--
+              Menu "Leitura" (SPEC 2026-12-20, grupo 4). Fora da linha para
+              não entrar na medição da barra; a posição é calculada em JS
+              (`barra-ferramentas.js`), fixa, para caber na área visível.
+            -->
+            <div id="menu-leitura-biblioteca" class="menu-leitura" role="menu" aria-label="Leitura dos vídeos selecionados" hidden>
+              <button type="button" role="menuitem" class="menu-leitura-item" data-lido="true" tabindex="-1">Marcar como lidos</button>
+              <button type="button" role="menuitem" class="menu-leitura-item" data-lido="false" tabindex="-1">Marcar como não lidos</button>
             </div>
           </div>
 

@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Video, Colecao, AcaoLote } from '@contextflow/compartilhado';
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
-import { CAMPOS_ORDENACAO, type FiltroBiblioteca, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { CAMPOS_ORDENACAO, type FiltroBiblioteca, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca, type ResultadoLoteLeitura } from './repositorio.ts';
 import { SITUACOES_RESUMO, type SituacaoResumo, type SituacaoResumoId } from './situacao-resumo.ts';
 import type { RepositorioColecoes } from '../../persistencia/repositorio-colecoes.ts';
 
@@ -124,6 +124,17 @@ export class ServicoBiblioteca {
   async definirLido(id: string, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }> {
     if (typeof lido !== 'boolean') throw new ErroValidacao('Informe lido (verdadeiro ou falso).');
     return this.#repositorio.definirLido(id, lido);
+  }
+  /**
+   * SPEC 2026-12-20, §3.4: leitura em lote. Informa o estado desejado para
+   * TODOS os IDs — ninguém é invertido. A validação é a mesma das outras
+   * ações em lote (`validarIds`): lista não vazia de IDs válidos, sem
+   * repetidos; corpo inválido é 422 e nada é gravado.
+   */
+  async definirLidoEmLote(entradaIds: unknown, lido: unknown): Promise<ResultadoLoteLeitura> {
+    if (typeof lido !== 'boolean') throw new ErroValidacao('Informe lido (verdadeiro ou falso).');
+    const ids = validarIds(entradaIds);
+    return this.#repositorio.definirLidoEmLote(ids, lido);
   }
   /** Catálogo de situações do resumo: a interface monta o filtro com estes ids e rótulos. */
   listarSituacoesResumo(): { itens: SituacaoResumo[] } { return { itens: [...SITUACOES_RESUMO] }; }

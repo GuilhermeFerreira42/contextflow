@@ -4685,9 +4685,11 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
 .painel-acoes .botao-dividido { display: flex; }
 .painel-acoes .botao-dividido-principal { flex: 1 1 auto; }
 
-/* Menu de estilos: posição fixa calculada em JS (cabe na área visível, também
-   em janela estreita) e acima do painel e dos diálogos. */
-.menu-estilo {
+/* Menu de estilos e menu "Leitura" (SPEC 2026-12-20, grupo 4): posição fixa
+   calculada em JS (cabe na área visível, também em janela estreita) e acima do
+   painel e dos diálogos. */
+.menu-estilo,
+.menu-leitura {
   position: fixed;
   z-index: 90;
   width: min(300px, calc(100vw - 16px));
@@ -4706,8 +4708,11 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
    */
   transition: none;
 }
-.menu-estilo[hidden] { display: none; }
-.menu-estilo-item {
+.menu-estilo[hidden],
+.menu-leitura[hidden] { display: none; }
+.menu-leitura { width: min(240px, calc(100vw - 16px)); }
+.menu-estilo-item,
+.menu-leitura-item {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -4723,8 +4728,10 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
   text-align: left;
   cursor: pointer;
 }
-.menu-estilo-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
-.menu-estilo-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
+.menu-estilo-item:hover,
+.menu-leitura-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
+.menu-estilo-item:focus-visible,
+.menu-leitura-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
 .menu-estilo-nome { font-weight: 600; }
 .menu-estilo-padrao { font-size: 11px; color: var(--texto-fraco); }
 .menu-estilo-descricao {
@@ -4796,7 +4803,8 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
 
 @media (max-width: 650px) {
   .botao-dividido-seta { min-width: 34px; }
-  .menu-estilo-item { padding: 9px 10px; }
+  .menu-estilo-item,
+  .menu-leitura-item { padding: 9px 10px; }
 }
 
 /* Faixa de versão: motor em execução anterior à interface carregada. */

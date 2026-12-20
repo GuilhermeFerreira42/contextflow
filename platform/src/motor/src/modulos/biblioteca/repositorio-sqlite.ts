@@ -7,10 +7,17 @@
 import type { EstadoTranscricao, IdVideo, Video } from '@contextflow/compartilhado';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Driver } from '../../persistencia/banco.ts';
-import { ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type PosicaoVideo, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { ordemBiblioteca, type FiltroBiblioteca, type LidoDefinido, type PaginaBiblioteca, type PosicaoVideo, type PosicoesBiblioteca, type RepositorioBiblioteca, type ResultadoLoteLeitura } from './repositorio.ts';
 import { sqlEstadoResumo, sqlResumoPronto, sqlTextoResumoExibido } from '../../persistencia/resumo-exibido-sql.ts';
 import { SITUACOES_RESUMO, rotuloDaSituacao, sqlSituacaoResumo } from './situacao-resumo.ts';
 import { textoVisivel } from './texto-visivel.ts';
+
+/**
+ * Estado de leitura de um vídeo: `lido` grava a data/hora atual só quando
+ * ainda não havia uma (idempotente); `não lido` zera. A expressão é UMA para
+ * a gravação individual e para a em lote (SPEC 2026-12-20, §3.4).
+ */
+const SQL_DEFINIR_LIDO = 'UPDATE videos SET lido_em = CASE WHEN ? THEN COALESCE(lido_em, ?) ELSE NULL END WHERE id = ?';
 
 interface LinhaVideo {
   id: string;
@@ -381,10 +388,55 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
    */
   async definirLido(id: IdVideo, lido: boolean): Promise<{ videoId: string; lido: boolean; lidoEm: string | null }> {
     const agora = new Date().toISOString();
-    const resultado = this.db.prepare('UPDATE videos SET lido_em = CASE WHEN ? THEN COALESCE(lido_em, ?) ELSE NULL END WHERE id = ?').run(lido ? 1 : 0, agora, id);
+    const resultado = this.db.prepare(SQL_DEFINIR_LIDO).run(lido ? 1 : 0, agora, id);
     if (resultado.changes === 0) throw new ErroDominio('nao_encontrado', `Vídeo inexistente: ${id}`, 404);
     const linha = this.db.prepare('SELECT lido_em FROM videos WHERE id = ?').get(id) as { lido_em: string | null };
     return { videoId: id, lido, lidoEm: linha.lido_em };
+  }
+
+  /**
+   * SPEC 2026-12-20, §3.4: a MESMA expressão de `definirLido` (mesma
+   * idempotência), em UMA transação por chamada. ID inexistente é falha
+   * daquele ID; erro inesperado desfaz o bloco inteiro e sobe — quem chama
+   * responde 500, e "erro" nunca significa "metade aplicada".
+   */
+  async definirLidoEmLote(ids: IdVideo[], lido: boolean): Promise<ResultadoLoteLeitura> {
+    const agora = new Date().toISOString();
+    const atualizar = this.db.prepare(SQL_DEFINIR_LIDO);
+    const consultar = this.db.prepare('SELECT lido_em FROM videos WHERE id = ?');
+    const definidos: LidoDefinido[] = [];
+    const falhas: ResultadoLoteLeitura['falhas'] = [];
+    this.emTransacao(() => {
+      for (const id of ids) {
+        if (atualizar.run(lido ? 1 : 0, agora, id).changes === 0) {
+          falhas.push({ id, codigo: 'nao_encontrado', mensagem: `Vídeo inexistente: ${id}` });
+          continue;
+        }
+        const linha = consultar.get(id) as { lido_em: string | null };
+        definidos.push({ videoId: id, lidoEm: linha.lido_em });
+      }
+    });
+    return { lido, processados: definidos.length, definidos, falhas };
+  }
+
+  /**
+   * Transação explícita — o driver nativo não tem helper. Mesmo controle de
+   * `Banco.executarTransacao`; aqui o repositório só tem o driver.
+   */
+  private emTransacao<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const resultado = fn();
+      this.db.exec('COMMIT');
+      return resultado;
+    } catch (erro) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // rollback já aplicado pelo driver
+      }
+      throw erro;
+    }
   }
 
   async contagem(): Promise<number> {

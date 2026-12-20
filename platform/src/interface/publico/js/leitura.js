@@ -3,13 +3,17 @@
  *
  * O motor decide o que é "lido" e grava; a interface pede e mostra o que ele
  * devolveu. O indicador da linha nunca é mudado antes da confirmação do
- * motor: quem aplica o estado é `aplicar` (a grade), chamado só com o que o
- * motor gravou — ou com o que ele tem gravado, quando a gravação falha.
+ * motor: quem aplica o estado é a grade (`aplicar`, `aplicarLote`), chamada só
+ * com o que o motor gravou — ou com o que ele tem gravado, quando a gravação
+ * falha.
  *
  * As mensagens de leitura não podem deslocar a grade (`#resultado-biblioteca`
  * ocupa 27 px quando recebe texto): elas vão para um aviso flutuante sobre a
  * área da lista, que some sozinho.
  */
+
+/** Teto de IDs por requisição — o mesmo das outras ações em lote da barra. */
+const BLOCO_LOTE = 5000;
 
 /** Motivo legível: falha de rede não chega com mensagem em português. */
 function motivo(erro) {
@@ -60,9 +64,14 @@ function criarAviso() {
  * @param {object} opcoes
  * @param {(caminho: string, opcoes?: object) => Promise<any>} opcoes.api
  * @param {(videoId: string, lidoEm: string | null) => Promise<void>|void} opcoes.aplicar
- *        Aplica na grade o estado devolvido pelo motor.
+ *        Aplica na grade o estado devolvido pelo motor (um vídeo).
+ * @param {(definidos: {videoId: string, lidoEm: string | null}[]) => Promise<void>|void} [opcoes.aplicarLote]
+ *        Aplica na grade o estado devolvido pelo motor (um bloco do lote).
+ * @param {() => Promise<void>|void} [opcoes.reler]
+ *        Releitura silenciosa da lista, para reconciliar o que não pôde ser
+ *        confirmado.
  */
-export function criarLeitura({ api, aplicar }) {
+export function criarLeitura({ api, aplicar, aplicarLote, reler }) {
   const aviso = criarAviso();
 
   /**
@@ -104,5 +113,72 @@ export function criarLeitura({ api, aplicar }) {
     }
   }
 
-  return { definir, aviso };
+  /**
+   * Grava o estado de leitura de vários vídeos (SPEC 2026-12-20, §3.4). O
+   * estado pedido vale para TODOS: ninguém é invertido. Os IDs vão em blocos
+   * de 5.000, e o que o motor confirmou é aplicado na grade à medida que cada
+   * bloco responde — um bloco que falha não desfaz o que já foi confirmado.
+   *
+   * Devolve o que foi confirmado (`definidos`), o que o motor recusou
+   * (`falhas`) e o que não pôde ser confirmado (`naoConfirmados`).
+   */
+  async function definirLote(ids, lido) {
+    const total = ids.length;
+    const definidos = [];
+    const falhas = [];
+    const naoConfirmados = [];
+    const motivos = [];
+    if (total) {
+      for (let inicio = 0; inicio < total; inicio += BLOCO_LOTE) {
+        const bloco = ids.slice(inicio, inicio + BLOCO_LOTE);
+        try {
+          const resposta = await api('/api/biblioteca/lido', { method: 'POST', body: JSON.stringify({ ids: bloco, lido }) });
+          // Sem saber o que foi gravado, o bloco inteiro é dado como não confirmado.
+          if (!resposta || !Array.isArray(resposta.definidos)) throw new Error('resposta inesperada do motor');
+          await aplicarLote?.(resposta.definidos);
+          definidos.push(...resposta.definidos);
+          for (const falha of resposta.falhas ?? []) falhas.push(falha);
+        } catch (erro) {
+          naoConfirmados.push(...bloco);
+          motivos.push(motivo(erro));
+        }
+      }
+    }
+    // O estado desses IDs é desconhecido (a resposta não chegou, ou chegou sem
+    // dizer o que foi gravado): a lista é relida de forma silenciosa.
+    if (naoConfirmados.length) await reler?.();
+    if (total) {
+      const houveFalha = falhas.length > 0 || naoConfirmados.length > 0;
+      aviso.mostrar(mensagemDoLote({ lido, total, processados: definidos.length, falhas, naoConfirmados, motivos }), { tipo: houveFalha ? 'erro' : 'info' });
+    }
+    return { lido, total, processados: definidos.length, definidos, falhas, naoConfirmados };
+  }
+
+  return { definir, definirLote, aviso };
+}
+
+/** "1 vídeo" / "N vídeos". */
+const videos = n => (n === 1 ? '1 vídeo' : `${n} vídeos`);
+
+/**
+ * Resultado do lote, dito de forma compreensível (SPEC 2026-12-20, §3.4):
+ * quantos ficaram no estado pedido, quantos o motor recusou e por quê, e
+ * quantos não puderam ser confirmados.
+ */
+function mensagemDoLote({ lido, total, processados, falhas, naoConfirmados, motivos }) {
+  const partes = [];
+  if (processados > 0) {
+    const estado = lido ? 'lido' : 'não lido';
+    const plural = processados === 1 ? '' : 's';
+    partes.push(processados === total
+      ? `${videos(total)} ${processados === 1 ? 'marcado' : 'marcados'} como ${estado}${plural}.`
+      : `${processados} de ${videos(total)} ${processados === 1 ? 'marcado' : 'marcados'} como ${estado}${plural}.`);
+  }
+  if (falhas.length) {
+    partes.push(`${falhas.length} não ${falhas.length === 1 ? 'pôde' : 'puderam'} ser ${falhas.length === 1 ? 'marcado' : 'marcados'}: ${falhas[0].mensagem}.`);
+  }
+  if (naoConfirmados.length) {
+    partes.push(`Não foi possível confirmar a leitura de ${videos(naoConfirmados.length)}: ${motivos[0]}.`);
+  }
+  return partes.join(' ');
 }

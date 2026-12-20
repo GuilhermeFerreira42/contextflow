@@ -18,7 +18,9 @@
  * quando a largura ficasse no limite.
  *
  * O módulo não conhece vídeos. Ele só mede, compacta e cuida do painel de
- * coleções (abrir, fechar, devolver o foco). Quem age é a grade.
+ * coleções (abrir, fechar, devolver o foco) e do menu "Leitura" (SPEC
+ * 2026-12-20, grupo 4), que devolve a escolha — `true` ou `false` — para quem
+ * sabe o que fazer com ela. Quem age é a grade.
  */
 
 const NIVEL_MAXIMO = 6;
@@ -185,6 +187,136 @@ export function criarBarraFerramentas({ barra, linha, gatilho, bloco, aoMudarNiv
     medir,
     fechar,
     get nivel() { return nivel; },
+    get aberto() { return aberto; },
+  };
+}
+
+/**
+ * Menu "Leitura" da barra (SPEC 2026-12-20, grupo 4): duas escolhas
+ * explícitas para a seleção — "Marcar como lidos" e "Marcar como não lidos".
+ *
+ * Não conhece vídeos nem IDs: recebe o estado de ocupação (para não abrir um
+ * menu órfão de um botão desativado) e devolve a escolha. Posição fixa
+ * calculada, para caber na área visível mesmo quando a linha rola (nível 6).
+ *
+ * @param {object} opcoes
+ * @param {HTMLElement} opcoes.gatilho  botão "Leitura"
+ * @param {HTMLElement} opcoes.menu     `#menu-leitura-biblioteca`
+ * @param {(lido: boolean) => void} opcoes.aoEscolher
+ */
+export function criarMenuLeitura({ gatilho, menu, aoEscolher }) {
+  if (!gatilho || !menu) return { abrir() {}, fechar() {}, definirOcupado() {}, get aberto() { return false; } };
+
+  let aberto = false;
+  const itens = () => [...menu.querySelectorAll('[role="menuitem"]')];
+
+  function posicionar() {
+    if (!aberto) return;
+    const caixa = gatilho.getBoundingClientRect();
+    const largura = menu.offsetWidth;
+    const altura = menu.offsetHeight;
+    const esquerda = Math.max(MARGEM, Math.min(caixa.left, window.innerWidth - largura - MARGEM));
+    const abaixo = caixa.bottom + 4;
+    const topo = abaixo + altura <= window.innerHeight - MARGEM
+      ? abaixo
+      : Math.max(MARGEM, caixa.top - altura - 4);
+    menu.style.left = `${Math.round(esquerda)}px`;
+    menu.style.top = `${Math.round(topo)}px`;
+  }
+
+  function fechar({ devolverFoco = false } = {}) {
+    if (!aberto) return;
+    aberto = false;
+    menu.hidden = true;
+    menu.style.left = '';
+    menu.style.top = '';
+    gatilho.setAttribute('aria-expanded', 'false');
+    window.removeEventListener('resize', reposicionar);
+    window.removeEventListener('scroll', reposicionar, true);
+    if (devolverFoco) gatilho.focus({ preventScroll: true });
+  }
+
+  function reposicionar() {
+    // Sem seleção o botão some; durante uma operação ele fica desativado. Um
+    // menu aberto não pode ficar órfão apontando para um controle que não age.
+    if (!gatilho.getClientRects().length || gatilho.disabled) fechar();
+    else posicionar();
+  }
+
+  function abrir() {
+    if (aberto || gatilho.disabled) return;
+    aberto = true;
+    menu.hidden = false;
+    gatilho.setAttribute('aria-expanded', 'true');
+    posicionar();
+    window.addEventListener('resize', reposicionar);
+    window.addEventListener('scroll', reposicionar, true);
+    itens()[0]?.focus({ preventScroll: true });
+  }
+
+  gatilho.addEventListener('click', () => {
+    if (aberto) fechar({ devolverFoco: true });
+    else abrir();
+  });
+  // Seta para baixo no botão abre o menu no primeiro item (padrão de menu).
+  gatilho.addEventListener('keydown', evento => {
+    if (evento.key !== 'ArrowDown') return;
+    evento.preventDefault();
+    if (!aberto) abrir();
+    else itens()[0]?.focus({ preventScroll: true });
+  });
+
+  menu.addEventListener('keydown', evento => {
+    const focaveis = itens();
+    if (!focaveis.length) return;
+    const atual = focaveis.indexOf(document.activeElement);
+    const destino = evento.key === 'ArrowDown' ? (atual + 1) % focaveis.length
+      : evento.key === 'ArrowUp' ? (atual - 1 + focaveis.length) % focaveis.length
+        : evento.key === 'Home' ? 0
+          : evento.key === 'End' ? focaveis.length - 1
+            : null;
+    if (destino !== null) {
+      evento.preventDefault();
+      focaveis[destino].focus();
+      return;
+    }
+    // Tab sai do menu: o foco volta ao botão e a navegação segue dali.
+    if (evento.key === 'Tab') fechar({ devolverFoco: true });
+  });
+
+  for (const botao of itens()) {
+    botao.addEventListener('click', () => {
+      const lido = botao.dataset.lido === 'true';
+      // Fecha e devolve o foco ao botão ANTES de agir: a ação pode desativar
+      // o botão (operação em andamento) e quem chamou decide o que fazer com
+      // o foco quando ela terminar.
+      fechar({ devolverFoco: true });
+      aoEscolher(lido);
+    });
+  }
+
+  // Escape é capturado antes dos demais ouvintes do documento (o painel de
+  // Visualização, o painel de coleções e a janela "Adicionar link" também
+  // escutam Escape): com o menu aberto, só o menu fecha.
+  document.addEventListener('keydown', evento => {
+    if (!aberto || evento.key !== 'Escape') return;
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    fechar({ devolverFoco: true });
+  }, true);
+  document.addEventListener('pointerdown', evento => {
+    if (!aberto || menu.contains(evento.target) || gatilho.contains(evento.target)) return;
+    fechar();
+  }, true);
+
+  return {
+    abrir,
+    fechar,
+    /** Operação em andamento: botão desativado, menu fechado. */
+    definirOcupado(ocupado) {
+      gatilho.disabled = ocupado;
+      if (ocupado) fechar();
+    },
     get aberto() { return aberto; },
   };
 }

@@ -4,7 +4,7 @@
  */
 import type { IdVideo, Video } from '@contextflow/compartilhado';
 import { ErroDominio } from '../../nucleo/erros.ts';
-import { compararVideos, ordemBiblioteca, type FiltroBiblioteca, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca } from './repositorio.ts';
+import { compararVideos, ordemBiblioteca, type FiltroBiblioteca, type LidoDefinido, type PaginaBiblioteca, type PosicoesBiblioteca, type RepositorioBiblioteca, type ResultadoLoteLeitura } from './repositorio.ts';
 import { idSituacaoResumo, rotuloSituacaoResumo } from './situacao-resumo.ts';
 
 /** Cópia com a situação do resumo decidida pela regra única (espelho do SQL). */
@@ -108,6 +108,22 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
     // Marcar de novo um vídeo já lido preserva a data da leitura (idempotente).
     video.lidoEm = lido ? video.lidoEm ?? new Date().toISOString() : null;
     return { videoId: id, lido, lidoEm: video.lidoEm };
+  }
+
+  /** SPEC 2026-12-20, §3.4: mesma regra de `definirLido`; ID inexistente é falha daquele ID. */
+  async definirLidoEmLote(ids: IdVideo[], lido: boolean): Promise<ResultadoLoteLeitura> {
+    const definidos: LidoDefinido[] = [];
+    const falhas: ResultadoLoteLeitura['falhas'] = [];
+    for (const id of ids) {
+      const video = this.porIdMapa.get(id);
+      if (!video) {
+        falhas.push({ id, codigo: 'nao_encontrado', mensagem: `Vídeo inexistente: ${id}` });
+        continue;
+      }
+      video.lidoEm = lido ? video.lidoEm ?? new Date().toISOString() : null;
+      definidos.push({ videoId: id, lidoEm: video.lidoEm });
+    }
+    return { lido, processados: definidos.length, definidos, falhas };
   }
 
   async contagem(): Promise<number> {
