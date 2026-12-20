@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
 import { criarAplicacao } from '../../src/motor/src/aplicacao.ts';
 import { carregarConfig } from '../../src/motor/src/nucleo/configuracao.ts';
+import { ESTILO_PADRAO } from '../../src/motor/src/modulos/resumos/estilos.ts';
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 mkdirSync(join(raiz, 'testes/.tmp'), { recursive: true });
@@ -55,10 +56,12 @@ app.iniciarPersistencia();
 /** 620 vídeos: duas páginas de 500, para a leitura em lote ir além do carregado. */
 const TOTAL = 620;
 const DO_ALFA = 300;
+const RESUMO_CURTO = '## Resumo curto\n\nUma frase.';
 const resumoLongo = (id) => {
   const paragrafos = [];
   for (let i = 1; i <= 14; i++) paragrafos.push(`Parágrafo ${i} do resumo de ${id}: texto de leitura suficientemente longo para que a região de rolagem da célula tenha conteúdo fora da área visível.`);
-  return `## Resumo de ${id}\n\n${paragrafos.join('\n\n')}\n\n- ponto um\n- ponto dois`;
+  // Lista ordenada e bloco de código no fim: a cópia precisa das quebras.
+  return `## Resumo de ${id}\n\n${paragrafos.join('\n\n')}\n\n- ponto um\n- ponto dois\n\n1. primeiro passo\n2. segundo passo\n\n\`\`\`txt\nlinha de código 1\nlinha de código 2\n\`\`\``;
 };
 {
   const db = app.banco.db;
@@ -67,7 +70,7 @@ const resumoLongo = (id) => {
   const inserirT = db.prepare(`INSERT INTO transcricoes(id,video_id,idioma,origem,estado,motivo,atualizado_em) VALUES(?,?,'pt','manual','pronta',NULL,?)`);
   const inserirS = db.prepare('INSERT INTO segmentos(transcricao_id,ordem,inicio_ms,fim_ms,texto) VALUES(?,?,?,?,?)');
   const inserirV = db.prepare(`INSERT INTO resumos_versoes(id,video_id,estilo,revisao_instrucoes,revisao_transcricao,provedor,modelo,texto,estado,erro,trabalho_id,criado_em,atualizado_em)
-    VALUES(?,?,'personalizado','r1','x','ollama','fixture',?,'pronto',NULL,NULL,?,?)`);
+    VALUES(?,?,?,'r1','x','ollama','fixture',?,'pronto',NULL,NULL,?,?)`);
   db.exec('BEGIN');
   for (let i = 0; i < TOTAL; i++) {
     const id = `bl-${String(i).padStart(3, '0')}`;
@@ -76,7 +79,8 @@ const resumoLongo = (id) => {
     inserir.run(id, `b${String(i).padStart(10, '0')}`, `Vídeo ${String(i).padStart(3, '0')}`, canal, canal === 'canal-alfa' ? 'Canal Alfa' : 'Canal Beta', 60 + i, `https://www.youtube.com/watch?v=b${String(i).padStart(10, '0')}`, criado, criado);
     inserirT.run(`t-${id}`, id, criado);
     for (let s = 0; s < 2; s++) inserirS.run(`t-${id}`, s, s * 4000, s * 4000 + 3800, `Trecho ${s} de ${id}.`);
-    inserirV.run(randomUUID(), id, resumoLongo(id), criado, criado);
+    // O mais antigo (última linha) tem resumo curto: sem "ver resumo completo".
+    inserirV.run(randomUUID(), id, ESTILO_PADRAO, i === 0 ? RESUMO_CURTO : resumoLongo(id), criado, criado);
   }
   for (const [id, titulo] of [['col-a', 'Coleção A'], ['col-b', 'Coleção B']]) {
     db.prepare('INSERT INTO colecoes(id,titulo) VALUES(?,?)').run(id, titulo);
@@ -124,7 +128,7 @@ const teste = async (nome, fn) => {
 try {
   const executavel = [process.env.CHROME_BIN, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p)) ?? undefined;
   browser = await chromium.launch({ executablePath: executavel, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] });
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', (e) => erros.push(e.message));
@@ -425,6 +429,226 @@ try {
     assert.ok(Math.abs(m0.espacoAteGrade - m1.espacoAteGrade) <= 1, 'a grade não se move');
     await limparSelecao();
     await page.locator('#limpar-filtros').click();
+  });
+
+  /* --------------------------------------------------- 2. copiar o resumo */
+
+  /** Texto puro esperado da versão exibida (a semente é Markdown simples). */
+  const textoEsperado = (id) => resumoLongo(id).replace(/^## /, '').replace(/^```.*\n?/gm, '').trim();
+  const esperarResumo = (id) => page.waitForFunction((alvo) => document.querySelector(`tr[data-id="${alvo}"] .resumo-linha`)?.textContent.length > 0, id);
+  const lerAreaDeTransferencia = () => page.evaluate(() => navigator.clipboard.readText());
+
+  await teste('Copiar na linha (Ampliado): texto integral da versão exibida; painel, seleção, foco e rolagem intocados', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await esperarResumo(id);
+    const antes = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const regiao = tr.querySelector('.resumo-rolagem');
+      regiao.scrollTop = Math.floor((regiao.scrollHeight - regiao.clientHeight) / 2);
+      const faixa = document.createRange();
+      faixa.selectNodeContents(regiao.querySelectorAll('p')[2]);
+      const selecao = window.getSelection();
+      selecao.removeAllRanges();
+      selecao.addRange(faixa);
+      return {
+        scrollTop: regiao.scrollTop,
+        fim: regiao.scrollTop + regiao.clientHeight,
+        total: regiao.scrollHeight,
+        textoSelecionado: selecao.toString(),
+        selecionada: tr.classList.contains('selecionada'),
+        verMais: tr.querySelector('.ver-mais')?.textContent,
+      };
+    }, id);
+    assert.ok(antes.scrollTop > 0 && antes.fim < antes.total - 20, 'a região do resumo está rolada, com texto fora da área');
+    assert.ok(antes.textoSelecionado.length > 10, 'há texto selecionado dentro do resumo');
+    assert.equal(antes.verMais, 'ver resumo completo', 'o botão discreto fica ao lado de "ver resumo completo"');
+
+    await page.locator(`tr[data-id="${id}"] .copiar-resumo`).click();
+    // A gravação na área de transferência é assíncrona: o botão só confirma depois dela.
+    await page.waitForFunction((alvo) => document.querySelector(`tr[data-id="${alvo}"] .copiar-resumo`).dataset.estado === 'copiado', id, { timeout: 5000 });
+    const depois = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const regiao = tr.querySelector('.resumo-rolagem');
+      const botao = tr.querySelector('.copiar-resumo');
+      return {
+        scrollTop: regiao.scrollTop,
+        textoSelecionado: window.getSelection().toString(),
+        selecionada: tr.classList.contains('selecionada'),
+        painelAberto: !document.querySelector('#painel-leitura').hidden,
+        rotulo: botao.textContent,
+        estado: botao.dataset.estado,
+        status: tr.querySelector('.resumo-copia-status').textContent,
+        focoNoBotao: document.activeElement === botao,
+        contador: document.querySelector('#contador-selecao').textContent,
+      };
+    }, id);
+    const copiado = await lerAreaDeTransferencia();
+    assert.equal(copiado, textoEsperado(id), 'copia o texto puro integral da versão exibida');
+    assert.ok(copiado.includes('Parágrafo 14 do resumo de bl-619'), 'inclusive o que está fora da área de rolagem');
+    assert.equal(depois.scrollTop, antes.scrollTop, 'a rolagem interna do resumo não se move');
+    assert.equal(depois.textoSelecionado, antes.textoSelecionado, 'a seleção de texto continua');
+    assert.equal(depois.selecionada, false, 'a linha não é selecionada');
+    assert.equal(depois.contador, '0 selecionados · 620 resultados');
+    assert.equal(depois.painelAberto, false, 'o painel não abre');
+    assert.equal(depois.focoNoBotao, false, 'o clique do mouse não move o foco');
+    assert.equal(depois.rotulo, 'Copiado');
+    assert.equal(depois.estado, 'copiado');
+    assert.equal(depois.status, 'Resumo copiado.');
+    // A confirmação é breve e o botão volta ao normal, com a dica original.
+    await page.waitForFunction((alvo) => document.querySelector(`tr[data-id="${alvo}"] .copiar-resumo`).textContent === 'Copiar', id, { timeout: 5000 });
+    const restaurado = await page.evaluate((alvo) => {
+      const botao = document.querySelector(`tr[data-id="${alvo}"] .copiar-resumo`);
+      return { estado: botao.dataset.estado ?? null, dica: botao.title, nome: botao.getAttribute('aria-label') };
+    }, id);
+    assert.equal(restaurado.estado, null);
+    assert.equal(restaurado.dica, 'Copiar o texto integral do resumo exibido');
+    assert.equal(restaurado.nome, 'Copiar o resumo de Vídeo 619');
+  });
+
+  await teste('Copiar no Compacto e em resumo curto (sem "ver resumo completo"): mesmo texto integral', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await page.locator('button[data-modo="compacto"]').click();
+    await esperarResumo(id);
+    assert.equal(await page.locator(`tr[data-id="${id}"] .ver-mais`).isVisible(), false, 'no Compacto "ver resumo completo" fica oculto');
+    /**
+     * Visível de verdade: inteiro dentro do bloco que corta a célula
+     * (`.celula-video-texto-resumo` tem `overflow: hidden`) e respondendo ao
+     * clique no seu centro.
+     */
+    const dentroDaCelula = (alvo) => page.evaluate((a) => {
+      const tr = document.querySelector(`tr[data-id="${a}"]`);
+      const botao = tr.querySelector('.copiar-resumo');
+      botao.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = botao.getBoundingClientRect();
+      const bloco = tr.querySelector('.celula-video-texto-resumo').getBoundingClientRect();
+      const noPonto = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.height > 0 && r.top >= bloco.top - 0.5 && r.bottom <= bloco.bottom + 0.5
+        && (noPonto === botao || botao.contains(noPonto));
+    }, alvo);
+    assert.equal(await dentroDaCelula(id), true, 'o botão cabe na célula compacta');
+    await page.locator(`tr[data-id="${id}"] .copiar-resumo`).click();
+    assert.equal(await lerAreaDeTransferencia(), textoEsperado(id), 'no Compacto copia o texto inteiro, não a prévia');
+
+    // Resumo curto: o último vídeo da lista, sem "ver resumo completo".
+    await page.evaluate(() => { const v = document.querySelector('#biblioteca-viewport'); v.scrollTop = v.scrollHeight; });
+    await page.locator('tr[data-id="bl-000"]').waitFor();
+    await esperarResumo('bl-000');
+    assert.equal(await page.locator('tr[data-id="bl-000"] .ver-mais').count(), 0);
+    assert.equal(await dentroDaCelula('bl-000'), true);
+    await page.locator('tr[data-id="bl-000"] .copiar-resumo').click();
+    assert.equal(await lerAreaDeTransferencia(), RESUMO_CURTO.replace(/^## /, ''));
+  });
+
+  await teste('"Copiar" visível e clicável em 1440, 768 e 390 px, no Ampliado e no Compacto', async () => {
+    for (const largura of [1440, 768, 390]) {
+      await irParaBiblioteca(largura);
+      const id = 'bl-619';
+      for (const modo of ['ampliado', 'compacto']) {
+        await page.locator(`button[data-modo="${modo}"]`).click();
+        await esperarResumo(id);
+        const medida = await page.evaluate((alvo) => {
+          const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+          const botao = tr.querySelector('.copiar-resumo');
+          botao.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          const r = botao.getBoundingClientRect();
+          const bloco = tr.querySelector('.celula-video-texto-resumo').getBoundingClientRect();
+          const noPonto = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const verMais = tr.querySelector('.ver-mais');
+          const vm = verMais && getComputedStyle(verMais).display !== 'none' ? verMais.getBoundingClientRect() : null;
+          return {
+            dentro: r.top >= bloco.top - 0.5 && r.bottom <= bloco.bottom + 0.5 && r.right <= bloco.right + 0.5,
+            clicavel: noPonto === botao || botao.contains(noPonto),
+            aoLado: vm ? Math.abs(vm.top - r.top) < 4 && r.left >= vm.right : null,
+            folga: vm ? Math.round(r.left - vm.right) : null,
+          };
+        }, id);
+        const onde = `${largura} px, ${modo}`;
+        assert.equal(medida.dentro, true, `${onde}: o botão não é cortado pela célula`);
+        assert.equal(medida.clicavel, true, `${onde}: o botão recebe o clique`);
+        if (medida.aoLado !== null) {
+          assert.equal(medida.aoLado, true, `${onde}: na mesma linha de "ver resumo completo"`);
+          assert.ok(medida.folga >= 8 && medida.folga <= 24, `${onde}: respiro entre os dois links (${medida.folga} px)`);
+        }
+      }
+    }
+  });
+
+  await teste('Compacto com a fonte do resumo no máximo: a linha do resumo não é cortada; "Copiar" na mesma linha', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await page.locator('button[data-modo="compacto"]').click();
+    await esperarResumo(id);
+    // Fonte no máximo (20px), pelo próprio controle da interface.
+    await page.locator('#abrir-colunas').click();
+    await page.locator('#aumentar-fonte').waitFor({ state: 'visible' });
+    for (let i = 0; i < 12 && !(await page.locator('#aumentar-fonte').isDisabled()); i++) {
+      await page.locator('#aumentar-fonte').click();
+    }
+    assert.equal(await page.locator('#aumentar-fonte').isDisabled(), true, 'a fonte chegou ao máximo');
+    await page.locator('#fechar-visualizacao').click();
+    await page.locator('#aumentar-fonte').waitFor({ state: 'hidden' });
+    await page.waitForFunction((alvo) => parseFloat(getComputedStyle(document.querySelector(`tr[data-id="${alvo}"] .resumo-linha`)).fontSize) === 20, id);
+    const m = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const linha = tr.querySelector('.resumo-linha');
+      const botao = tr.querySelector('.copiar-resumo');
+      const r = botao.getBoundingClientRect();
+      const bloco = tr.querySelector('.celula-video-texto-resumo').getBoundingClientRect();
+      const fonte = parseFloat(getComputedStyle(linha).fontSize);
+      return {
+        fonte,
+        linhaInteira: linha.clientHeight >= fonte * 1.6 - 1,
+        botaoNaLinha: Math.abs(r.top - linha.getBoundingClientRect().top) < 4,
+        dentro: r.bottom <= bloco.bottom + 0.5 && r.right <= bloco.right + 0.5,
+      };
+    }, id);
+    assert.equal(m.fonte, 20);
+    assert.equal(m.linhaInteira, true, 'a linha do resumo não é cortada');
+    assert.equal(m.botaoNaLinha, true, '"Copiar" fica na linha do resumo');
+    assert.equal(m.dentro, true, 'o botão não é cortado pela célula');
+    await page.locator(`tr[data-id="${id}"] .copiar-resumo`).click();
+    assert.equal(await lerAreaDeTransferencia(), textoEsperado(id));
+  });
+
+  await teste('Falha ao copiar: o botão diz que falhou, com o motivo; nunca "Copiado"', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await esperarResumo(id);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: () => Promise.reject(new Error('permissão negada')) });
+    });
+    await page.locator(`tr[data-id="${id}"] .copiar-resumo`).click();
+    await page.waitForFunction((alvo) => document.querySelector(`tr[data-id="${alvo}"] .copiar-resumo`).dataset.estado === 'falha', id, { timeout: 5000 });
+    const falha = await page.evaluate((alvo) => {
+      const tr = document.querySelector(`tr[data-id="${alvo}"]`);
+      const botao = tr.querySelector('.copiar-resumo');
+      return { rotulo: botao.textContent, estado: botao.dataset.estado, dica: botao.title, status: tr.querySelector('.resumo-copia-status').textContent };
+    }, id);
+    assert.equal(falha.rotulo, 'Falha ao copiar');
+    assert.equal(falha.estado, 'falha');
+    assert.match(falha.dica, /permissão negada/);
+    assert.match(falha.status, /Não foi possível copiar/);
+    assert.equal(falha.rotulo.includes('Copiado'), false);
+    assert.equal(falha.status.includes('Resumo copiado.'), false);
+  });
+
+  await teste('O painel de leitura e a linha copiam o mesmo texto', async () => {
+    await irParaBiblioteca(1440);
+    const id = 'bl-619';
+    await esperarResumo(id);
+    await page.locator(`tr[data-id="${id}"] .ver-mais`).click();
+    await page.locator('#painel-leitura').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#painel-copiar-resumo');
+      return !b.disabled && document.querySelector('#painel-resumo .resumo-corpo')?.textContent.includes('Parágrafo 14');
+    }, null, { timeout: 10000 });
+    await page.locator('#painel-copiar-resumo').click();
+    await page.waitForFunction(() => document.querySelector('#painel-copia-status').textContent.includes('Resumo copiado'));
+    assert.equal(await lerAreaDeTransferencia(), textoEsperado(id));
+    await page.locator('#fechar-painel').click();
+    await page.locator('#painel-leitura').waitFor({ state: 'hidden' });
   });
 
   await teste('Nenhuma exceção JavaScript na página', async () => assert.deepEqual(erros, []));

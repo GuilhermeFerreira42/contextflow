@@ -16,6 +16,7 @@ import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 import { criarSelecao } from './selecao-resultados.js';
 import { criarBarraFerramentas } from './barra-ferramentas.js';
+import { copiarComRetorno, textoPuroDe } from './copiar-texto.js';
 
 export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
@@ -703,6 +704,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     paragrafo.dataset.markdown = 'sim';
     const rolagem = modo === 'ampliado';
     let textoPlano;
+    let conteudo = null;
     if (rolagem) {
       paragrafo.classList.add('resumo-rolagem');
       paragrafo.dataset.chave = chaveRolagem(video.id, entrada.versaoId);
@@ -711,7 +713,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       // versão já tenha sido rolada antes.
       paragrafo.dataset.pendente = 'sim';
       paragrafo.setAttribute('aria-label', `Resumo de ${video.titulo}`);
-      const conteudo = document.createElement('div');
+      conteudo = document.createElement('div');
       conteudo.className = 'resumo-conteudo';
       // Markdown do resumo é conteúdo não confiável (vem da IA). O
       // renderizador só cria nós e texto — nunca interpreta HTML — e limpa o
@@ -728,6 +730,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       textoPlano = renderizarMarkdown(entrada.texto, paragrafo);
     }
     bloco.append(paragrafo);
+    // O que "Copiar" entrega: o texto puro do que foi desenhado nesta linha,
+    // inteiro (inclusive o que está fora da área de rolagem).
+    const textoCopia = textoPuroDe(rolagem ? conteudo : paragrafo);
 
     /*
      * "ver resumo completo" abre o painel, em vez de esticar a linha.
@@ -737,6 +742,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
      * pular — o mesmo defeito já corrigido nesta fase. O painel mostra o texto
      * inteiro com conforto, e é uma camada: a posição da lista não muda.
      */
+    const acoes = document.createElement('div');
+    acoes.className = 'resumo-acoes-linha';
     if (rolagem || textoPlano.length > 120) {
       const botao = document.createElement('button');
       botao.type = 'button';
@@ -744,8 +751,30 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       botao.dataset.para = video.id;
       botao.textContent = 'ver resumo completo';
       botao.addEventListener('click', () => aoAbrirPainel?.(video.id));
-      bloco.append(botao);
+      acoes.append(botao);
     }
+
+    /*
+     * "Copiar" (SPEC 2026-12-20, grupo 2): o texto integral da versão exibida
+     * nesta linha — inclusive o que está fora da área de rolagem. Não abre o
+     * painel, não mexe na seleção da linha e não desloca a leitura: o
+     * `mousedown` prevenido evita que o clique tire o foco e apague a seleção
+     * de texto. Continua disponível quando "ver resumo completo" some
+     * (resumo curto, modo Compacto).
+     */
+    const copiar = document.createElement('button');
+    copiar.type = 'button';
+    copiar.className = 'copiar-resumo';
+    copiar.textContent = 'Copiar';
+    copiar.setAttribute('aria-label', `Copiar o resumo de ${video.titulo}`);
+    copiar.title = 'Copiar o texto integral do resumo exibido';
+    copiar.addEventListener('mousedown', evento => evento.preventDefault());
+    const statusCopia = document.createElement('span');
+    statusCopia.className = 'visualmente-oculto resumo-copia-status';
+    statusCopia.setAttribute('role', 'status');
+    copiar.addEventListener('click', () => { void copiarComRetorno({ texto: textoCopia, botao: copiar, status: statusCopia }); });
+    acoes.append(copiar, statusCopia);
+    bloco.append(acoes);
 
     return bloco;
   }

@@ -9,6 +9,7 @@
  */
 import { lerLeitura, salvarLeitura } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
+import { copiarTexto, textoPlano } from './copiar-texto.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 
 /**
@@ -227,13 +228,6 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     return Number.isNaN(d.getTime())
       ? '—'
       : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-
-  /** Texto puro da versão (sem marcação), como o copiar sempre entregou. */
-  function textoPlano(markdown) {
-    const caixa = document.createElement('div');
-    renderizarMarkdown(markdown, caixa);
-    return caixa.textContent;
   }
 
   /**
@@ -675,7 +669,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
       // Copia o texto completo da versão aberta na aba, em texto puro.
       const { exibida } = resumoDaAba();
       const texto = exibida?.texto ? textoPlano(exibida.texto) : $('#painel-resumo').textContent;
-      try { await navigator.clipboard.writeText(texto); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
+      try { await copiarTexto(texto); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
       catch { $('#painel-copia-status').textContent = 'Não foi possível copiar. Selecione o texto para copiar manualmente.'; }
     });
 

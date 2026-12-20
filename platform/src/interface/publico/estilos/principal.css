@@ -2164,6 +2164,48 @@ input[type='checkbox'] {
 .ver-mais:hover {
   text-decoration: underline;
 }
+/* Ações do resumo na linha: "ver resumo completo" e "Copiar" lado a lado,
+   com o mesmo estilo discreto (SPEC 2026-12-20, grupo 2). */
+.resumo-acoes-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex-shrink: 0;
+  gap: 0 14px;
+  margin-top: 2px;
+}
+.copiar-resumo {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--azul);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.copiar-resumo:hover {
+  text-decoration: underline;
+}
+.copiar-resumo[data-estado='copiado'] { color: var(--sucesso); }
+.copiar-resumo[data-estado='falha'] { color: var(--erro); }
+/* No Compacto "ver resumo completo" fica oculto e "Copiar" entra no fim da
+   linha do resumo, em vez de ocupar uma linha própria: a célula compacta tem
+   altura fixa (64px) e, com a fonte do resumo ampliada, a linha extra cortava
+   o texto. No Ampliado a região do resumo rola e a linha de ações fica abaixo. */
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+}
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo > .resumo-linha {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo > .resumo-acoes-linha {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
 
 /* Trechos com tempo, dentro da linha quando não há resumo */
 .trechos-linha {
@@ -2228,11 +2270,18 @@ input[type='checkbox'] {
 .celula-resumo .resumo-linha {
   -webkit-line-clamp: var(--linhas-resumo, 5);
 }
-.celula-resumo .ver-mais {
+.celula-resumo .ver-mais,
+.celula-resumo .copiar-resumo {
   display: inline-block;
   flex-shrink: 0;
   margin-top: 2px;
   font-size: 11px;
+}
+/* Dentro da linha de ações o espaçamento é do contêiner: os dois botões
+   ficam na mesma linha de base. */
+.celula-resumo .resumo-acoes-linha .ver-mais,
+.celula-resumo .resumo-acoes-linha .copiar-resumo {
+  margin-top: 0;
 }
 /* `display` de autor venceria o `[hidden]` do navegador; a regra explícita
    garante que o botão some quando não há conteúdo para rolar. */
