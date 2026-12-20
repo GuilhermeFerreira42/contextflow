@@ -1,3 +1,39 @@
+# Retomada vigente — vídeo de pré-homologação da F8 — 20/12/2026
+
+Código inalterado: a última mudança de código é `a5acd5b` (F8, fatia 4) e o
+último commit é `efefd22` (documentação), branch
+`arena/031ac07a-contextflow`; sem PR. Em 20/12/2026 o proprietário pediu um
+vídeo para assistir e conferir os 14 itens das quatro fatias da F8 e autorizou
+a gravação. O vídeo foi gravado e montado; este registro e a seção canônica em
+[`docs/estado-atual.md`](../../docs/estado-atual.md) entram em um commit só de
+documentação.
+
+Entrega (fora do Git):
+`Continuidade de Projeto/prehomologacao-f8-2026-12-20/gravacao/prehomologacao-contextflow-f8-2026-12-20.mp4`
+— 9:20, 1440×1000, 25 fps, 14 capítulos, sha256
+`f3c0e8901013f208b5fd4e54c137896c28e5c4a5439117bed6f2d7ee270415d3`. Placar: 14
+de 14 capítulos, 290 verificações, 0 erros de página; conferência automática do
+MP4 em 12 de 12 testes. Ao lado: `indice-capitulos.txt`, `conferencia.json`,
+`conferencia-folha.jpg`, `conferencia-quadros/`, `roteiro.md`, `LEIA-ME.txt`,
+`gravacao/gravacao.mjs` e `gravacao/montar.py`.
+
+Ambiente: Linux, Node v22.22.3, Chromium headless 158, yt-dlp e provedor de IA
+simulados, dados descartáveis. O capítulo 14 usa toque emulado e não prova o
+Chrome no Windows do proprietário.
+
+Durante a gravação só o gravador foi corrigido (tentativa 1: 13/14, ordem dos
+itens da playlist no capítulo 09; tentativa 2: 14/14, substituída por dois
+ajustes visuais nos capítulos 03 e 14; tentativa 3: entregue). As observações
+não alteradas estão na seção canônica.
+
+Próxima ação: o proprietário assiste ao vídeo e confere os 14 itens; o aceite
+das quatro fatias e o da F7 continua pendente. No Windows, repetir o item 14
+com toque real e a validação com yt-dlp e provedor reais.
+
+---
+
+> Registro de 20/12/2026: a situação vigente é a do topo deste arquivo (vídeo de pré-homologação da F8); a seção abaixo (verificação do sistema inteiro e diagnóstico da falha de resumos) passa a ser registro.
+
 # Retomada vigente — verificação do sistema inteiro e diagnóstico da falha de resumos — 19/12/2026
 
 Código inalterado: a última mudança de código é `a5acd5b` (F8, fatia 4), branch

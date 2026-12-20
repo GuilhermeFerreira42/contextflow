@@ -13,7 +13,57 @@ qualquer fatia. Resumo: as quatro fatias foram entregues em 19/12/2026 — 1
 (problemas 3 e 7), 2 (2 e 6), 3 (4 e 5) e 4 (1). Sem PR; a aceitação da F7 não
 é tocada; coleções não são apagadas; sem perguntas ao proprietário. Depois das
 quatro fatias o proprietário relatou falha na geração de resumos; a
-verificação do sistema inteiro e o diagnóstico estão na seção seguinte.
+verificação do sistema inteiro e o diagnóstico estão na seção seguinte. Em
+20/12/2026 o proprietário pediu o vídeo de pré-homologação dos 14 itens, com a
+gravação autorizada; está entregue na seção "Vídeo de pré-homologação da F8" e
+o aceite continua pendente.
+
+## Vídeo de pré-homologação da F8 (20/12/2026; nenhuma mudança de código)
+
+Em 20/12/2026 o proprietário pediu um vídeo para assistir e conferir os 14
+itens das quatro fatias da F8 e autorizou a gravação. O vídeo foi gravado e
+montado. Não é aceite: a decisão de aceitar a F8 continua sendo do
+proprietário, e nada muda no produto.
+
+- **Arquivo** (fora do Git):
+  `Continuidade de Projeto/prehomologacao-f8-2026-12-20/gravacao/prehomologacao-contextflow-f8-2026-12-20.mp4`
+  — 52.078.341 bytes, 9:20, 1440×1000, 25 fps, H.264 High yuv420p, faststart,
+  14 capítulos, sha256
+  `f3c0e8901013f208b5fd4e54c137896c28e5c4a5439117bed6f2d7ee270415d3`.
+- **Revisão demonstrada**: `efefd22` (branch `arena/031ac07a-contextflow`),
+  build de produção de 20/12/2026; nenhuma alteração local fora da pasta de
+  gravação. O código do produto é o da fatia 4 (`a5acd5b`).
+- **Placar**: 14 de 14 capítulos gravados sem falha, 290 verificações, 0 erros
+  de página, 0 diálogos nativos. A conferência automática do MP4 (decodificação,
+  capítulos, duração, resolução, fps, `moov` antes de `mdat`) passou em 12 de
+  12 testes.
+- **Índice e evidências** (na mesma pasta): `indice-capitulos.txt`,
+  `conferencia.json`, `conferencia-folha.jpg`, `conferencia-quadros/`,
+  `roteiro.md`, `LEIA-ME.txt`, `gravacao/gravacao.mjs` e
+  `gravacao/montar.py`.
+- **Ambiente**: Linux, Node v22.22.3, Playwright 1.56.1, Chromium 158 headless;
+  yt-dlp e provedor de IA são dublês; dados descartáveis. O capítulo 14 usa
+  toque emulado pelo Chrome DevTools Protocol e não prova o Chrome no Windows
+  do proprietário.
+- **Correções durante a gravação, só no gravador**: na tentativa 1 o capítulo
+  09 falhou porque os itens da playlist do dublê nasceram no mesmo milissegundo
+  e a fila do motor os processou em outra ordem; o gravador passou a espaçar os
+  itens em 3 ms. A tentativa 2 (14/14) foi substituída porque o medidor do
+  capítulo 03 estava cortado na faixa de legendas e o anel do dedo deixava
+  rastro no deslize do capítulo 14. A tentativa 3 é a entregue.
+- **Observações registradas, não alteradas**: (a) ao colar uma URL de playlist
+  na janela Adicionar link, o seletor de tipo muda para "Playlist", mas o
+  rótulo do botão continua "Adicionar" — "Adicionar playlist" só aparece quando
+  o tipo é escolhido à mão; (b) o contador do sino é sincronizado a cada 15 s
+  ou ao abrir o painel; (c) itens de playlist criados no mesmo milissegundo
+  são processados em ordem que muda a cada execução, sem mudar a ordem exibida
+  nem as contagens; (d) na suíte `duplicados-e-notificacoes.mjs` o ID
+  `vidDindisp01` tem 12 caracteres, então o item falha pela validação da URL
+  antes de o dublê ser chamado — a suíte só verifica a classificação "falhou" e
+  continua passando.
+- **Próxima ação**: o proprietário assiste ao vídeo e confere os 14 itens. No
+  Windows, repetir o item 14 com toque real e a validação com yt-dlp e provedor
+  reais.
 
 ## Verificação do sistema inteiro e diagnóstico da falha de resumos (19/12/2026; nenhuma mudança de código)
 
