@@ -68,6 +68,17 @@ try {
     assert.equal(tela, 'biblioteca', 'confirmar resumo não pode tirar o usuário da Biblioteca');
     await page.waitForFunction(id => document.querySelector(`.acompanhamento-item[data-id="${id}"]`), idTrabalho);
   };
+  /*
+   * Clica em "Confirmar e gerar" e espera a resposta do motor. Ler a fila logo
+   * após o clique é corrida: o `GET /api/trabalhos` pode chegar antes do
+   * `POST /api/resumos/gerar` e devolver a fila sem o trabalho novo (falha
+   * observada na rodada completa de 21/12/2026 e reproduzida com atraso no POST).
+   */
+  const confirmarGeracao = async () => {
+    const gerado = page.waitForResponse(r => r.url().endsWith('/api/resumos/gerar') && r.request().method() === 'POST');
+    await page.locator('#resumos-confirmar').click();
+    await gerado;
+  };
   const teste = async (nome, fn) => {
     total++;
     try { await fn(); console.log(`PASS ${nome}`); }
@@ -101,7 +112,7 @@ try {
     assert.match(await page.locator('#resumos-itens').innerText(), /não tem transcrição/);
     assert.equal(modo.chamadas, 0, 'estimativa não chama o modelo');
     await page.screenshot({ path: join(evidencia, 'estimativa.png') });
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens.filter(j => j.tipo === 'gerar-resumo');
     assert.equal(jobs.length, 2);
     await aposConfirmar(jobs[0].id);
@@ -136,7 +147,7 @@ try {
     modo.bloquear = true;
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens;
     const novo = jobs.find(j => ['na-fila','executando'].includes(j.estado)); assert.ok(novo);
     await aposConfirmar(novo.id);
@@ -158,7 +169,7 @@ try {
     await nav('biblioteca'); modo.status = 401;
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const novo = (await req('/api/trabalhos')).itens.find(j => j.estado !== 'concluido' && j.tipo === 'gerar-resumo');
     const t = await terminal(novo.id); assert.equal(t.estado, 'falhou'); assert.equal(t.erroCodigo, 'auth_invalido');
     // A mensagem precisa estar onde o usuário está: no cartão, sem navegar.
@@ -197,7 +208,7 @@ try {
     await nav('biblioteca'); await page.locator('tr[data-id="f6-ui-1"] input').check();
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens.filter(j => j.tipo === 'gerar-resumo');
     const pendente = jobs.find(j => j.estado !== 'concluido') ?? jobs[0];
     await aposConfirmar(pendente.id);
@@ -242,7 +253,7 @@ try {
     modo.bloquear = true; modo.texto = 'Resumo após o ciclo lento.';
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const novo = (await req('/api/trabalhos')).itens.find(j => j.tipo === 'gerar-resumo' && ['na-fila', 'executando'].includes(j.estado));
     assert.ok(novo, 'o resumo entrou na fila');
     await aposConfirmar(novo.id);
