@@ -34,6 +34,7 @@ import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.
 import { CONTRATO_ESTILOS, ESTILO_PADRAO, obterEstilo } from './modulos/resumos/estilos.ts';
 import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
+import { criarRegistroChamadas } from './modulos/resumos/registro.ts';
 import { limparCacheSuporteRaciocinio } from './modulos/resumos/raciocinio.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
 import { RepositorioMiniaturas } from './persistencia/repositorio-miniaturas.ts';
@@ -152,9 +153,13 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
   const notificacoes = new ServicoNotificacoes(new RepositorioNotificacoes(banco), repositorioTrabalhos);
   repositorioTrabalhos.definirObservadorTerminal(id => notificacoes.registrarTerminal(id));
   const configuracaoResumos = new ConfiguracaoResumos(config.pastaDados);
+  // Registro em arquivo das chamadas ao provedor: metadados técnicos, uma linha por chamada.
+  const registroChamadas = criarRegistroChamadas({ pastaDados: config.pastaDados, modo: config.registroResumos,
+    aoFalhar: motivo => registrador.aviso('Registro de chamadas de resumos não gravado.', { motivo }) });
+  registrador.info('Registro de chamadas de resumos.', { arquivo: registroChamadas.arquivo, modo: registroChamadas.modo });
   const resumos = new ServicoResumos({ banco, trabalhos: repositorioTrabalhos, configuracao: configuracaoResumos,
     videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes,
-    cliente: new ClienteProvedor(opcoes.httpIA, registrador) });
+    cliente: new ClienteProvedor(opcoes.httpIA, registrador, registroChamadas) });
   const trabalhos = new FilaTrabalhos({
     repositorio: repositorioTrabalhos, executor: executorYtdlp,
     concorrencia: opcoes.concorrencia ?? Number(process.env.CONTEXTFLOW_CONCORRENCIA ?? 2),

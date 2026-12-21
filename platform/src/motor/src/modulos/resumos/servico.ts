@@ -323,7 +323,7 @@ export class ServicoResumos {
         let resultado: Awaited<ReturnType<ClienteProvedor['completar']>>;
         try {
           resultado = await this.cliente.completar(c, chave, prompt(s, texto), sinal,
-            detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`));
+            detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`), { chamada: chamadas, etapa: fase });
         } catch (erro) {
           diagnosticos.push(...lerDiagnostico(erro));
           throw erro;

@@ -2,7 +2,8 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Registrador } from '../../nucleo/registro.ts';
 import type { ConfigResumo } from './configuracao.ts';
-import { analisarResposta, anexarDiagnostico, montarDiagnostico, type AnaliseResposta, type ClasseResposta, type DiagnosticoChamada } from './diagnostico.ts';
+import { analisarResposta, anexarDiagnostico, descreverFormato, montarDiagnostico, type AnaliseResposta, type ClasseResposta, type DiagnosticoChamada } from './diagnostico.ts';
+import type { BrutoChamada, RegistroChamadas } from './registro.ts';
 import { CABECALHO_RACIOCINIO, VALOR_DESATIVADO, codigoContrato, lerConfirmacao, mensagemDoContrato, verificarSuporte, type PreferenciaRaciocinio, type SuporteRaciocinio } from './raciocinio.ts';
 
 export interface UsoIA { entrada: number; saida: number; chamadas: number; aproximado: boolean }
@@ -77,12 +78,17 @@ const codigoDoErro = (erro: unknown): string | null => erro instanceof ErroDomin
 export class ClienteProvedor {
   readonly http: typeof fetch;
   readonly #registrador: Registrador | null;
-  constructor(http: typeof fetch = fetch, registrador: Registrador | null = null) { this.http = http; this.#registrador = registrador; }
+  readonly #registro: RegistroChamadas | null;
+  constructor(http: typeof fetch = fetch, registrador: Registrador | null = null, registro: RegistroChamadas | null = null) {
+    this.http = http; this.#registrador = registrador; this.#registro = registro;
+  }
 
-  #registrar(diagnostico: DiagnosticoChamada): void {
-    if (!this.#registrador) return;
-    const metodo = diagnostico.codigo ? 'aviso' : 'info';
-    this.#registrador[metodo]('chamada ao provedor de resumos', { ...diagnostico });
+  #registrar(diagnostico: DiagnosticoChamada, bruto?: BrutoChamada): void {
+    if (this.#registrador) {
+      const metodo = diagnostico.codigo ? 'aviso' : 'info';
+      this.#registrador[metodo]('chamada ao provedor de resumos', { ...diagnostico });
+    }
+    this.#registro?.registrar(diagnostico, bruto);
   }
 
   async #pedir(c: ConfigResumo, chave: string | null, caminho: string, corpo: unknown, sinal: AbortSignal,
@@ -164,11 +170,14 @@ export class ClienteProvedor {
     return { disponivel: true, modelos, modeloListado: encontrado, mensagem, raciocinio };
   }
 
-  async completar(c: ConfigResumo, chave: string | null, prompt: string, sinal: AbortSignal, fase: (f: string) => void): Promise<{ texto: string; uso: UsoIA; diagnostico: DiagnosticoChamada }> {
+  async completar(c: ConfigResumo, chave: string | null, prompt: string, sinal: AbortSignal, fase: (f: string) => void,
+    contexto: { chamada?: number; etapa?: string } = {}): Promise<{ texto: string; uso: UsoIA; diagnostico: DiagnosticoChamada }> {
     const preferencia: PreferenciaRaciocinio = c.raciocinio === 'desativar' ? 'desativar' : 'padrao';
     const desativar = preferencia === 'desativar';
     const diagnosticos: DiagnosticoChamada[] = [];
-    const registrar = (diagnostico: DiagnosticoChamada) => { diagnosticos.push(diagnostico); this.#registrar(diagnostico); };
+    // Dados do pedido para o registro: tamanho e limites, nunca o prompt.
+    const pedido = { promptBytes: tokensConservadores(prompt), maxSaida: c.maxSaida, chamada: contexto.chamada ?? null, etapa: contexto.etapa ?? null };
+    const registrar = (diagnostico: DiagnosticoChamada, bruto?: BrutoChamada) => { diagnosticos.push(diagnostico); this.#registrar(diagnostico, bruto); };
     try {
       // Antes de qualquer chamada: sem suporte verificável, erro recuperável.
       const suporte = await verificarSuporte(this.http, { provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, raciocinio: preferencia }, chave, sinal);
@@ -185,23 +194,25 @@ export class ClienteProvedor {
       const { json, cabecalhos, tentativa, duracaoMs } = await this.#pedir(c, chave, caminho, corpo, sinal, fase, {
         // A preferência vai só no cabeçalho; nenhum parâmetro é acrescentado ao corpo.
         cabecalhos: desativar ? { [CABECALHO_RACIOCINIO]: VALOR_DESATIVADO } : {},
-        aoFalhar: f => registrar(montarDiagnostico({ ...base, preferenciaConfirmada: null, tentativa: f.tentativa, duracaoMs: f.duracaoMs,
-          statusHttp: f.status, confirmacao: f.cabecalhos ? lerConfirmacao(f.cabecalhos) : null, analise: null, codigo: codigoDoErro(f.erro) })),
+        aoFalhar: f => registrar(montarDiagnostico({ ...base, preferenciaConfirmada: null, pedido, tentativa: f.tentativa, duracaoMs: f.duracaoMs,
+          statusHttp: f.status, confirmacao: f.cabecalhos ? lerConfirmacao(f.cabecalhos) : null, analise: null, codigo: codigoDoErro(f.erro) }),
+        { cabecalhos: f.cabecalhos, segredo: chave }),
       });
 
       const confirmacao = lerConfirmacao(cabecalhos);
       const analise: AnaliseResposta = analisarResposta(c.provedor, json);
       const semTexto = analise.classe !== 'texto';
-      const diagnostico = montarDiagnostico({ ...base, preferenciaConfirmada: desativar ? confirmacao.confirmado : null,
+      const diagnostico = montarDiagnostico({ ...base, preferenciaConfirmada: desativar ? confirmacao.confirmado : null, pedido, formato: descreverFormato(json),
         tentativa, duracaoMs, statusHttp: 200, confirmacao, analise, codigo: semTexto ? ERROS[analise.classe as Exclude<ClasseResposta, 'texto'>][0] : null });
+      const bruto = { json, cabecalhos, segredo: chave };
       if (desativar && !confirmacao.confirmado) {
         // Preferência pedida e não confirmada: nada é salvo, e o pedido não se repete.
         diagnostico.codigo = 'raciocinio_nao_confirmado';
-        registrar(diagnostico);
+        registrar(diagnostico, bruto);
         throw new ErroDominio('raciocinio_nao_confirmado', 'O proxy não confirmou a aplicação de "Desativar raciocínio" (cabeçalho '
           + `${CABECALHO_RACIOCINIO} ausente na resposta) e nenhum resumo foi salvo. Verifique se o gancho do contrato está registrado no proxy LiteLLM.`, 502);
       }
-      registrar(diagnostico);
+      registrar(diagnostico, bruto);
       if (semTexto) {
         // HTTP 200 sem texto final não se repete: o provedor já respondeu.
         const [codigo, mensagem, status] = ERROS[analise.classe as Exclude<ClasseResposta, 'texto'>];

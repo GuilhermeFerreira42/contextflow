@@ -20,6 +20,29 @@ export interface AnaliseResposta {
   uso: { entrada: number | null; saida: number | null };
 }
 
+/** Dados técnicos do pedido — nunca o prompt. */
+export interface PedidoChamada {
+  /** Bytes UTF-8 do prompt enviado (instruções + transcrição da etapa). */
+  promptBytes: number;
+  maxSaida: number;
+  /** Ordem da chamada dentro da geração (1 = primeira); `null` fora do serviço. */
+  chamada: number | null;
+  /** Etapa da geração — rótulo fixo do motor (`Gerando resumo`, `Resumindo parte i/n`, …). */
+  etapa: string | null;
+}
+
+/** Formato da resposta: nomes de campos e identificadores, nunca valores. */
+export interface FormatoResposta {
+  chaves: string[];
+  /** Chaves do topo fora do padrão de nome — contadas, não escritas. */
+  outras: number;
+  mensagem: string[];
+  mensagemOutras: number;
+  escolhas: number;
+  modeloRespondido: string | null;
+  idResposta: string | null;
+}
+
 const objeto = (valor: unknown): valor is Record<string, any> => !!valor && typeof valor === 'object' && !Array.isArray(valor);
 const bytes = (valor: unknown): number => typeof valor === 'string' ? Buffer.byteLength(valor, 'utf8') : 0;
 const numero = (valor: unknown): number | null => typeof valor === 'number' && Number.isFinite(valor) && valor >= 0 ? valor : null;
@@ -58,6 +81,100 @@ function raciocinioAnthropic(resposta: Record<string, any>): { presente: boolean
 function raciocinioOllama(resposta: Record<string, any>): { presente: boolean; tamanho: number } {
   const tamanho = objeto(resposta.message) ? bytes(resposta.message.thinking) : 0;
   return { presente: tamanho > 0, tamanho };
+}
+
+/**
+ * Nome de campo aceito no registro. Um provedor poderia devolver conteúdo
+ * dentro do nome de uma chave; por isso nomes fora deste padrão são contados
+ * e nunca escritos.
+ */
+const NOME_CAMPO = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const nomesDosCampos = (valor: unknown): { nomes: string[]; outras: number } => {
+  if (!objeto(valor)) return { nomes: [], outras: 0 };
+  const nomes: string[] = [];
+  let outras = 0;
+  for (const chave of Object.keys(valor)) {
+    if (NOME_CAMPO.test(chave)) nomes.push(chave); else outras++;
+  }
+  return { nomes, outras };
+};
+const identificador = (valor: unknown): string | null =>
+  typeof valor === 'string' ? valor.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || null : null;
+
+/** Nomes das chaves da resposta e da mensagem da primeira escolha. Sem valores. */
+export function descreverFormato(resposta: unknown): FormatoResposta {
+  const topo = nomesDosCampos(resposta);
+  const escolha = objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices[0] : undefined;
+  const mensagem = objeto(escolha) ? escolha.message : objeto(resposta) ? resposta.message : undefined;
+  const daMensagem = nomesDosCampos(mensagem);
+  return {
+    chaves: topo.nomes, outras: topo.outras, mensagem: daMensagem.nomes, mensagemOutras: daMensagem.outras,
+    escolhas: objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices.length : 0,
+    modeloRespondido: identificador(objeto(resposta) ? resposta.model : undefined),
+    idResposta: identificador(objeto(resposta) ? resposta.id : undefined),
+  };
+}
+
+/**
+ * Formato completo da resposta para o modo de investigação: caminhos com tipo
+ * e tamanho (strings em bytes; listas e objetos em quantidade de itens), sem
+ * nenhum valor. É o que mostra onde o texto ou o raciocínio foram parar.
+ */
+export function descreverFormatoCompleto(resposta: unknown, opcoes: { profundidade?: number; itensPorLista?: number; limite?: number } = {}): string[] {
+  const maxima = opcoes.profundidade ?? 6, porLista = opcoes.itensPorLista ?? 2, limite = opcoes.limite ?? 200;
+  const linhas: string[] = [];
+  let truncado = false;
+  const visitar = (valor: unknown, caminho: string, nivel: number): void => {
+    if (linhas.length >= limite) { truncado = true; return; }
+    if (valor === null) { linhas.push(`${caminho}: nulo`); return; }
+    if (typeof valor === 'string') { linhas.push(`${caminho}: texto(${bytes(valor)})`); return; }
+    if (typeof valor === 'number' || typeof valor === 'boolean') { linhas.push(`${caminho}: ${typeof valor}`); return; }
+    if (Array.isArray(valor)) {
+      linhas.push(`${caminho}: lista(${valor.length})`);
+      if (nivel >= maxima) return;
+      const mostrados = Math.min(valor.length, porLista);
+      for (let i = 0; i < mostrados; i++) visitar(valor[i], `${caminho}[${i}]`, nivel + 1);
+      if (valor.length > mostrados) linhas.push(`${caminho}[${mostrados}..${valor.length - 1}]: mais ${valor.length - mostrados} item(ns)`);
+      return;
+    }
+    if (objeto(valor)) {
+      const chaves = Object.keys(valor);
+      linhas.push(`${caminho}: objeto(${chaves.length})`);
+      if (nivel >= maxima) return;
+      for (const chave of chaves) visitar(valor[chave], `${caminho}.${NOME_CAMPO.test(chave) ? chave : '?'}`, nivel + 1);
+      return;
+    }
+    linhas.push(`${caminho}: ${typeof valor}`);
+  };
+  visitar(resposta, '$', 0);
+  if (truncado) linhas.push('(limite de entradas atingido)');
+  return linhas;
+}
+
+/** Objeto `usage` como devolvido, só com números, booleanos e `null`. */
+export function usoTecnico(uso: unknown, nivel = 0): Record<string, unknown> | null {
+  if (!objeto(uso)) return null;
+  const saida: Record<string, unknown> = {};
+  for (const [chave, valor] of Object.entries(uso)) {
+    if (!NOME_CAMPO.test(chave)) continue;
+    if (valor === null || typeof valor === 'number' || typeof valor === 'boolean') saida[chave] = valor;
+    else if (typeof valor === 'string') saida[chave] = `texto(${bytes(valor)})`;
+    else if (Array.isArray(valor)) saida[chave] = `lista(${valor.length})`;
+    else saida[chave] = nivel < 3 ? usoTecnico(valor, nivel + 1) : 'objeto';
+  }
+  return saida;
+}
+
+const CABECALHO_SENSIVEL = /key|token|secret|password|senha|cookie|auth/i;
+/** Cabeçalhos da resposta: nomes e valores técnicos; sensíveis são redigidos. */
+export function cabecalhosTecnicos(cabecalhos: Headers, segredo: string | null = null): Record<string, string> {
+  const saida: Record<string, string> = {};
+  const protegido = !!segredo && segredo.length >= 4;
+  for (const [nome, valor] of cabecalhos.entries()) {
+    const sensivel = CABECALHO_SENSIVEL.test(nome) || (protegido && valor.includes(segredo!));
+    saida[nome] = sensivel ? '[redigido]' : valor.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300);
+  }
+  return saida;
 }
 
 /**
@@ -133,6 +250,7 @@ export interface DiagnosticoChamada {
   preferencia: PreferenciaRaciocinio;
   /** `true` só quando o proxy confirmou a aplicação da preferência. */
   preferenciaConfirmada: boolean | null;
+  pedido: PedidoChamada | null;
   tentativa: number;
   duracaoMs: number;
   statusHttp: number | null;
@@ -142,6 +260,8 @@ export interface DiagnosticoChamada {
   temRaciocinio: boolean;
   tamanhoRaciocinio: number;
   usoInformado: { entrada: number | null; saida: number | null };
+  /** Nomes das chaves da resposta (sem valores); `null` quando não houve corpo 200. */
+  formato: FormatoResposta | null;
   correlacaoId: string | null;
   versaoProxy: string | null;
   destino: { id: string | null; nome: string | null; grupo: string | null } | null;
@@ -156,16 +276,18 @@ export function montarDiagnostico(entrada: {
   provedor: string; modelo: string; preferencia: PreferenciaRaciocinio; preferenciaConfirmada: boolean | null;
   tentativa: number; duracaoMs: number; statusHttp: number | null;
   confirmacao: ConfirmacaoRaciocinio | null; analise: AnaliseResposta | null; codigo: string | null;
+  pedido?: PedidoChamada | null; formato?: FormatoResposta | null;
 }): DiagnosticoChamada {
   const { confirmacao, analise } = entrada;
   return {
     provedor: entrada.provedor, modelo: entrada.modelo, preferencia: entrada.preferencia,
-    preferenciaConfirmada: entrada.preferenciaConfirmada, tentativa: entrada.tentativa,
+    preferenciaConfirmada: entrada.preferenciaConfirmada, pedido: entrada.pedido ?? null, tentativa: entrada.tentativa,
     duracaoMs: entrada.duracaoMs, statusHttp: entrada.statusHttp,
     finishReason: analise?.finishReason ?? null,
     temTexto: analise?.classe === 'texto', tamanhoTexto: analise?.tamanhoTexto ?? 0,
     temRaciocinio: analise?.temRaciocinio ?? false, tamanhoRaciocinio: analise?.tamanhoRaciocinio ?? 0,
     usoInformado: analise?.uso ?? { entrada: null, saida: null },
+    formato: entrada.formato ?? null,
     correlacaoId: confirmacao?.correlacaoId ?? null, versaoProxy: confirmacao?.versaoProxy ?? null,
     destino: confirmacao?.destino ?? null,
     retentativas: confirmacao?.retentativas ?? null, fallbacks: confirmacao?.fallbacks ?? null,
