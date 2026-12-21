@@ -13,6 +13,9 @@ dados/
 *.db-journal
 *.db-wal
 *.log
+# Registro das chamadas ao provedor e captura do raciocínio (ficam na pasta de dados)
+logs/resumos.jsonl
+logs/raciocinio-*.txt
 
 # Testes e evidências locais
 testes/.tmp/

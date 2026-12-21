@@ -35,6 +35,7 @@ import { CONTRATO_ESTILOS, ESTILO_PADRAO, obterEstilo } from './modulos/resumos/
 import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
 import { criarRegistroChamadas } from './modulos/resumos/registro.ts';
+import { criarCapturaRaciocinio } from './modulos/resumos/captura-raciocinio.ts';
 import { limparCacheSuporteRaciocinio } from './modulos/resumos/raciocinio.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
 import { RepositorioMiniaturas } from './persistencia/repositorio-miniaturas.ts';
@@ -157,9 +158,16 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
   const registroChamadas = criarRegistroChamadas({ pastaDados: config.pastaDados, modo: config.registroResumos,
     aoFalhar: motivo => registrador.aviso('Registro de chamadas de resumos não gravado.', { motivo }) });
   registrador.info('Registro de chamadas de resumos.', { arquivo: registroChamadas.arquivo, modo: registroChamadas.modo });
+  // Captura opcional do raciocínio (SPEC 2026-12-21, captura): desligada por padrão.
+  const capturaRaciocinio = config.salvarRaciocinio
+    ? criarCapturaRaciocinio({ pastaDados: config.pastaDados, aoFalhar: motivo => registrador.aviso('Captura do raciocínio não gravada.', { motivo }) })
+    : null;
+  if (capturaRaciocinio) {
+    registrador.aviso('Captura de raciocínio ligada: o texto de raciocínio das respostas sem texto final será salvo em disco.', { pasta: capturaRaciocinio.pasta });
+  }
   const resumos = new ServicoResumos({ banco, trabalhos: repositorioTrabalhos, configuracao: configuracaoResumos,
     videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes,
-    cliente: new ClienteProvedor(opcoes.httpIA, registrador, registroChamadas) });
+    cliente: new ClienteProvedor(opcoes.httpIA, registrador, registroChamadas, capturaRaciocinio) });
   const trabalhos = new FilaTrabalhos({
     repositorio: repositorioTrabalhos, executor: executorYtdlp,
     concorrencia: opcoes.concorrencia ?? Number(process.env.CONTEXTFLOW_CONCORRENCIA ?? 2),

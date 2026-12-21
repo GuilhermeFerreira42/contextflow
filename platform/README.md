@@ -129,6 +129,7 @@ variável de ambiente e com padrão por sistema operacional:
 | `CONTEXTFLOW_CONCORRENCIA` | `2` | máximo de operações de importação em paralelo (inteiro positivo) |
 | `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
 | `CONTEXTFLOW_LOG_RESUMOS` | `verboso` | registro das chamadas ao provedor de resumos: `padrao` grava só o diagnóstico; `verboso` acrescenta formato completo, `usage` e cabeçalhos (modo temporário de investigação) |
+| `CONTEXTFLOW_SALVAR_RACIOCINIO` | desligada | com o valor exato `1`, grava o texto de raciocínio das respostas sem texto final em `<pasta de dados>/logs/raciocinio-*.txt` (investigação temporária; ver a seção abaixo) |
 
 ## Registro das chamadas ao provedor de resumos
 
@@ -145,6 +146,19 @@ credenciais. Ao atingir 5 MiB, vira `resumos.jsonl.1`.
 (`verboso`) é um modo temporário de investigação: acrescenta `detalhe` com o
 formato completo da resposta (caminhos com tipo e tamanho, sem valores), o
 `usage` e os cabeçalhos da resposta (sensíveis redigidos).
+
+## Captura do raciocínio (investigação temporária)
+
+Com `CONTEXTFLOW_SALVAR_RACIOCINIO=1`, cada resposta classificada
+`so_raciocinio` (HTTP 200 sem texto final) grava um arquivo
+`<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt` com o
+texto de `choices[0].message.reasoning_content` — ou, se esse campo não vier,
+de `message.reasoning` — sem alteração. O arquivo recebe só esse texto; a
+chave configurada, se aparecer nele, vira `[redigido]`. O console avisa ao
+iniciar que a captura está ligada e em qual pasta. Classificação, erro,
+repetições, o que vai para a Biblioteca e o `resumos.jsonl` não mudam.
+Qualquer outro valor, ou a ausência da variável, deixa tudo como antes. O
+arquivo pode conter trechos da transcrição: não o copie para o repositório.
 
 ## Fila, retomada e backups
 

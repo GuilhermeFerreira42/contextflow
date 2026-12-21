@@ -4,7 +4,87 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 21/12/2026 (2): registro das chamadas ao provedor de resumos (implementado; investigação em andamento)
+## Pedido vigente — 21/12/2026 (3): captura do `reasoning_content` (implementado; aguardando o arquivo do proprietário)
+
+Seguimento do registro das chamadas (seção abaixo). As linhas reais do
+proprietário (21/12, Windows 11, `npm run dev`, LiteLLM 1.81.10) mostraram
+três respostas HTTP 200 só com raciocínio: `finish_reason: "stop"`,
+`content` nulo, `reasoning_content` de 3 717, 7 607 e 5 581 bytes, com a
+preferência "Padrão do provedor". Ele não quer depender de desativar o
+raciocínio nem alterar o LiteLLM, e quer saber se esse campo contém o resumo
+pronto ou só o raciocínio. Pediu uma captura opcional e temporária, só para
+esta investigação. A SPEC é
+[`specs/2026-12-21-captura-do-reasoning-content.md`](specs/2026-12-21-captura-do-reasoning-content.md).
+
+**O que mudou.**
+
+1. **Variável** `CONTEXTFLOW_SALVAR_RACIOCINIO`: liga somente com o valor
+   exato `1`; ausente ou com qualquer outro valor, nada muda.
+2. **Arquivo** (`resumos/captura-raciocinio.ts`): com a variável ligada, cada
+   resposta classificada `so_raciocinio` grava um arquivo em
+   `<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt` com o
+   texto de `choices[0].message.reasoning_content` — ou, se esse campo não
+   vier, de `message.reasoning` — sem alteração, em UTF-8 (pasta 0700,
+   arquivo 0600). Um arquivo por chamada.
+3. **Privacidade**: o arquivo recebe só esse texto — nunca prompt,
+   transcrição enviada, cabeçalhos, chaves nem corpo de erro. A chave
+   configurada, se aparecer no texto, é trocada por `[redigido]`. O arquivo
+   pode conter trechos da transcrição e fica fora do Git.
+4. **Sem mudança de comportamento**: classificação, erro
+   (`resumo_so_raciocinio`), repetições e o que vai para a Biblioteca
+   continuam iguais; `resumos.jsonl` continua sem conteúdo. Falha de escrita
+   só registra um aviso e devolve o mesmo erro de antes.
+5. **Aviso ao iniciar**: com a variável ligada, o console avisa que o
+   raciocínio será salvo e em qual pasta.
+
+**Resultados medidos** (dados descartáveis; provedor HTTP controlado que
+devolve só raciocínio).
+
+- `testes/integracao/captura-raciocinio.test.ts` 8/8: desligada → nenhum
+  `.txt`; ligada com resposta só de raciocínio → um `.txt` com o texto exato,
+  erro `resumo_so_raciocinio`, nada salvo; texto final ou resposta totalmente
+  vazia → nenhum `.txt`; chave no texto → redigida; falha de escrita → mesmo
+  erro de antes; um arquivo por chamada e `message.reasoning` como alternativa;
+  aviso ao iniciar; leitura da variável, extração do texto e nome do arquivo.
+- `npm test` 471/471; `npm run typecheck` 0; `npm run verificar` "TUDO OK";
+  `npm run build` OK; runner CDP 57/57; 23 suítes Playwright com 217
+  cenários, 0 falhas.
+- App real (`npm run dev`, pasta de dados descartável): com a variável
+  ligada, a geração terminou em `resumo_so_raciocinio` e criou um `.txt` de
+  30 400 bytes com o texto exato; sem a variável, a mesma falha não criou
+  nenhum `.txt` e não imprimiu o aviso. Em ambas, `resumos.jsonl` ficou sem
+  raciocínio e sem transcrição.
+
+**Como o proprietário usa** (PowerShell, em `platform`): `git pull`;
+`$env:CONTEXTFLOW_SALVAR_RACIOCINIO="1"`; `npm run dev`. Gerar o resumo uma
+vez e enviar o `.txt` de `%APPDATA%\ContextFlow\logs`. A variável vale só
+para o terminal em que foi definida; para voltar ao normal, feche o terminal
+ou use `Remove-Item Env:CONTEXTFLOW_SALVAR_RACIOCINIO`.
+
+**Limites.**
+
+- O provedor real do proprietário não foi executado aqui: os testes e a
+  demonstração usam provedor HTTP controlado; o `.txt` dele é a primeira
+  observação real do campo.
+- A chave só é redigida quando tem 4 caracteres ou mais; uma "chave" menor
+  seria trocada em tantos lugares que destruiria o texto.
+- Formas fora do escopo não são capturadas: `message.thinking` (Ollama) e
+  blocos de raciocínio da Anthropic.
+- Nada decide ainda o que fazer com o campo: aceitar `reasoning_content` como
+  resumo e fazer uma segunda chamada são decisões posteriores, com SPEC
+  própria. Limpar `<think>` dentro de `content` continua fora do escopo.
+- Sem PR; branch `arena/031ac07a-contextflow`.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/captura-raciocinio-2026-12-21/`
+— `evidencias/` com o `.txt` e o `resumos.jsonl` do app real, o console das
+duas execuções e o log da rodada completa.
+
+---
+
+## Pedido anterior — 21/12/2026 (2): registro das chamadas ao provedor de resumos (implementado; investigação em andamento)
+
+Seguimento no mesmo dia: captura do `reasoning_content` (seção acima).
 
 Depois da entrega da preferência "Raciocínio nos resumos", o proprietário
 gerou de novo o resumo de um vídeo de 42 min (1 065 trechos) e recebeu
@@ -14,9 +94,10 @@ que está acontecendo e escolheu a opção **(c)**: acrescentar o formato da
 resposta e os dados do pedido, com arquivo de log, mais um modo temporário
 mais verboso, só para esta investigação. A SPEC é
 [`specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md`](specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md).
-Ficaram sem resposta: onde o app roda e qual preferência estava ativa na
-tentativa; por isso a entrega usa arquivo (não depende do console) e registra
-a preferência de cada chamada.
+Na entrega, ficaram sem resposta: onde o app roda e qual preferência estava
+ativa na tentativa; por isso a entrega usa arquivo (não depende do console) e
+registra a preferência de cada chamada. Depois se soube: Windows 11, terminal
+com `npm run dev`, preferência "Padrão do provedor".
 
 **O que mudou.**
 
@@ -58,8 +139,10 @@ raciocínio e qual destino do proxy respondeu.
 
 **Limites.**
 
-- O destino real do proprietário ainda não foi observado: o registro mostra o
-  formato da resposta, mas a causa só se sabe com a linha real.
+- O destino real do proprietário foi observado pelas linhas do console de
+  21/12 (três `resumo_so_raciocinio`, LiteLLM 1.81.10, preferência
+  "Padrão do provedor"); o conteúdo do campo é o que a captura da seção
+  acima vai mostrar.
 - O modo verboso é temporário: depois da investigação, o padrão volta a
   `padrao` ou o `detalhe` é removido. Decisão a tomar com o proprietário.
 - Nomes de chave que parecem nomes de campo são escritos como nomes (é o que

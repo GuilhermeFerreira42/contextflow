@@ -28,6 +28,12 @@ export interface ConfigMotor {
    * grava só o diagnóstico permanente.
    */
   registroResumos: 'padrao' | 'verboso';
+  /**
+   * Captura opcional do texto de raciocínio das respostas sem texto final
+   * (SPEC 2026-12-21, captura). Ligada somente com o valor exato `1` em
+   * `CONTEXTFLOW_SALVAR_RACIOCINIO`; ausente ou outro valor: desligada.
+   */
+  salvarRaciocinio: boolean;
 }
 
 /** Pasta padrão de dados por SO, sem inventar caminho absoluto de projeto. */
@@ -87,5 +93,6 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): ConfigMoto
     idiomasLegenda: idiomasLegenda.length > 0 ? idiomasLegenda : ['pt-BR', 'pt', 'en'],
     ambiente,
     registroResumos: (env.CONTEXTFLOW_LOG_RESUMOS ?? 'verboso').trim().toLowerCase() === 'padrao' ? 'padrao' : 'verboso',
+    salvarRaciocinio: env.CONTEXTFLOW_SALVAR_RACIOCINIO === '1',
   };
 }

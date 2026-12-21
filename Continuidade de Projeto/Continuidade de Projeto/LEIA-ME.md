@@ -1,4 +1,49 @@
-# Retomada vigente — registro das chamadas ao provedor de resumos — 21/12/2026
+# Retomada vigente — captura do `reasoning_content` — 21/12/2026
+
+Última mudança de código: este commit (motor: captura opcional do texto de
+raciocínio; 8 testes de integração); a anterior é `078460c` (documentação do
+registro de chamadas) e `ad34f87` (motor do registro). Branch
+`arena/031ac07a-contextflow`; sem PR. A SPEC é
+[`docs/specs/2026-12-21-captura-do-reasoning-content.md`](../../docs/specs/2026-12-21-captura-do-reasoning-content.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (21/12/2026): saber se o `reasoning_content` das
+respostas sem texto final contém o resumo pronto ou só o raciocínio. Ele não
+quer depender de desativar o raciocínio nem alterar o LiteLLM. Pediu uma
+captura opcional, temporária, só para esta investigação.
+
+O que existe: `CONTEXTFLOW_SALVAR_RACIOCINIO=1` liga a captura; qualquer
+outro valor, ou a ausência da variável, deixa tudo como antes. Com ela
+ligada, cada resposta classificada `so_raciocinio` grava
+`<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt` com o
+texto de `message.reasoning_content` (ou `message.reasoning`) sem alteração;
+a chave configurada, se aparecer, vira `[redigido]`; o console avisa ao
+iniciar. Classificação, erro, repetições, Biblioteca e `resumos.jsonl` não
+mudam.
+
+Validação no código deste commit: `npm run typecheck` 0; `npm test` 471/471
+(8 testes novos em `testes/integracao/captura-raciocinio.test.ts`); `npm run
+verificar` "TUDO OK"; `npm run build` OK; runner CDP 57/57; 23 suítes
+Playwright com 217 cenários, 0 falhas. App real (`npm run dev`, pasta de
+dados descartável, provedor HTTP controlado): com a variável, um `.txt` de
+30 400 bytes com o texto exato e erro `resumo_so_raciocinio`; sem a
+variável, nenhum `.txt` e nenhum aviso.
+
+Pendências: (1) o proprietário gerar uma vez com a variável ligada e enviar
+o `.txt` de `%APPDATA%\ContextFlow\logs`; (2) decidir depois, com SPEC
+própria, se o campo passa a ser aceito como resumo ou se haverá uma segunda
+chamada; (3) decidir o que fazer com o modo verboso do registro; (4) aceite
+humano dos três pedidos de 21/12/2026.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/captura-raciocinio-2026-12-21/`.
+
+---
+
+# Retomada anterior — registro das chamadas ao provedor de resumos — 21/12/2026
+
+Seguimento no mesmo dia: captura do `reasoning_content` (seção acima).
 
 Última mudança de código: `ad34f87` (motor: registro em arquivo das chamadas
 ao provedor, com `pedido` e `formato`; 8 testes de integração); a anterior é
@@ -13,8 +58,9 @@ Pedido do proprietário (21/12/2026, depois de a falha `resumo_vazio` se
 repetir em um vídeo de 42 min): gerar um log para saber o que está
 acontecendo. Escolheu a opção (c): formato da resposta e dados do pedido, com
 arquivo de log, mais um modo temporário mais verboso, só para esta
-investigação. Ficaram sem resposta: onde o app roda e qual preferência estava
-ativa na tentativa.
+investigação. Na entrega, ficaram sem resposta: onde o app roda e qual
+preferência estava ativa na tentativa (depois se soube: Windows 11, terminal
+com `npm run dev`, preferência "Padrão do provedor").
 
 O que existe: `<pasta de dados>/logs/resumos.jsonl`, uma linha JSON por
 chamada ao provedor, com os metadados técnicos do console mais `pedido`
@@ -37,10 +83,10 @@ com texto), sem conteúdo no arquivo.
 Evidências (fora do Git):
 `Continuidade de Projeto/Continuidade de Projeto/diagnostico-chamadas-2026-12-21/`.
 
-Pendências: (1) o proprietário reproduzir a falha e enviar
-`<pasta de dados>/logs/resumos.jsonl`; (2) decidir o que fazer com o modo
-verboso depois da investigação (padrão volta a `padrao` ou o `detalhe` é
-removido); (3) aceite humano dos dois pedidos de 21/12/2026.
+Pendências: (1) o proprietário gerar uma vez com a captura ligada e enviar o
+`.txt` (seção acima); (2) decidir o que fazer com o modo verboso depois da
+investigação (padrão volta a `padrao` ou o `detalhe` é removido); (3) aceite
+humano dos pedidos de 21/12/2026.
 
 ---
 

@@ -112,6 +112,24 @@ escrita avisa uma vez e não interrompe a geração; ao atingir 5 MiB o arquivo
 vira `resumos.jsonl.1`. O diagnóstico continua não enumerável no erro e segue
 para `resultado.diagnostico` do trabalho.
 
+**Captura do raciocínio (SPEC `2026-12-21-captura-do-reasoning-content`;
+implementado em 21/12/2026).** Exceção opcional e opt-in à regra de
+privacidade acima: com `CONTEXTFLOW_SALVAR_RACIOCINIO=1` (só o valor exato
+`1`), `ClienteProvedor.completar` grava, logo depois de classificar a
+resposta como `so_raciocinio` e sem mudar classe, erro, repetições nem o que
+vai para a Biblioteca, um arquivo por chamada em
+`<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt`
+(`resumos/captura-raciocinio.ts`; pasta 0700, arquivo 0600) com o texto de
+`choices[0].message.reasoning_content` ou, na ausência dele, de
+`message.reasoning`, sem alteração e em UTF-8. Só esse texto é gravado — nunca
+prompt, transcrição enviada, cabeçalhos, chaves ou corpo de erro; a chave
+configurada, se aparecer no texto, vira `[redigido]` (só quando tem 4
+caracteres ou mais). Falha de escrita registra aviso e devolve o mesmo erro
+de antes; ao iniciar com a captura ligada, o console avisa e informa a pasta.
+`message.thinking` (Ollama) e blocos da Anthropic ficam fora do escopo. O
+arquivo pode conter trechos da transcrição e fica fora do Git; `resumos.jsonl`
+continua sem conteúdo.
+
 **Estilos e versões (SPEC `f6-presets-e-rolagem-resumos`).** Uma aba do painel é
 um *estilo* estável (`resumos/estilos.ts`); uma geração concluída é uma *versão*
 distinta e imutável. A migração 007 cria `resumos_versoes` (ID estável, estilo,

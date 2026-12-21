@@ -3,6 +3,7 @@ import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Registrador } from '../../nucleo/registro.ts';
 import type { ConfigResumo } from './configuracao.ts';
 import { analisarResposta, anexarDiagnostico, descreverFormato, montarDiagnostico, type AnaliseResposta, type ClasseResposta, type DiagnosticoChamada } from './diagnostico.ts';
+import { textoRaciocinio, type CapturaRaciocinio } from './captura-raciocinio.ts';
 import type { BrutoChamada, RegistroChamadas } from './registro.ts';
 import { CABECALHO_RACIOCINIO, VALOR_DESATIVADO, codigoContrato, lerConfirmacao, mensagemDoContrato, verificarSuporte, type PreferenciaRaciocinio, type SuporteRaciocinio } from './raciocinio.ts';
 
@@ -79,8 +80,10 @@ export class ClienteProvedor {
   readonly http: typeof fetch;
   readonly #registrador: Registrador | null;
   readonly #registro: RegistroChamadas | null;
-  constructor(http: typeof fetch = fetch, registrador: Registrador | null = null, registro: RegistroChamadas | null = null) {
-    this.http = http; this.#registrador = registrador; this.#registro = registro;
+  readonly #captura: CapturaRaciocinio | null;
+  constructor(http: typeof fetch = fetch, registrador: Registrador | null = null, registro: RegistroChamadas | null = null,
+    captura: CapturaRaciocinio | null = null) {
+    this.http = http; this.#registrador = registrador; this.#registro = registro; this.#captura = captura;
   }
 
   #registrar(diagnostico: DiagnosticoChamada, bruto?: BrutoChamada): void {
@@ -205,6 +208,12 @@ export class ClienteProvedor {
       const diagnostico = montarDiagnostico({ ...base, preferenciaConfirmada: desativar ? confirmacao.confirmado : null, pedido, formato: descreverFormato(json),
         tentativa, duracaoMs, statusHttp: 200, confirmacao, analise, codigo: semTexto ? ERROS[analise.classe as Exclude<ClasseResposta, 'texto'>][0] : null });
       const bruto = { json, cabecalhos, segredo: chave };
+      if (analise.classe === 'so_raciocinio' && this.#captura) {
+        // Exceção opcional (SPEC 2026-12-21, captura): só o texto do raciocínio,
+        // em arquivo separado. Não muda a classificação nem o erro devolvido.
+        const texto = textoRaciocinio(json);
+        if (texto !== null) this.#captura.salvar(texto, chave);
+      }
       if (desativar && !confirmacao.confirmado) {
         // Preferência pedida e não confirmada: nada é salvo, e o pedido não se repete.
         diagnostico.codigo = 'raciocinio_nao_confirmado';
