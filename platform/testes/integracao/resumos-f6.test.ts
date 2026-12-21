@@ -92,7 +92,7 @@ const respostaChat = (content: unknown, finish_reason = 'stop', extras = {}) => 
   choices: [{ message: { content, ...extras }, finish_reason }],
 });
 
-test('F6 LiteLLM: resposta 200 vazia repete o mesmo pedido e persiste texto em blocos', async t => {
+test('F6 LiteLLM: 200 sem texto final não repete o pedido; texto em blocos é persistido', async t => {
   const a = await ambiente(t);
   await a.fonte();
   await a.api('/api/resumos/configuracao', a.config({ provedor: 'compativel' }));
@@ -103,13 +103,20 @@ test('F6 LiteLLM: resposta 200 vazia repete o mesmo pedido e persiste texto em b
   const g = await a.gerar();
   assert.equal(g.estimativa.itens[0].chamadasMaximas, 3);
   const fim = await a.terminal(g.resposta.dados.trabalhos[0].id);
-  assert.equal(fim.estado, 'concluido');
+  // SPEC 2026-12-21: o provedor já respondeu; repetir custaria outra chamada real.
+  assert.equal(fim.estado, 'falhou');
+  assert.equal(fim.erroCodigo, 'resumo_so_raciocinio');
+  assert.equal(a.pedidos.length, 1);
+  assert.equal((await a.api('/api/biblioteca/v1')).dados.temResumo, false);
+  // Novo pedido para a mesma identidade: o texto final em blocos é persistido.
+  const outra = await a.gerar();
+  assert.equal((await a.terminal(outra.resposta.dados.trabalhos[0].id)).estado, 'concluido');
   assert.equal(a.pedidos.length, 2);
   assert.deepEqual(a.pedidos[1]!.corpo, a.pedidos[0]!.corpo);
   assert.equal((await a.api('/api/biblioteca/v1/resumo')).dados.texto, 'Resumo final');
 });
 
-test('F6 LiteLLM: 429 e vazios compartilham o teto de três pedidos e não salvam resumo', async t => {
+test('F6 LiteLLM: 429 retenta, 200 sem texto não repete e não salva resumo', async t => {
   const a = await ambiente(t);
   await a.fonte();
   await a.api('/api/resumos/configuracao', a.config({ provedor: 'compativel' }));
@@ -119,11 +126,12 @@ test('F6 LiteLLM: 429 e vazios compartilham o teto de três pedidos e não salva
   const fim = await a.terminal(g.resposta.dados.trabalhos[0].id);
   assert.equal(fim.estado, 'falhou');
   assert.equal(fim.erroCodigo, 'resumo_vazio');
-  assert.equal(a.pedidos.length, 3);
+  assert.equal(a.pedidos.length, 2, 'a 429 foi repetida; a resposta vazia, não');
+  assert.equal(a.respostasChat.length, 1, 'a terceira resposta não foi consumida');
   assert.equal((await a.api('/api/biblioteca/v1')).dados.temResumo, false);
 });
 
-test('F6 LiteLLM: falhas definitivas não repetem e a espera após resposta vazia é cancelável', async () => {
+test('F6 LiteLLM: falhas definitivas não repetem e a espera entre tentativas é cancelável', async () => {
   const c = validarConfig({ provedor: 'compativel', modelo: 'fixture', baseUrl: 'http://127.0.0.1:4000' });
   for (const [corpo, codigo] of [
     [respostaChat(null, 'length'), 'saida_incompleta'],
@@ -140,7 +148,7 @@ test('F6 LiteLLM: falhas definitivas não repetem e a espera após resposta vazi
   }
   const cancelar = new AbortController();
   let pedidos = 0;
-  const cliente = new ClienteProvedor(async () => { pedidos++; return Response.json(respostaChat(null)); });
+  const cliente = new ClienteProvedor(async () => { pedidos++; return Response.json({}, { status: 503 }); });
   await assert.rejects(cliente.completar(c, null, 'Fonte', cancelar.signal, fase => {
     if (fase.startsWith('Aguardando')) cancelar.abort();
   }), { codigo: 'trabalho_cancelado' });

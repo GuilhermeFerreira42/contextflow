@@ -34,6 +34,7 @@ import { ConfiguracaoResumos, PROVEDORES } from './modulos/resumos/configuracao.
 import { CONTRATO_ESTILOS, ESTILO_PADRAO, obterEstilo } from './modulos/resumos/estilos.ts';
 import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
+import { limparCacheSuporteRaciocinio } from './modulos/resumos/raciocinio.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
 import { RepositorioMiniaturas } from './persistencia/repositorio-miniaturas.ts';
 import { ServicoMiniaturas } from './modulos/miniaturas/servico.ts';
@@ -153,7 +154,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
   const configuracaoResumos = new ConfiguracaoResumos(config.pastaDados);
   const resumos = new ServicoResumos({ banco, trabalhos: repositorioTrabalhos, configuracao: configuracaoResumos,
     videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes,
-    cliente: new ClienteProvedor(opcoes.httpIA) });
+    cliente: new ClienteProvedor(opcoes.httpIA, registrador) });
   const trabalhos = new FilaTrabalhos({
     repositorio: repositorioTrabalhos, executor: executorYtdlp,
     concorrencia: opcoes.concorrencia ?? Number(process.env.CONTEXTFLOW_CONCORRENCIA ?? 2),
@@ -360,7 +361,12 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     })
     .obter('/api/resumos/provedores', () => ({ provedores: PROVEDORES }))
     .obter('/api/resumos/configuracao', () => configuracaoResumos.publica())
-    .postar('/api/resumos/configuracao', ({ requisicao }) => configuracaoResumos.salvar(requisicao.corpo))
+    .postar('/api/resumos/configuracao', async ({ requisicao }) => {
+      const publica = await configuracaoResumos.salvar(requisicao.corpo);
+      // Destino, modelo ou preferência mudaram: a verificação positiva não vale mais.
+      limparCacheSuporteRaciocinio();
+      return publica;
+    })
     .postar('/api/resumos/testar', () => resumos.testar())
     .postar('/api/resumos/estimar', ({ requisicao }) => resumos.estimar(requisicao.corpo))
     .postar('/api/resumos/gerar', async ({ requisicao }) => new ResultadoHttp(await resumos.gerar(requisicao.corpo), 202))
