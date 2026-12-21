@@ -32,12 +32,21 @@ platform/src/interface/publico/
 ├── estilos/
 │   └── principal.css           tema completo, sem importação externa
 └── js/
-    ├── aplicacao.js            entrada: navegação, importações, configurações
+    ├── aplicacao.js            entrada: navegação, composição dos módulos, boot
     ├── biblioteca.js           tabela virtualizada, seleção, lote, colunas
+    ├── selecao-resultados.js   conjunto de IDs da consulta inteira e estado da caixa do cabeçalho
+    ├── notificacoes-armazenamento.js  rotas de /api/notificacoes e preferência local
+    ├── notificacoes-painel.js   sino, contador e lista paginada
+    ├── notificacoes-eventos.js  marcar lida, navegar e remover conforme a preferência
     ├── painel-leitura.js       painel sobreposto de leitura
     ├── arvore-organizacao.js   árvore lateral (Explorer)
     ├── adicionar-link.js       janela de importação rápida
     ├── importar-lote.js        envio de lista de links colados
+    ├── importacao-ui.js        formulários de Importações, mensagens e resultado
+    ├── entradas-biblioteca.js  entradas por linha, avisos de filtro e de fora da área visível, "Abrir na Biblioteca" e "Mostrar"
+    ├── linhas-provisorias.js   linha provisória da janela Adicionar link
+    ├── faixa-atividade.js      faixa de atividade da Biblioteca e rótulos de fase
+    ├── resultados-importacao.js rótulos e contadores por resultado de importação
     ├── resumos.js              confirmação de estimativa, histórico, estilo padrão
     ├── menu-estilo.js          menu da seta do botão dividido
     ├── trabalhos.js            tabela de Importações e itens de trabalho
@@ -222,24 +231,240 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
 
 ### Revisão da Biblioteca e de Importações (SPEC `f6-revisao-biblioteca-importacoes`)
 
-- **Filtro de resumo**: `#filtro-resumo` é um `<select>` (Todos, Com resumo, Sem
-  resumo) que envia `temResumo=1|0`; "Com resumo" e "Sem resumo" aparecem como
-  filtros ativos (chips).
+- **Filtro de resumo** (17/12/2026): era `#filtro-resumo`, um `<select>` (Todos,
+  Com resumo, Sem resumo) que enviava `temResumo=1|0`. **Substituído em
+  18/12/2026** pelo filtro de situação do resumo (abaixo); a interface não
+  envia mais `temResumo`.
 - **Limpar filtros**: `#limpar-filtros` fica ao lado de `#abrir-filtros`, começa
   oculto e aparece sempre que `temFiltroAtivo()` é verdadeiro — painel, recorte
   da barra lateral (com o painel fechado) ou busca preenchida. `limparFiltros()`
-  zera busca, selects, resumo e intervalo de datas, chama `aoLimparFiltros`
+  zera busca, selects, situações do resumo e intervalo de datas, chama `aoLimparFiltros`
   (que limpa a marcação da árvore) e recarrega a lista; a seleção de vídeos
   fica.
 - **Ordenação**: os sete cabeçalhos de dados são `th[data-ordenacao]` com um
   `button` e um `span.seta-ordenacao` (triângulo desenhado por CSS,
   `aria-hidden`); a direção fica em `aria-sort` e em `data-ordenacao-direcao`. A
-  coluna de seleção não tem `data-ordenacao`.
+  coluna de seleção não tem `data-ordenacao`. Desde 18/12/2026 o `button` ocupa
+  a célula até a divisória de redimensionamento (10 px na borda direita):
+  qualquer ponto da célula ordena e a divisória redimensiona sem ordenar.
 - **Abrir na Biblioteca**: `trabalhos.js` mostra
   `button.botao-abrir-biblioteca[data-acao="biblioteca"][data-video-id]` nas
   ações do trabalho e dentro de `.item-filho-lado` quando o item traz
-  `videoIdBiblioteca`. `aplicacao.js` (`abrirNaBiblioteca`) troca para a
-  Biblioteca, abre o painel pelo ID e espera a lista, sem limpar filtros.
+  `videoIdBiblioteca`. `entradas-biblioteca.js` (`abrirNaBiblioteca`) troca para
+  a Biblioteca, abre o painel pelo ID e espera a lista, sem limpar filtros.
+
+### Regressão de estilos, filtros, colunas e importações (SPEC `f6-regressao-estilos-filtros-colunas-importacoes`)
+
+- **Opções de estilo (prioridade 0).** `resumos.js` (`garantirEstilos`) distingue
+  catálogo indisponível de preferência indisponível; `motorDesatualizado()` compara
+  o `<meta name="contextflow-contrato">` do HTML servido com `CONTRATO_ESTILOS`, e
+  `aplicacao.js` mostra `#aviso-versao` quando diferem. Os quatro pontos de entrada
+  (Biblioteca, painel, Configurações, Adicionar link) mostram erro recuperável com
+  "Tentar de novo" em vez de perder as opções.
+- **Filtro de situação do resumo.** `#filtro-situacoes-opcoes` traz "Todos"
+  (fixo no HTML, `#filtro-situacoes-todos`) mais as situações de `GET
+  /api/biblioteca/situacoes-resumo`; a grade exibe `video.situacaoResumo` no
+  selo da coluna "Situação do resumo" e não classifica por conta própria. Cada
+  situação marcada vira chip "Situação do resumo: …" em "Filtros ativos" e entra
+  no contador; "Todos" fica marcado exatamente quando nenhuma situação está e,
+  sem situação marcada, a consulta não leva `situacoes`.
+- **Ordem das colunas.** Em `biblioteca.js`, `ordemColunas` é a ordem das células e
+  do cabeçalho; `ligarArraste` trata ponteiro, teclado e toque (pela alça
+  `.coluna-alca` até a fatia 3; pela linha inteira desde a fatia 4, ver abaixo),
+  `moverColuna` trata os botões, e `definirOrdem` redesenha e grava em
+  `contextflow.biblioteca.visual`. "Restaurar ordem padrão" mexe só na ordem.
+  Com `#painel-filtros` ou `#painel-colunas` aberto, o cartão de acompanhamento
+  é oculto por CSS e volta ao fechar (ajuste de 18/12/2026).
+- **Resultado de playlist/lote.** `resultados-importacao.js` é a fonte única de
+  rótulos e contadores; `trabalhos.js` desenha a sub-linha do pai ("Lendo playlist ·
+  N itens encontrados" enquanto `descoberto` é falso; depois `${terminados}/${total}`
+  e as categorias), os selos filtráveis e o "Repetir" de `falhou`, `cancelado` e
+  `sem-legenda`; `acompanhamento.js` e `faixa-atividade.js` não mostram percentual
+  durante a descoberta.
+- **Appearance progressiva.** `entradas-biblioteca.js` anuncia à Biblioteca cada
+  item de playlist/lote que termina. Desde 19/12/2026 (SPEC
+  `f8-atualizacao-biblioteca-por-linha`, fatia 1) a linha entra no lugar que a
+  ordenação manda, sem recarregar a lista — ver "Atualização por linha".
+  `linhas-provisorias.js` acompanha a importação da janela Adicionar link e, ao
+  concluir, troca a provisória pela linha real.
+- **Organização.** `aplicacao.js` ficou com estado da sessão, navegação, costura
+  entre módulos e boot; `importacao-ui.js` responde pelos formulários de Importações
+  e pela mensagem de resultado do último trabalho pedido ali.
+
+### Ajustes da revisão F6 (SPEC `f6-ajustes-ordem-ordenacao-situacao`)
+
+- **Ordem das colunas.** Em relação à entrega da F6 mudou o cartão de
+  acompanhamento: `body:has(#painel-filtros:not([hidden])) .cartao-acompanhamento,
+  body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento { display: none }`.
+  Em tela estreita o cartão cobria controles do painel Visualização. É só CSS:
+  lê o `hidden` real dos painéis, não cria atributo nem estado paralelo.
+- **Ordenação por título.** O motor já ordenava o conjunto filtrado antes de
+  paginar e o cabeçalho já alternava A–Z/Z–A com seta e `aria-sort`. O que
+  mudou: o botão de ordenação passou a ocupar a célula até a divisória
+  (`width: calc(100% + 16px)`, `margin-left: -10px`, `padding: 0 0 0 10px`,
+  `height: 100%`, `min-height: 38px`). Antes só a palavra respondia ao clique,
+  embora a célula inteira mostrasse cursor de clique, e havia uma faixa morta
+  de 6 px ao lado da divisória.
+- **Filtro "Situação do resumo".** O `<select id="filtro-resumo">` saiu do HTML
+  e `temResumo` deixou de ser enviado (a API continua aceitando). O campo
+  `#filtro-situacoes` traz "Todos" mais o catálogo do motor;
+  `sincronizarTodos()` mantém "Todos" marcado exatamente quando nenhuma
+  situação está; marcar "Todos" desmarca as situações, marcar uma situação
+  desmarca "Todos" e desmarcar a última devolve "Todos". Sem catálogo, as
+  situações somem, "Todos" fica e o motivo aparece com "Tentar de novo".
+
+### Notificações persistentes e seleção de todos os resultados (SPEC `f7-selecao-resultados-notificacoes`)
+
+- **Sino e painel.** O sino `#abrir-notificacoes` fica dentro de `.topo-acoes`,
+  logo após o campo de busca e antes de Filtros, Limpar filtros e Adicionar. O
+  contador `#notificacoes-contador` some quando não há não lidas e mostra `99+`
+  acima de 99. O painel `#painel-notificacoes` é absoluto sob a linha de ações
+  (`top: calc(100% + 8px)`, `right: 0`, `width: min(420px, 100%)`,
+  `max-height: min(60dvh, 560px)`): não cobre a busca nem o sino, inclusive em
+  390×844. Escape ou `pointerdown` fora fecha; o foco volta ao sino.
+- **Um módulo por responsabilidade.** `notificacoes-armazenamento.js` fala com
+  as rotas de `/api/notificacoes` e guarda só a preferência
+  (`localStorage['contextflow.notificacoes.preferencia']`, `manter` por padrão);
+  `notificacoes-painel.js` desenha sino, contador e lista paginada de 20 com
+  "Mostrar mais" e "Limpar tudo"; `notificacoes-eventos.js` decide o que fazer
+  ao clicar. `aplicacao.js` liga os três e chama `sincronizar()` ao iniciar,
+  depois de carregar a Biblioteca, a cada 15 s com a página visível e em
+  `visibilitychange`. A lista vem sempre do motor; a interface nunca cria
+  notificação.
+- **Abrir uma notificação.** O clique marca como lida e chama `abrirVideo` ou
+  `abrirTrabalho`, que devolvem `true` só quando a navegação termina bem:
+  `painel-leitura.abrir()` e `entradas-biblioteca.abrirNaBiblioteca()` passaram
+  a devolver booleano, e `trabalhos.revelar(id)` abre Importações, limpa os
+  filtros e destaca a linha. Com "Remover após abrir", a exclusão só acontece
+  depois desse `true`; se a navegação falhar, a notificação fica, marcada como
+  lida, e o motivo aparece no painel. Redesenhar a lista mantém o foco no botão
+  do mesmo item.
+- **Vídeo removido.** Sem `videoDisponivel`, o item mostra "O vídeo foi removido
+  da Biblioteca." no lugar de "Abrir vídeo" e mantém descrição, data e
+  identificação.
+- **Selecionar todos os resultados.** `selecao-resultados.js` guarda o conjunto
+  explícito de IDs, busca `GET /api/biblioteca/ids` e calcula o estado da caixa
+  do cabeçalho (`desmarcado`, `marcado`, `indeterminado`). O botão
+  `#selecionar-visiveis` e a caixa do cabeçalho têm o mesmo escopo — todo o
+  conjunto da consulta atual — e o mesmo rótulo. Se a consulta mudar durante a
+  busca, a resposta é descartada. As ações em lote enviam os IDs reais em blocos
+  de 5.000.
+- **Subtítulo.** O parágrafo do cabeçalho da Biblioteca foi removido;
+  `.topo-tela-sem-descricao` ajusta o espaçamento.
+
+### Atualização por linha (SPEC `f8-atualizacao-biblioteca-por-linha`, fatia 1)
+
+- **Entrada por linha.** `biblioteca.js` (`inserirVideos` → `aplicarEntradas`)
+  pergunta ao motor a posição de cada vídeo novo (`GET /api/biblioteca/posicao`,
+  mesmos filtros e ordenação da lista) e insere a linha no lugar, sem recarregar
+  a lista. As inserções são enfileiradas: duas respostas ao mesmo tempo se
+  aplicariam sobre listas diferentes. Linha na área visível ganha destaque de
+  fundo por 2,6 s (`data-destaque`, lembrado por id, para sobreviver a uma
+  linha recriada); linha acima da área visível soma a altura dela ao `scrollTop`
+  interno, para o conteúdo ficar parado, e vai para o aviso; linha abaixo só vai
+  para o aviso; vídeo que o filtro esconde não mexe na lista. Vídeo já presente
+  que sai da página carregada, ordenação por `resumo`/`resumo_estado` e filtro
+  de situação com resumo concluído continuam recarregando, ancorados e sem
+  "Carregando vídeos…".
+- **Avisos.** `entradas-biblioteca.js` (`registrarVideos`, `anunciarEntradas`)
+  acumula em `#aviso-entrada-biblioteca` os vídeos novos ainda não vistos:
+  "N vídeos novos entraram na Biblioteca, fora da área visível." com
+  **"Mostrar"** (`mostrarForaDaTela` → `irParaVideo`, que carrega até a posição
+  quando ela está além da página carregada) e, para o vídeo que o filtro
+  esconde, "… mas o filtro atual não o mostra." com "Abrir na Biblioteca". O
+  aviso sai sozinho quando todos ficam visíveis (rolagem ou "Mostrar") ou quando
+  é dispensado.
+- **Resumo concluído.** `atualizarAposResumo(videoId)` lê o vídeo e o resumo
+  dele e redesenha só aquela linha; a árvore lateral e as opções de filtro só
+  são relidas quando vídeos entram (`agendarArvore`, uma vez por rajada).
+- **Faixa de atividade.** `faixa-atividade.js` mostra os números do lote
+  (`numerosDoLote`, em `resultados-importacao.js`) e guarda o resultado final
+  por 6 s depois do último trabalho ativo, com temporizador próprio — o polling
+  de trabalhos para quando a fila fica vazia.
+- **Leitura do resumo.** A grade pede `GET /api/biblioteca/:id/resumo` sem
+  `desatualizado`; só `painel-leitura.js` pede `?desatualizado=1`.
+
+### Estado de leitura e coluna "Resumo em" (SPEC `f8-estado-de-leitura-e-resumo-em`, fatia 2)
+
+- **Lido na linha.** `biblioteca.js` desenha o botão `.alternar-lido` ao lado
+  do título (`aria-pressed`, rótulo "Marcar como lido"/"Marcar como não
+  lido") e marca a linha com `tr[data-lido="true"]`; o ponto antes do título é
+  desenhado por CSS. `definirLido` chama `PATCH /api/biblioteca/:id/lido` e
+  `aplicarLido` atualiza a linha — ou recarrega a lista, ancorada, quando o
+  vídeo sai do filtro "Leitura" ativo.
+- **Lido no painel.** `painel-leitura.js` mostra `#painel-lido` nas ações, com
+  o mesmo estado; abrir o painel não marca nada. `aplicacao.js` liga
+  `aoMudarLido` do painel a `bibliotecaUI.aplicarLido` e `aoFixar` a
+  `bibliotecaUI.atualizarAposResumo` (fixar ou desafixar uma versão troca o
+  resumo exibido e, com ele, o "Resumo em" da linha).
+- **Filtros.** `#filtro-leitura` (`nao-lidos` | `lidos`) e
+  `#filtro-resumo-periodo` (`hoje` | `ultima-hora` | `intervalo`, com
+  `#filtro-resumo-de` e `#filtro-resumo-ate` em `#filtro-resumo-intervalo`).
+  `intervaloResumo()` calcula o intervalo semiaberto no fuso de quem está na
+  tela e o envia como `resumoDe`/`resumoAte`; os dois viram chips removíveis.
+- **Coluna.** `th[data-coluna="resumo-em"][data-ordenacao="resumo_em"]`,
+  `td[data-coluna="resumo-em"]` com `dataHora()` (`dd/mm/aaaa hh:mm`, montado
+  à mão, sem depender de ICU) ou `—`. Entra em `ORDEM_PADRAO` logo depois de
+  `resumo` e em `COLUNAS_NOVAS`: quem tem ordem gravada sem ela a recebe nesse
+  lugar, sem desmontar a ordem; as demais colunas que faltarem continuam indo
+  para o fim. Com a grade ordenada por `resumo_em`, o resumo concluído move a
+  linha pela posição que o motor informa (`inserirVideos`), sem recarregar a
+  lista; com filtro de situação ou de período ativo, a lista é recarregada.
+
+### Vídeo que já existe e notificações separadas (SPEC `f8-duplicado-e-notificacoes-separadas`, fatia 3)
+
+- **Aviso antes de enfileirar.** `adicionar-link.js` consulta
+  `POST /api/ingestao/validar` ao enviar o tipo "Vídeo". Com `jaExiste`, nada é
+  enfileirado: `#adicionar-resultado[data-tipo="aviso"]` mostra "Este vídeo já
+  está na Biblioteca: “Título”." e `#confirmar-adicionar[data-estado="confirmar"]`
+  passa a "Adicionar mesmo assim". O segundo envio da mesma URL enfileira;
+  trocar a URL ou o tipo, ou reabrir a janela, zera o aviso; se a consulta
+  falhar, o envio segue.
+- **Aviso ao terminar.** `linhas-provisorias.js` chama
+  `entradasUI.avisarJaExistente({ videoId, titulo })` quando a classificação do
+  trabalho é `ja-existente`; `entradas-biblioteca.js` desenha em
+  `#aviso-entrada-biblioteca` "“Título” já estava na Biblioteca." com a ação
+  `#abrir-entrada-biblioteca`, que abre o painel de leitura do vídeo.
+- **Notificações.** `notificacoes-painel.js`: `#notificacoes-filtros
+  [data-grupo]` (Todas, Importações, Resumos) com
+  `.notificacoes-filtro-contagem` (oculto quando zero);
+  `.notificacao-tipo[data-tipo]` com ícone e rótulo do tipo; sino com o total e
+  `aria-label` "Notificações: N não lidas (Importações: a, Resumos: b)";
+  "Limpar tudo" usa o total global; "Mostrar mais" pagina dentro do filtro
+  ativo. `notificacoes-eventos.js`: `sincronizar({ substituir })` e
+  `trocarGrupo`; `notificacoes-armazenamento.js`: `listar(cursor, grupo)`.
+- **Importações.** `resultados-importacao.js` é a fonte única dos rótulos
+  (`RESULTADOS` com `ja-existente`: "Já estava na Biblioteca", "já existia",
+  "já existiam") e dos contadores (`numerosDoLote`); `trabalhos.js` desenha a
+  sub-linha do vídeo avulso, o selo do item e `.item-filho-sem-video`
+  ("Sem vídeo"); `importacao-ui.js` mostra "Importado", "Já estava na
+  Biblioteca · Atualizado" ou "Já estava na Biblioteca" (`data-tipo` `ok` |
+  `aviso`).
+- **Ajustes da fatia 1 achados na validação da fatia 3.** `mostrarForaDaTela`
+  escolhe o alvo pela posição de agora na lista
+  (`bibliotecaUI.posicaoNaLista`), não pela posição guardada quando o vídeo
+  entrou; `agendar(posicao)` aceita a posição da rolagem mesmo quando já há um
+  quadro de desenho pendente. Ver a SPEC, §7.2.
+
+### Arrastar a linha e o cabeçalho (SPEC `f8-arrastar-colunas`, fatia 4)
+
+- **Limiar.** `LIMIAR_ARRASTE = 6` px, em qualquer direção: até 6 px nada se
+  move e o clique passa (ordena no cabeçalho, marca a caixa no painel); acima
+  disso o arrasto começa e o clique que viria depois é descartado em fase de
+  captura. A marca do descarte é zerada no `pointerdown` ou `keydown` seguinte.
+- **Lista do painel.** `ligarArraste(item, lista)` ouve `pointerdown` na linha
+  inteira, menos sobre `input` e `button`; a captura é da lista (a linha se
+  move e não pode perder o ponteiro); a posição de soltar é reavaliada no
+  `pointerup`; Escape e `pointercancel` desfazem. `lostpointercapture` só
+  encerra quando o alvo é a própria lista.
+- **Cabeçalho.** `ligarArrasteCabecalho()` ouve `pointerdown` em
+  `th[data-coluna]` fora de `.redimensionar-coluna`; a captura é da linha do
+  cabeçalho; a coluna visível mais próxima do ponteiro decide antes/depois e
+  `definirOrdem` é aplicada na hora (cabeçalho, linhas, lista do painel e
+  preferência). A coluna de seleção não tem `data-coluna` e nunca se move.
+- **Toque.** `touch-action: none` na linha e em `th[data-coluna]`: o dedo
+  arrasta e não rola. Com o painel aberto em tela pequena, a rolagem do painel
+  começa fora das linhas; a rolagem horizontal da tabela começa nas linhas.
 
 ## Árvore lateral
 
@@ -289,7 +514,9 @@ não entram no banco. A F8 é quem trata preferências persistidas de verdade.
 `npm run test:e2e` — os 57 cenários são a rede de proteção — e as suítes
 Playwright que usam os mesmos controles, em especial
 `npm run test:e2e:estilo-padrao`, `npm run test:e2e:estilos`,
-`npm run test:e2e:leitura` e `npm run test:e2e:revisao`.
+`npm run test:e2e:leitura`, `npm run test:e2e:revisao`,
+`npm run test:e2e:resultado-importacao`, `npm run test:e2e:filtro-situacao`,
+`npm run test:e2e:ordem-colunas` e `npm run test:e2e:estilos-recuperacao`.
 
 ## Acessibilidade
 

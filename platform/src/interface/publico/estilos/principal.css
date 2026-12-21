@@ -629,6 +629,15 @@ body {
   flex-wrap: wrap;
 }
 
+/*
+ * Cabeçalho sem descrição (Biblioteca): sem o parágrafo, o bloco do título
+ * ficaria colado no topo enquanto as ações têm a altura dos controles.
+ * Alinhar pelo centro devolve o equilíbrio sem adicionar espaçamento.
+ */
+.topo-tela-sem-descricao {
+  align-items: center;
+}
+
 .topo-titulo h1 {
   display: inline-block;
   margin: 0 10px 0 0;
@@ -662,6 +671,251 @@ body {
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
+  /* Âncora do painel de notificações. */
+  position: relative;
+}
+
+/*
+ * Notificações (SPEC f7, item 3). O painel é filho de `.topo-acoes` e abre
+ * ABAIXO da linha de ações: não cobre o sino nem a busca, nem em tela
+ * estreita, onde as ações quebram em várias linhas.
+ */
+.botao-sino {
+  position: relative;
+  padding: 8px 10px;
+}
+.botao-sino[aria-expanded='true'] {
+  border-color: var(--azul);
+  color: var(--azul);
+  background: var(--azul-fraco);
+}
+.sino-contador {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--azul);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.sino-contador[hidden] {
+  display: none;
+}
+
+.painel-notificacoes {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 55;
+  width: min(420px, 100%);
+  max-height: min(60dvh, 560px);
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--grafite-850);
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio);
+  box-shadow: 0 18px 50px -14px rgba(0, 0, 0, 0.85);
+}
+.painel-notificacoes[hidden] {
+  display: none;
+}
+.painel-notificacoes-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.painel-notificacoes-topo h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto-forte);
+}
+.painel-notificacoes .painel-nota {
+  margin: 0 0 6px;
+}
+.painel-notificacoes .painel-nota[hidden] {
+  display: none;
+}
+
+/*
+ * Filtros por grupo e etiqueta por tipo (SPEC f8, fatia 3). Os filtros ficam
+ * no topo do painel; o número ao lado é a contagem de não lidas do grupo.
+ */
+.notificacoes-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.notificacoes-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-suave);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notificacoes-filtro:hover {
+  background: var(--grafite-800);
+}
+.notificacoes-filtro[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--azul) 45%, transparent);
+  background: var(--azul-fraco);
+  color: var(--azul);
+  font-weight: 600;
+}
+.notificacoes-filtro:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--azul-fraco);
+}
+.notificacoes-filtro-contagem {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--azul);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.notificacoes-filtro-contagem[hidden] {
+  display: none;
+}
+.notificacao-tipo {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  color: var(--texto-fraco);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.notificacao-tipo svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+.lista-notificacoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.notificacao {
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  background: var(--grafite-900);
+}
+.notificacao[data-lida='false'] {
+  border-left: 3px solid var(--azul);
+}
+.notificacao-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--raio-pequeno);
+  color: var(--texto);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.notificacao-corpo:hover {
+  background: var(--grafite-800);
+}
+.notificacao-corpo:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--azul-fraco);
+}
+.notificacao-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notificacao-titulo {
+  color: var(--texto-forte);
+  font-weight: 600;
+}
+.notificacao-nao-lida {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--azul-fraco);
+  color: var(--azul);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.notificacao-descricao {
+  color: var(--texto);
+}
+.notificacao-detalhe {
+  color: var(--alerta);
+}
+.notificacao-referencia,
+.notificacao-data,
+.notificacao-indisponivel {
+  color: var(--texto-fraco);
+}
+.notificacao-referencia {
+  overflow-wrap: anywhere;
+}
+.notificacao-data {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.notificacao-indisponivel {
+  font-style: italic;
+}
+.notificacao-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 9px;
+}
+.notificacao-acoes .botao-secundario {
+  padding: 5px 9px;
+  font-size: 11.5px;
+}
+.notificacao-vazia {
+  padding: 14px 6px;
+  color: var(--texto-fraco);
+  font-size: 12px;
+  text-align: center;
+}
+#mais-notificacoes {
+  width: 100%;
+  margin-top: 8px;
+  justify-content: center;
+}
+#mais-notificacoes[hidden] {
+  display: none;
 }
 
 .campo-busca {
@@ -881,12 +1135,66 @@ body {
 .painel-visualizacao .visualizacao-grupo { min-width: 0; margin: 0; padding: 0 0 0 16px; border-top: 0; border-left: 1px solid var(--borda); }
 .painel-visualizacao .visualizacao-grupo:first-child { border: 0; padding: 0; }
 .painel-visualizacao .painel-titulo { display: block; margin: 0 0 10px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.visualizacao-colunas-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.visualizacao-colunas-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-bottom: 6px; }
 .visualizacao-colunas-topo .painel-titulo { margin: 0; }
-.painel-visualizacao #restaurar-larguras { margin: 0; padding: 2px 0; min-height: 22px; font-size: 10.5px; border-color: transparent; background: transparent; }
-.painel-visualizacao .colunas-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 7px 10px; }
-.painel-visualizacao .coluna-opcao { min-width: 0; font-size: 11.5px; line-height: 1.3; align-items: flex-start; }
-.painel-visualizacao .coluna-opcao input { flex-shrink: 0; margin-top: 1px; }
+.visualizacao-colunas-acoes { display: flex; align-items: center; gap: 10px; }
+.painel-visualizacao #restaurar-larguras,
+.painel-visualizacao #restaurar-ordem { margin: 0; padding: 2px 0; min-height: 22px; font-size: 10.5px; border-color: transparent; background: transparent; }
+/* Ordem das colunas: uma linha por coluna, na ordem em que aparecem na grade. */
+.painel-visualizacao .colunas-lista { display: flex; flex-direction: column; gap: 1px; max-width: 340px; }
+.painel-visualizacao .coluna-opcao {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  /*
+   * A linha inteira arrasta (SPEC f8, fatia 4): `touch-action: none` para o
+   * dedo não rolar a página por engano. Com o painel aberto em tela pequena,
+   * a rolagem do painel começa fora das linhas.
+   */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.painel-visualizacao .coluna-opcao input { flex-shrink: 0; margin: 0; }
+.painel-visualizacao .coluna-opcao.arrastando { background: var(--grafite-800); border-color: var(--azul); cursor: grabbing; }
+.painel-visualizacao .coluna-alca {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  flex: 0 0 auto;
+  color: var(--texto-fraco);
+  cursor: grab;
+  touch-action: none;
+}
+.painel-visualizacao .coluna-opcao.arrastando .coluna-alca { cursor: grabbing; }
+.painel-visualizacao .coluna-alca svg { width: 13px; height: 13px; }
+.painel-visualizacao .coluna-visibilidade { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.painel-visualizacao .coluna-visibilidade span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.painel-visualizacao .coluna-mover {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--texto-fraco);
+  cursor: pointer;
+}
+.painel-visualizacao .coluna-mover svg { width: 12px; height: 12px; }
+.painel-visualizacao .coluna-mover:hover:not(:disabled) { color: var(--texto-forte); background: var(--grafite-800); }
+.painel-visualizacao .coluna-mover:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+.painel-visualizacao .coluna-mover:disabled { opacity: 0.3; cursor: default; }
 .visualizacao-limite { display: block; margin-top: 8px; font-size: 10.5px; color: var(--texto-fraco); }
 .painel-visualizacao .altura-linha-controle, .painel-visualizacao .fonte-controle { gap: 6px; }
 .painel-visualizacao .botao-restaurar-fonte { margin-left: 0; }
@@ -1043,6 +1351,26 @@ body {
   font-size: 12px;
 }
 
+/* Situação do resumo: múltipla escolha por caixas de seleção. */
+.filtro-situacoes {
+  margin: 0;
+  padding: 1px 10px 6px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  font-size: 12px;
+  color: var(--texto-fraco);
+}
+.filtro-situacoes legend { padding: 0 4px; }
+.filtro-situacoes-opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.filtro-situacoes-opcoes .filtro-checkbox { font-size: 12px; }
+.filtro-situacoes-erro { margin: 4px 0; color: var(--erro); }
+.filtro-situacoes[hidden] { display: none; }
+
 .filtro-checkbox {
   display: inline-flex;
   align-items: center;
@@ -1063,78 +1391,92 @@ body {
   flex-wrap: wrap;
 }
 
-.acoes-lote {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-  flex: 1 1 420px;
-  max-width: 100%;
+/* --- Biblioteca: uma linha, quatro grupos (SPEC 2026-12-20) --------------
+ *
+ * A barra da Biblioteca nunca quebra em duas linhas. `barra-ferramentas.js`
+ * mede `#barra-linha` e aplica o menor nível que cabe, do mais leve ao mais
+ * forte; cada classe `cN` vale para o nível N e para os maiores:
+ *
+ *   c1  coleções no painel do botão "Coleções" (os mesmos elementos de antes)
+ *   c2  "Selecionar todos os resultados" vira "Selecionar todos"; menos espaço
+ *   c3  Ampliado/Compacto só com ícone (nome acessível e dica mantidos)
+ *   c4  "Visualização" só com o ícone; contador sem "· N resultados"
+ *   c5  ações de vídeo só com ícone (nome acessível e dica mantidos)
+ *   c6  a linha rola horizontalmente — o limite declarado
+ *
+ * As demais telas continuam usando `.barra-ferramentas` genérica, que pode
+ * quebrar linha.
+ */
+#barra-biblioteca {
+  flex-wrap: nowrap;
   min-width: 0;
 }
-.acoes-lote select {
-  padding: 7px 9px;
+#barra-linha {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-width: 0;
+  /* Contêiner dos rótulos só para leitores de tela (`position: absolute`):
+     sem isto, o rótulo oculto da seta ficaria posicionado em relação à janela
+     e, numa linha que não quebra, estenderia a página alguns pixels. */
+  position: relative;
+}
+#barra-biblioteca .acoes-lote {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-width: 0;
+}
+#barra-biblioteca .grupo-selecao,
+#barra-biblioteca .grupo-lote,
+#barra-biblioteca .grupo-lote-bloco,
+#barra-biblioteca .ferramentas-visual {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+#barra-biblioteca .grupo-lote { gap: 10px; }
+#barra-biblioteca .ferramentas-visual { margin-left: auto; }
+/* Divisórias entre os grupos: seleção | vídeos | coleções | visualização. */
+#barra-biblioteca .grupo-lote::before,
+#barra-biblioteca .ferramentas-visual::before {
+  content: '';
+  align-self: stretch;
+  width: 1px;
+  margin: 3px 0;
+  background: var(--borda-forte);
+}
+#barra-biblioteca .grupo-videos {
+  padding-right: 10px;
+  border-right: 1px solid var(--borda-forte);
+}
+#barra-biblioteca select {
+  padding: 6px 8px;
+  max-width: 150px;
   background: var(--grafite-850);
   border: 1px solid var(--borda);
   border-radius: var(--raio-pequeno);
   color: var(--texto);
   font: inherit;
-  font-size: 12px;
-}
-.acoes-lote .botao-secundario {
-  padding: 6px 10px;
   font-size: 11.5px;
 }
-
-.contador-selecao {
+#barra-biblioteca .botao-secundario {
+  padding: 6px 9px;
+  font-size: 11.5px;
+}
+#barra-biblioteca .contador-selecao {
   font-size: 11.5px;
   color: var(--texto-fraco);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-/* --- hierarquia da barra (ajuste pós-F6, item 7) -------------------------
- *
- * Três grupos com pesos distintos em vez de 11 botões iguais:
- *  - seleção: discreta, à esquerda;
- *  - lote: um bloco com fundo próprio, quebrando a linha em "vídeos" e
- *    "coleção" — a proximidade mostra o que age sobre o quê;
- *  - aparência: encostada à direita.
- * `flex: 0 1 auto` no grupo de lote permite que ele quebre para a linha de
- * baixo em telas estreitas sem empurrar os demais para fora.
- */
-.grupo-selecao {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.grupo-lote {
-  display: flex;
-  align-items: center;
-  gap: 4px 14px;
-  flex-wrap: wrap;
-  padding: 5px 10px 5px 12px;
-  border: 1px solid var(--borda);
-  border-radius: var(--raio);
-  background: color-mix(in srgb, var(--grafite-850) 65%, transparent);
-}
-/* Separador vertical entre o grupo de seleção e o de lote: demarca a mudança
-   de assunto sem precisar de mais um rótulo. */
-.grupo-lote::before {
-  content: '';
-  align-self: stretch;
-  width: 1px;
-  margin-right: 2px;
-  background: var(--borda);
-}
-.grupo-lote-bloco {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.grupo-rotulo {
+#barra-biblioteca .grupo-rotulo {
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1143,37 +1485,79 @@ body {
 }
 /* "Remover" é destrutivo: destaque só na borda/texto, para não competir com o
    botão principal da tela. */
-.acoes-lote .botao-perigo-suave {
+#barra-biblioteca .botao-perigo-suave {
   border-color: color-mix(in srgb, var(--erro) 40%, var(--borda));
   color: var(--erro);
 }
-.acoes-lote .botao-perigo-suave:hover:not(:disabled) {
+#barra-biblioteca .botao-perigo-suave:hover:not(:disabled) {
   background: var(--erro-fraco);
   border-color: var(--erro);
 }
+#barra-biblioteca .botao-menu { gap: 6px; }
 
-@media (max-width: 1100px) {
-  .grupo-lote::before {
-    display: none;
-  }
-  .grupo-lote {
-    padding-left: 10px;
-  }
-}
-
-.ferramentas-visual {
-  display: flex;
-  align-items: center;
+/* Nível 1+: as coleções saem da linha e entram no painel do botão. */
+#abrir-colecoes { display: none; }
+#barra-biblioteca.c1 #abrir-colecoes { display: inline-flex; }
+#barra-biblioteca:not(.c1) #bloco-colecoes .grupo-rotulo { display: none; }
+#barra-biblioteca.c1 #bloco-colecoes { display: none; }
+#barra-biblioteca.c1 #bloco-colecoes.aberto {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  flex-shrink: 0;
-  margin-left: auto;
-  max-width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  /* Posição fixa calculada em JS: o painel não é cortado pela rolagem da
+     linha no nível 6 nem por contêineres com overflow. */
+  position: fixed;
+  z-index: 80;
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  padding: 10px;
+  background: var(--grafite-900);
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio);
+  box-shadow: 0 18px 48px -14px rgba(0, 0, 0, 0.9);
+  transition: none;
 }
-.ferramentas-visual .botao-secundario {
-  padding: 6px 10px;
-  font-size: 11.5px;
+#barra-biblioteca.c1 #bloco-colecoes.aberto .grupo-rotulo { display: block; grid-column: 1 / -1; }
+#barra-biblioteca.c1 #bloco-colecoes.aberto select { grid-column: 1 / -1; width: 100%; max-width: none; }
+#barra-biblioteca.c1 #bloco-colecoes.aberto #nova-colecao { grid-column: 1 / -1; }
+#barra-biblioteca.c1 #bloco-colecoes.aberto .botao-secundario { justify-content: center; }
+
+/* Nível 2+: espaçamentos menores (o rótulo curto é trocado em JS). */
+#barra-biblioteca.c2 #barra-linha,
+#barra-biblioteca.c2 .acoes-lote,
+#barra-biblioteca.c2 .grupo-lote { gap: 8px; }
+#barra-biblioteca.c2 .grupo-selecao,
+#barra-biblioteca.c2 .grupo-lote-bloco,
+#barra-biblioteca.c2 .ferramentas-visual { gap: 4px; }
+#barra-biblioteca.c2 .grupo-videos { padding-right: 8px; }
+
+/* Nível 3+: densidade só com ícone. */
+#barra-biblioteca .modo-item .icone { display: none; }
+#barra-biblioteca.c3 .modo-item .icone { display: block; }
+#barra-biblioteca.c3 .rotulo-modo { display: none; }
+#barra-biblioteca.c3 .modo-item {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  padding: 5px 0;
+}
+
+/* Nível 4+: "Visualização" só com o ícone; contador sem o total. */
+#barra-biblioteca.c4 .rotulo-visualizacao { display: none; }
+#barra-biblioteca.c4 .contador-resultados { display: none; }
+
+/* Nível 5+: ações de vídeo só com ícone (a dica aparece ao pairar). */
+#barra-biblioteca .grupo-videos .icone { display: none; }
+#barra-biblioteca.c5 .grupo-videos .icone { display: block; }
+#barra-biblioteca.c5 .grupo-videos .rotulo-acao { display: none; }
+#barra-biblioteca.c5 .grupo-videos .botao-dividido-principal { padding-left: 8px; padding-right: 8px; }
+
+/* Nível 6: não cabe nem compactada. A linha rola; nada é cortado sem saída. */
+#barra-biblioteca.c6 #barra-linha {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+  scrollbar-width: thin;
 }
 
 .alternador-modo {
@@ -1185,6 +1569,9 @@ body {
 }
 
 .modo-item {
+  /* Altura fixa: com texto ou só com o ícone, o alternador (e a barra) não
+     muda de altura quando o nível de compactação muda. */
+  min-height: 27px;
   padding: 5px 10px;
   border: 0;
   border-radius: 3px;
@@ -1274,6 +1661,19 @@ body {
 .tabela-biblioteca thead th[data-coluna] {
   overflow: hidden;
   text-overflow: ellipsis;
+  /* SPEC f8, fatia 4: o dedo no cabeçalho reordena; a rolagem horizontal da
+   * tabela começa nas linhas. */
+  touch-action: none;
+}
+.tabela-biblioteca thead th[data-coluna].arrastando {
+  background: var(--grafite-800);
+  color: var(--texto-forte);
+  box-shadow: inset 0 -2px 0 var(--azul);
+}
+.arrastando-colunas,
+.arrastando-colunas * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 .redimensionar-coluna {
@@ -1317,10 +1717,24 @@ body {
   text-transform: inherit;
   letter-spacing: inherit;
   cursor: pointer;
-  padding: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
+  /*
+   * O botão ocupa toda a área útil do cabeçalho: clicar em qualquer ponto da
+   * célula ordena, não só sobre a palavra (antes só os cerca de 50 px do
+   * rótulo respondiam, embora a célula inteira mostrasse cursor de clique).
+   * Ele cobre também o recuo esquerdo e termina exatamente onde começa a
+   * divisória de redimensionamento (10 px na borda direita): não fica por
+   * baixo dela, não deixa faixa morta ao lado dela e não é interceptado.
+   */
+  width: calc(100% + 16px);
+  margin-left: -10px;
+  padding: 0 0 0 10px;
+  height: 100%;
+  min-height: 38px;
+  text-align: left;
 }
 .tabela-biblioteca thead th[data-ordenacao]:hover {
   background: var(--grafite-800);
@@ -1380,6 +1794,22 @@ body {
 }
 .tabela-biblioteca tbody tr.selecionada td {
   background: var(--azul-fraco);
+}
+/* Linha que acabou de entrar na Biblioteca (SPEC f8, fatia 1): destaque de
+ * fundo por 2,6 s. Com "reduzir movimento" o fundo fica o mesmo tempo e sai
+ * de uma vez, sem animação. */
+.tabela-biblioteca tbody tr[data-destaque='true'] > td {
+  animation: destacar-entrada-biblioteca 2.6s ease-out 1;
+}
+@keyframes destacar-entrada-biblioteca {
+  0%, 60% { background: color-mix(in srgb, var(--azul) 20%, transparent); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabela-biblioteca tbody tr[data-destaque='true'] > td {
+    animation: none;
+    background: color-mix(in srgb, var(--azul) 20%, transparent);
+  }
 }
 
 /* `table-layout: fixed` distribui a sobra da tabela entre as colunas que não
@@ -1637,6 +2067,66 @@ input[type='checkbox'] {
   font-size: 11px;
   color: var(--texto-fraco);
 }
+
+/* ------------------------------------- F8, fatia 2: leitura por vídeo ----
+ * O botão ao lado do título alterna lido/não lido; o ponto antes do título
+ * (`tr[data-lido="true"]`) é o sinal discreto. */
+.titulo-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.titulo-linha .titulo-video { min-width: 0; flex: 1 1 auto; }
+.alternar-lido {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--texto-fraco);
+  cursor: pointer;
+}
+.alternar-lido svg { width: 15px; height: 15px; }
+.alternar-lido .marca { opacity: 0; transition: opacity 0.15s; }
+.alternar-lido:hover { color: var(--texto-forte); }
+.alternar-lido[aria-pressed='true'] { color: var(--azul); }
+.alternar-lido[aria-pressed='true'] .marca { opacity: 1; }
+.alternar-lido:focus-visible { outline: 2px solid var(--azul); outline-offset: 1px; }
+#corpo-biblioteca tr[data-lido='true'] .titulo-video::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--azul);
+  vertical-align: middle;
+}
+.tabela-biblioteca tbody td[data-coluna='resumo-em'] { white-space: nowrap; }
+#painel-lido[data-lido='true'] { border-color: var(--azul); color: var(--texto-forte); }
+
+/* Período do resumo exibido: os dois campos de data aparecem juntos. */
+.filtro-intervalo {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.filtro-select input[type='date'] {
+  padding: 5px 9px;
+  background: var(--grafite-850);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-pequeno);
+  color: var(--texto);
+  font: inherit;
+  font-size: 12px;
+}
 .video-sub .ponto-sep {
   color: var(--grafite-600);
 }
@@ -1673,6 +2163,48 @@ input[type='checkbox'] {
 }
 .ver-mais:hover {
   text-decoration: underline;
+}
+/* Ações do resumo na linha: "ver resumo completo" e "Copiar" lado a lado,
+   com o mesmo estilo discreto (SPEC 2026-12-20, grupo 2). */
+.resumo-acoes-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex-shrink: 0;
+  gap: 0 14px;
+  margin-top: 2px;
+}
+.copiar-resumo {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--azul);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.copiar-resumo:hover {
+  text-decoration: underline;
+}
+.copiar-resumo[data-estado='copiado'] { color: var(--sucesso); }
+.copiar-resumo[data-estado='falha'] { color: var(--erro); }
+/* No Compacto "ver resumo completo" fica oculto e "Copiar" entra no fim da
+   linha do resumo, em vez de ocupar uma linha própria: a célula compacta tem
+   altura fixa (64px) e, com a fonte do resumo ampliada, a linha extra cortava
+   o texto. No Ampliado a região do resumo rola e a linha de ações fica abaixo. */
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+}
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo > .resumo-linha {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.aplicativo[data-modo='compacto'] .celula-resumo > .celula-video-texto-resumo > .resumo-acoes-linha {
+  flex: 0 0 auto;
+  margin-top: 0;
 }
 
 /* Trechos com tempo, dentro da linha quando não há resumo */
@@ -1738,11 +2270,18 @@ input[type='checkbox'] {
 .celula-resumo .resumo-linha {
   -webkit-line-clamp: var(--linhas-resumo, 5);
 }
-.celula-resumo .ver-mais {
+.celula-resumo .ver-mais,
+.celula-resumo .copiar-resumo {
   display: inline-block;
   flex-shrink: 0;
   margin-top: 2px;
   font-size: 11px;
+}
+/* Dentro da linha de ações o espaçamento é do contêiner: os dois botões
+   ficam na mesma linha de base. */
+.celula-resumo .resumo-acoes-linha .ver-mais,
+.celula-resumo .resumo-acoes-linha .copiar-resumo {
+  margin-top: 0;
 }
 /* `display` de autor venceria o `[hidden]` do navegador; a regra explícita
    garante que o botão some quando não há conteúdo para rolar. */
@@ -1916,6 +2455,45 @@ input[type='checkbox'] {
   display: none;
 }
 
+/* Aviso flutuante das ações de leitura (SPEC 2026-12-20, §3.3): sobreposto à
+   grade, sem ocupar espaço — a lista não se move quando ele aparece. A região
+   fica sempre na árvore de acessibilidade; só a visibilidade muda. */
+.aviso-leitura {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio);
+  background: var(--grafite-800);
+  color: var(--texto-forte);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  /* Sem transição: a regra global de "menos movimento" (duração mínima em
+     `*`, com `transition-property: all` por omissão) manteria o aviso um
+     quadro visível depois de escondido. */
+  transition: none;
+}
+.aviso-leitura[data-visivel='sim'] {
+  visibility: visible;
+  opacity: 1;
+}
+.aviso-leitura[data-tipo='erro'] {
+  border-color: var(--erro);
+  box-shadow: inset 3px 0 0 var(--erro), 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+.aviso-leitura[data-tipo='sucesso'] {
+  border-color: var(--sucesso);
+}
+
 /* ------------------------------------------------ colunas ocultas */
 
 /* Cada opção do painel esconde o seu cabeçalho E as suas células: o seletor
@@ -1928,6 +2506,7 @@ input[type='checkbox'] {
 .aplicativo[data-coluna-adicionado='oculta'] [data-coluna='adicionado'],
 .aplicativo[data-coluna-estado='oculta'] [data-tela-nome='biblioteca'] [data-coluna='estado'],
 .aplicativo[data-coluna-resumo='oculta'] [data-coluna='resumo'],
+.aplicativo[data-coluna-resumo-em='oculta'] [data-coluna='resumo-em'],
 .aplicativo[data-coluna-resumo-estado='oculta'] [data-coluna='resumo-estado'] {
   display: none;
 }
@@ -2264,6 +2843,16 @@ input[type='checkbox'] {
   background: var(--azul-fraco);
   border-color: color-mix(in srgb, var(--azul) 45%, transparent);
   color: var(--azul);
+}
+/*
+ * SPEC f8, fatia 3: o vídeo já está na Biblioteca e nada foi enfileirado. O
+ * botão muda de rótulo ("Adicionar mesmo assim") e de cor: é um aviso, não um
+ * envio em andamento.
+ */
+#confirmar-adicionar[data-estado='confirmar'] {
+  background: var(--alerta-fraco);
+  border-color: color-mix(in srgb, var(--alerta) 45%, transparent);
+  color: var(--alerta);
 }
 #confirmar-adicionar[data-estado='erro'] {
   background: var(--erro-fraco);
@@ -2751,6 +3340,12 @@ dialog p {
   padding: 4px 8px;
   font-size: 11.5px;
 }
+/* SPEC f8, fatia 3: item sem vídeo na Biblioteca (antes o navegador desenhava "null"). */
+.item-filho-sem-video {
+  color: var(--texto-fraco);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
 .trabalho-barra {
   grid-column: 1 / -1;
   height: 3px;
@@ -2836,6 +3431,11 @@ dialog p {
   .topo-tela {
     flex-direction: column;
     gap: 14px;
+  }
+  /* Sem descrição, o alinhamento pelo centro vale só para a linha horizontal:
+     em coluna, o título volta à esquerda, como nas demais telas. */
+  .topo-tela.topo-tela-sem-descricao {
+    align-items: flex-start;
   }
   .topo-acoes {
     width: 100%;
@@ -3316,6 +3916,42 @@ dialog p {
 .item-filho .trabalho-meta {
   overflow-wrap: anywhere;
 }
+/* Resultado do resumo automático: é uma linha própria, com o motivo quando existe. */
+.item-filho .resumo-automatico {
+  margin-top: 2px;
+}
+.item-filho .resumo-automatico[data-estado='falhou'] { color: var(--erro); }
+.item-filho .resumo-automatico[data-estado='pronto'] { color: var(--sucesso); }
+.botao-repetir-item {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+/* Resumo por categoria do pai: total ao lado e um selo-botão por resultado. */
+.contagem-itens-total {
+  margin-right: 4px;
+  font-size: 11.5px;
+  color: var(--texto-fraco);
+}
+.contagem-itens-trabalho button.selo {
+  font-family: inherit;
+  cursor: pointer;
+}
+.contagem-itens-trabalho button.selo:hover {
+  border-color: currentColor;
+}
+.contagem-itens-trabalho button.selo[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 55%, transparent);
+}
+.contagem-itens-trabalho button.selo:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+.acompanhamento-resumo {
+  margin: 0;
+  font-size: 11px;
+  color: var(--texto-fraco);
+  overflow-wrap: anywhere;
+}
 
 /* Barra de ferramentas da tabela: pesquisa, filtros e ações em lote. */
 .barra-trabalhos {
@@ -3497,6 +4133,37 @@ tr.linha-provisoria.provisoria-falhou > td:first-child {
   .miniatura-progresso::after { animation: none; width: 100%; }
 }
 
+/* ------------------------- aviso de entrada escondida pelo filtro (SPEC f6) */
+/*
+ * Vídeo novo que o filtro atual não mostra. O aviso é discreto, fica ao lado
+ * da faixa de atividade e oferece a ação que resolve sem limpar nada. O texto
+ * diz o que aconteceu; a cor é só reforço.
+ */
+.aviso-entrada {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--alerta) 38%, transparent);
+  border-radius: var(--raio);
+  background: var(--alerta-fraco);
+  color: var(--texto);
+  font-size: 12.5px;
+}
+.aviso-entrada[hidden] { display: none; }
+.aviso-entrada > span {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+
+/* Motivo de vídeo sem transcrição, na sub-linha (o selo "Parcial" não diz por quê). */
+.video-motivo {
+  color: var(--alerta);
+  overflow-wrap: anywhere;
+}
+
 /* ------------------------------------------------ cartão de acompanhamento */
 /*
  * Região não-modal, fixa no canto inferior direito.
@@ -3510,6 +4177,19 @@ tr.linha-provisoria.provisoria-falhou > td:first-child {
  */
 body[data-tela-atual='configuracoes'] .cartao-acompanhamento,
 body[data-tela-atual='importacoes'] .cartao-acompanhamento {
+  display: none;
+}
+
+/*
+ * Painel aberto (Filtros ou Visualização) é a superfície que está sendo
+ * operada: o cartão de acompanhamento, que flutua por cima, sai da frente e
+ * volta ao mesmo estado quando o painel fecha. Sem isso, em tela estreita
+ * (medido em 390×844) o cartão cobre os botões de mover coluna e os controles
+ * de altura. A regra lê o estado real dos painéis (`hidden`) e não cria
+ * atributo nem estado paralelo; o módulo do cartão continua intacto.
+ */
+body:has(#painel-filtros:not([hidden])) .cartao-acompanhamento,
+body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
   display: none;
 }
 
@@ -4005,9 +4685,11 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
 .painel-acoes .botao-dividido { display: flex; }
 .painel-acoes .botao-dividido-principal { flex: 1 1 auto; }
 
-/* Menu de estilos: posição fixa calculada em JS (cabe na área visível, também
-   em janela estreita) e acima do painel e dos diálogos. */
-.menu-estilo {
+/* Menu de estilos e menu "Leitura" (SPEC 2026-12-20, grupo 4): posição fixa
+   calculada em JS (cabe na área visível, também em janela estreita) e acima do
+   painel e dos diálogos. */
+.menu-estilo,
+.menu-leitura {
   position: fixed;
   z-index: 90;
   width: min(300px, calc(100vw - 16px));
@@ -4026,8 +4708,11 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
    */
   transition: none;
 }
-.menu-estilo[hidden] { display: none; }
-.menu-estilo-item {
+.menu-estilo[hidden],
+.menu-leitura[hidden] { display: none; }
+.menu-leitura { width: min(240px, calc(100vw - 16px)); }
+.menu-estilo-item,
+.menu-leitura-item {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -4043,8 +4728,10 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
   text-align: left;
   cursor: pointer;
 }
-.menu-estilo-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
-.menu-estilo-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
+.menu-estilo-item:hover,
+.menu-leitura-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
+.menu-estilo-item:focus-visible,
+.menu-leitura-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
 .menu-estilo-nome { font-weight: 600; }
 .menu-estilo-padrao { font-size: 11px; color: var(--texto-fraco); }
 .menu-estilo-descricao {
@@ -4063,6 +4750,17 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
   overflow-wrap: anywhere;
 }
 .menu-estilo-erro { color: var(--erro); }
+.menu-estilo-aviso {
+  margin: 8px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--aviso, #b8860b);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--texto);
+}
+.menu-estilo-aviso p { margin: 0 0 6px; }
+.menu-estilo-aviso [data-acao='tentar'] { margin: 0; }
 .menu-estilo [data-acao='tentar'] { margin: 0 10px 8px; }
 
 /* "Adicionar link": checkbox, aviso de cobrança e seletor de estilo. */
@@ -4105,5 +4803,17 @@ body[data-tela-atual='importacoes'] .cartao-acompanhamento {
 
 @media (max-width: 650px) {
   .botao-dividido-seta { min-width: 34px; }
-  .menu-estilo-item { padding: 9px 10px; }
+  .menu-estilo-item,
+  .menu-leitura-item { padding: 9px 10px; }
 }
+
+/* Faixa de versão: motor em execução anterior à interface carregada. */
+.aviso-versao {
+  padding: 10px 16px;
+  background: var(--aviso-suave, #fff4d6);
+  border-bottom: 1px solid var(--aviso, #b8860b);
+  color: var(--texto-forte);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.aviso-versao[hidden] { display: none; }

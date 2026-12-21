@@ -166,15 +166,15 @@ function semear() {
   const bd = app.banco.db;
   const repo = new RepositorioBibliotecaSqlite(bd);
   const transcricoes = new RepositorioTranscricoesSqlite(bd);
-  const versao = (id, videoId, estado, texto) => bd.prepare(`INSERT INTO resumos_versoes
+  const versao = (id, videoId, estado, texto, quando = '2026-02-01T00:00:00.000Z') => bd.prepare(`INSERT INTO resumos_versoes
     (id,video_id,estilo,revisao_instrucoes,revisao_transcricao,provedor,modelo,texto,estado,erro,trabalho_id,criado_em,atualizado_em)
-    VALUES(?,?,'bullets','v1','t1','teste','modelo',?,?,?,NULL,'2026-02-01T00:00:00.000Z','2026-02-01T00:00:00.000Z')`)
-    .run(id, videoId, texto, estado, estado === 'erro' ? 'Falha controlada.' : null);
+    VALUES(?,?,'bullets','v1','t1','teste','modelo',?,?,?,NULL,'2026-02-01T00:00:00.000Z',?)`)
+    .run(id, videoId, texto, estado, estado === 'erro' ? 'Falha controlada.' : null, quando);
   /** Linha legada (tabela `resumos`): o que existia antes das versões por estilo. */
-  const legado = (videoId, estado, texto) => bd.prepare('INSERT INTO resumos VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(videoId, 'teste', 'modelo', 'v1', 't1', texto, estado, estado === 'erro' ? 'Falha controlada.' : null, '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
-  const registrar = (video, categoria, textoVisivel, estadoResumo) => dados.push({
-    ...video, categoria, temResumo: textoVisivel !== null, textoVisivel,
+  const legado = (videoId, estado, texto, quando = '2026-02-01T00:00:00.000Z') => bd.prepare('INSERT INTO resumos VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(videoId, 'teste', 'modelo', 'v1', 't1', texto, estado, estado === 'erro' ? 'Falha controlada.' : null, '2026-02-01T00:00:00.000Z', quando);
+  const registrar = (video, categoria, textoVisivel, estadoResumo, resumoEm = null) => dados.push({
+    ...video, categoria, temResumo: textoVisivel !== null, textoVisivel, resumoEm,
     situacao: textoVisivel !== null ? 'Pronto' : estadoResumo === 'processando' ? 'Gerando' : estadoResumo === 'erro' ? 'Falhou' : 'Sem resumo',
   });
 
@@ -190,14 +190,16 @@ function semear() {
     };
     repo.inserirSincrono(video);
     const resto = i % 20;
+    // Instante do resumo exibido ("Resumo em"): varia por vídeo, para a coluna ter o que ordenar.
+    const resumoEm = new Date(Date.UTC(2026, 1, 1 + (i * 3) % 27, (i * 5) % 24, (i * 11) % 60)).toISOString();
     if (resto === 0) {            // versão pronta
       const bruto = BRUTOS[(i / 20) % 4](i);
-      versao(`v-${i}`, id, 'pronto', bruto); legado(id, 'pronto', bruto);
-      registrar(video, 'pronto', semMarcadores(bruto), 'pronto');
+      versao(`v-${i}`, id, 'pronto', bruto, resumoEm); legado(id, 'pronto', bruto, resumoEm);
+      registrar(video, 'pronto', semMarcadores(bruto), 'pronto', resumoEm);
     } else if (resto === 10) {    // pronto só na tabela legada, sem versão
       const bruto = BRUTOS[((i - 10) / 20 + 2) % 4](i);
-      legado(id, 'pronto', bruto);
-      registrar(video, 'legado', semMarcadores(bruto), 'pronto');
+      legado(id, 'pronto', bruto, resumoEm);
+      registrar(video, 'legado', semMarcadores(bruto), 'pronto', resumoEm);
     } else if (resto === 5) {     // geração pendente/em andamento
       versao(`v-${i}`, id, 'pendente', null); legado(id, 'processando', null);
       registrar(video, 'pendente', null, 'processando');
@@ -234,6 +236,10 @@ function semear() {
 }
 
 const porId = id => dados.find(d => d.id === id);
+/** Ids do filtro "Situação do resumo" (ids do catálogo do motor), com recorte opcional de canal. */
+const IDS_DA_SITUACAO = { Pronto: 'pronto', Gerando: 'gerando', Falhou: 'falhou', 'Sem resumo': 'sem-resumo' };
+const comSituacoes = (ids, canalId) => dados
+  .filter(d => (!ids.length || ids.includes(IDS_DA_SITUACAO[d.situacao])) && (!canalId || d.canalId === canalId)).map(d => d.id);
 // Preenchidos por `semear()` (o conjunto muda depois das importações simuladas).
 let TOTAL = 0, COM = [], SEM = [];
 
@@ -247,18 +253,20 @@ function ordemEsperada(campo, direcao) {
       case 'duracao': return d.duracaoSegundos ?? -1;
       case 'estado': return d.estado;
       case 'resumo': return d.textoVisivel;
+      case 'resumo_em': return d.resumoEm; // instante do resumo exibido (ISO) ou null
       default: return d.situacao;
     }
   };
   const sinal = direcao === 'asc' ? 1 : -1;
   return [...dados].sort((a, b) => {
     const ka = chave(a), kb = chave(b);
-    if (campo === 'resumo') {
+    if (campo === 'resumo' || campo === 'resumo_em') {
       // Célula vazia vai para o fim nas duas direções.
       const va = ka === null ? 1 : 0, vb = kb === null ? 1 : 0;
       if (va !== vb) return va - vb;
     }
-    const c = typeof ka === 'number' && typeof kb === 'number' ? ka - kb : compararTexto(String(ka ?? ''), String(kb ?? ''));
+    const c = campo === 'resumo_em' ? Date.parse(ka) - Date.parse(kb)
+      : typeof ka === 'number' && typeof kb === 'number' ? ka - kb : compararTexto(String(ka ?? ''), String(kb ?? ''));
     if (c) return c * sinal;
     if (a.criadoEm !== b.criadoEm) return a.criadoEm > b.criadoEm ? -1 : 1;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -277,7 +285,7 @@ function textoEsperadoNaTela(campo, d) {
     default: return d.situacao;
   }
 }
-const COLUNA_NA_TELA = { criado_em: 'adicionado', resumo_estado: 'resumo-estado' };
+const COLUNA_NA_TELA = { criado_em: 'adicionado', resumo_estado: 'resumo-estado', resumo_em: 'resumo-em' };
 
 /* ------------------------------------------- leitura de PNG (sem dependência) */
 
@@ -391,6 +399,10 @@ try {
         : tr?.querySelector(`td[data-coluna="${coluna}"]`);
     return alvo?.textContent.replace(/\s+/g, ' ').trim() ?? null;
   }, [id, COLUNA_NA_TELA[campo] ?? campo]);
+  /** "Resumo em" na tela: data e hora do resumo exibido, no fuso de quem está na tela (régua própria, via Intl). */
+  const dataHoraNaTela = iso => page.evaluate(iso => new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(iso)).replace(',', ' ').replace(/\s+/g, ' ').trim(), iso);
   const confirmarHabilitado = async () => {
     await page.locator('#dialogo-resumos[open]').waitFor();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
@@ -437,25 +449,45 @@ try {
 
   /* ------------------------------------------------------------- cenários */
 
-  await teste('Filtro de resumo: seletor Todos / Com resumo / Sem resumo — pendente e falha contam; combina com outro filtro; vale para o conjunto inteiro', async () => {
+  await teste('Situação do resumo: Todos mais as situações da coluna — pendente e falha contam; combina com outro filtro; vale para o conjunto inteiro', async () => {
     await irParaBiblioteca();
     assert.equal(await page.locator('#limpar-filtros').isHidden(), true, 'sem filtro, não há o que limpar');
     await page.locator('#abrir-filtros').click();
-    assert.deepEqual(await page.locator('#filtro-resumo option').allInnerTexts(), ['Todos', 'Com resumo', 'Sem resumo']);
-    assert.equal(await page.locator('#filtro-resumo').inputValue(), '');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#filtro-resumo').count(), 0, 'o filtro "Resumo" foi substituído');
+    assert.deepEqual(await page.locator('#filtro-situacoes-opcoes label').allInnerTexts(), ['Todos', 'Pronto', 'Gerando', 'Falhou', 'Sem resumo']);
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true, 'sem situação marcada, "Todos" está marcado');
+    /** Marca/desmarca uma situação e espera a lista recarregada com o conjunto resultante. */
+    const marcar = async (id, marcado = true) => {
+      const resposta = page.waitForResponse(r => r.url().includes('/api/biblioteca?') && r.status() === 200);
+      await page.locator(`#filtro-situacoes-opcoes input[value="${id}"]`).setChecked(marcado);
+      await resposta;
+      const ativas = await page.evaluate(() => [...document.querySelectorAll('#filtro-situacoes-opcoes input:checked:not([data-todos])')].map(c => c.value));
+      await esperarTotal(comSituacoes(ativas).length);
+    };
+    const selos = () => page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
 
-    // Sem resumo: pendente, com falha e sem geração entram; pronto não.
-    await page.locator('#filtro-resumo').selectOption('sem');
-    await esperarTotal(SEM.length);
+    // Gerando: a geração pendente/em andamento é uma situação, não "sem resumo".
+    await marcar('gerando');
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), false);
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando' }, comSituacoes(['gerando']).length)].sort(), comSituacoes(['gerando']).sort());
+    assert.ok((await selos()).every(t => t === 'Gerando'));
+    // Gerando + Falhou: a falha também é uma situação.
+    await marcar('falhou');
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando,falhou' }, comSituacoes(['gerando', 'falhou']).length)].sort(), comSituacoes(['gerando', 'falhou']).sort());
+
+    // Sem resumo: só quem nunca teve resumo. As três juntas são tudo o que não tem resumo pronto.
+    await marcar('sem-resumo');
+    assert.equal(comSituacoes(['gerando', 'falhou', 'sem-resumo']).length, SEM.length);
     assert.ok(SEM.length > 500, 'o conjunto filtrado tem mais de uma página');
-    const sem = await listarTudo({ temResumo: '0' }, SEM.length);
+    const sem = await listarTudo({ situacoes: 'gerando,falhou,sem-resumo' }, SEM.length);
     assert.deepEqual([...sem].sort(), SEM);
     for (const categoria of ['pendente', 'falha', 'nenhum']) {
-      for (const d of dados.filter(v => v.categoria === categoria)) assert.ok(sem.includes(d.id), `${categoria} ${d.id} entra em Sem resumo`);
+      for (const d of dados.filter(v => v.categoria === categoria)) assert.ok(sem.includes(d.id), `${categoria} ${d.id} entra`);
     }
     for (const id of COM) assert.ok(!sem.includes(id), `${id} tem resumo pronto`);
-    const situacoes = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
-    assert.ok(situacoes.length > 0 && situacoes.every(s => s !== 'Pronto'), 'nenhuma linha com resumo pronto');
+    const situacoes = await selos();
+    assert.ok(situacoes.length > 0 && situacoes.every(t => t !== 'Pronto'), 'nenhuma linha com resumo pronto');
     const situacoesDoConjunto = new Set(sem.map(id => porId(id).situacao));
     assert.deepEqual([...situacoesDoConjunto].sort(), ['Falhou', 'Gerando', 'Sem resumo']);
     // Mais de uma página: rolar até o fim carrega o conjunto inteiro, sem repetir.
@@ -463,25 +495,32 @@ try {
     assert.equal(new Set(sem).size, SEM.length);
 
     // Combinado com outro filtro.
-    const esperado = dados.filter(d => !d.temResumo && d.canalId === 'canal-0').map(d => d.id);
+    const esperado = comSituacoes(['gerando', 'falhou', 'sem-resumo'], 'canal-0');
     await page.locator('#filtro-canal').selectOption('canal-0');
     await esperarTotal(esperado.length);
-    assert.deepEqual([...await listarTudo({ temResumo: '0', canalId: 'canal-0' }, esperado.length)].sort(), [...esperado].sort());
+    assert.deepEqual([...await listarTudo({ situacoes: 'gerando,falhou,sem-resumo', canalId: 'canal-0' }, esperado.length)].sort(), [...esperado].sort());
     await page.locator('#filtro-canal').selectOption('');
+    await esperarTotal(SEM.length);
 
-    // Com resumo: versões prontas e linhas legadas prontas sem versão.
-    await page.locator('#filtro-resumo').selectOption('com');
-    await esperarTotal(COM.length);
-    assert.deepEqual([...await listarTudo({ temResumo: '1' }, COM.length)].sort(), COM);
+    // Pronto: versões prontas e linhas legadas prontas sem versão.
+    for (const id of ['gerando', 'falhou', 'sem-resumo']) await marcar(id, false);
+    await marcar('pronto');
+    assert.equal(COM.length, comSituacoes(['pronto']).length);
+    assert.deepEqual([...await listarTudo({ situacoes: 'pronto' }, COM.length)].sort(), COM);
     assert.ok(COM.some(id => porId(id).categoria === 'legado'), 'resumo pronto só na tabela legada também conta');
-    const prontos = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id] td[data-coluna="resumo-estado"]')].map(td => td.textContent.trim()));
-    assert.ok(prontos.length > 0 && prontos.every(s => s === 'Pronto'));
-    assert.match(await page.locator('#chips-filtros').innerText(), /Com resumo/);
+    const prontos = await selos();
+    assert.ok(prontos.length > 0 && prontos.every(t => t === 'Pronto'));
+    assert.deepEqual(await page.locator('#chips-filtros .chip-texto').allInnerTexts(), ['Situação do resumo: Pronto']);
 
-    // Todos.
-    await page.locator('#filtro-resumo').selectOption('');
+    // Todos: marcar "Todos" limpa as situações.
+    const resposta = page.waitForResponse(r => r.url().includes('/api/biblioteca?') && r.status() === 200);
+    await page.locator('#filtro-situacoes-todos').check();
+    await resposta;
     await esperarTotal(TOTAL);
-    await page.screenshot({ path: join(evidencia, 'revisao-01-filtro-resumo.png') });
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true);
+    assert.equal(await page.locator('#filtro-situacoes-opcoes input:checked:not([data-todos])').count(), 0);
+    assert.equal(await page.locator('#chips-filtros .chip-texto').count(), 0);
+    await page.screenshot({ path: join(evidencia, 'revisao-01-filtro-situacao-resumo.png') });
   });
 
   await teste('Limpar filtros: ao lado de Filtros com o painel fechado; limpa recorte da barra lateral e busca; preserva a seleção', async () => {
@@ -538,14 +577,16 @@ try {
 
     // Filtro do painel, fechado em seguida.
     await page.locator('#abrir-filtros').click();
-    await page.locator('#filtro-resumo').selectOption('com');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').setChecked(true);
     await esperarTotal(COM.length);
     await page.locator('#abrir-filtros').click();
     assert.equal(await page.locator('#painel-filtros').isHidden(), true);
     assert.equal(await page.locator('#limpar-filtros').isVisible(), true);
     await page.locator('#limpar-filtros').click();
     await esperarTotal(TOTAL);
-    assert.equal(await page.locator('#filtro-resumo').inputValue(), '');
+    assert.equal(await page.locator('#filtro-situacoes-opcoes input:checked:not([data-todos])').count(), 0);
+    assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), true, '"Todos" volta com Limpar filtros');
   });
 
   await teste('Coluna de seleção só seleciona: clicar no cabeçalho não ordena', async () => {
@@ -557,18 +598,30 @@ try {
     await page.waitForTimeout(300);
     assert.deepEqual(await cabecalhos(), antes, 'clicar no cabeçalho de seleção não muda a ordenação');
     assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^0 selecionados · ${TOTAL} resultados`));
-    // A caixa do cabeçalho continua selecionando as linhas visíveis.
-    await page.locator('#selecao-visivel').check();
-    const marcadas = await page.evaluate(() => document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada').length);
-    assert.ok(marcadas > 1, `linhas visíveis marcadas: ${marcadas}`);
+    // A caixa do cabeçalho tem o mesmo escopo do botão "Selecionar todos os
+    // resultados" (F7): os IDs vêm do servidor, então o estado muda de forma
+    // assíncrona — não dá para usar `check()`, que confere o estado no clique.
+    await page.locator('#selecao-visivel').click();
+    await page.waitForFunction(() => {
+      const c = document.querySelector('#selecao-visivel');
+      return c.checked && !c.indeterminate;
+    });
+    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^${TOTAL} selecionados · ${TOTAL} resultados`));
+    const marcadas = await page.evaluate(() => ({
+      selecionadas: document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada').length,
+      desenhadas: document.querySelectorAll('#corpo-biblioteca tr[data-id]').length,
+    }));
+    assert.ok(marcadas.selecionadas > 1, `linhas visíveis marcadas: ${marcadas.selecionadas}`);
+    assert.equal(marcadas.selecionadas, marcadas.desenhadas, 'todas as linhas desenhadas ficam marcadas');
     await page.locator('#limpar-selecao').click();
+    await page.waitForFunction(() => document.querySelector('#contador-selecao').textContent.startsWith('0 selecionados'));
   });
 
   await teste('Ordenação: todos os cabeçalhos, nas duas direções, sobre o conjunto inteiro (mais de uma página); indicador visível; vazias no fim', async () => {
     await irParaBiblioteca();
     const CAMPOS = [
       ['titulo', 'Vídeo'], ['canal', 'Canal'], ['duracao', 'Duração'], ['criado_em', 'Adicionado'],
-      ['estado', 'Estado'], ['resumo', 'Conteúdo do resumo'], ['resumo_estado', 'Situação do resumo'],
+      ['estado', 'Estado'], ['resumo', 'Conteúdo do resumo'], ['resumo_em', 'Resumo em'], ['resumo_estado', 'Situação do resumo'],
     ];
     assert.deepEqual((await page.locator('th[data-ordenacao] button').allTextContents()).map(t => t.trim()), CAMPOS.map(([, rotulo]) => rotulo));
     assert.equal(await page.locator('th.col-selecao[data-ordenacao]').count(), 0, 'a coluna de seleção não ordena');
@@ -623,9 +676,12 @@ try {
         if (campo === 'resumo') {
           await page.waitForFunction(id => (document.querySelector(`#corpo-biblioteca tr[data-id="${id}"] .celula-resumo .resumo-linha`)?.textContent ?? '').trim().length > 0, esperado[0]);
         }
-        assert.equal(await textoDaColuna(esperado[0], campo), textoEsperadoNaTela(campo, primeiro), `${rotulo} ${direcao}: primeira célula`);
+        const naTela = campo === 'resumo_em'
+          ? d => (d.resumoEm ? dataHoraNaTela(d.resumoEm) : Promise.resolve('—'))
+          : d => Promise.resolve(textoEsperadoNaTela(campo, d));
+        assert.equal(await textoDaColuna(esperado[0], campo), await naTela(primeiro), `${rotulo} ${direcao}: primeira célula`);
         await irAoFim(esperado.at(-1));
-        assert.equal(await textoDaColuna(esperado.at(-1), campo), textoEsperadoNaTela(campo, ultimo), `${rotulo} ${direcao}: última célula`);
+        assert.equal(await textoDaColuna(esperado.at(-1), campo), await naTela(ultimo), `${rotulo} ${direcao}: última célula`);
         if (campo === 'resumo') {
           assert.equal(primeiro.textoVisivel !== null, true);
           assert.equal(ultimo.textoVisivel, null, 'célula vazia no fim');
@@ -639,6 +695,10 @@ try {
     const asc = ordemEsperada('resumo', 'asc'), desc = ordemEsperada('resumo', 'desc');
     assert.deepEqual(asc.slice(COM.length), desc.slice(COM.length), 'vazias no fim nas duas direções');
     assert.deepEqual([...asc.slice(0, COM.length)].sort(), COM);
+    // Resumo em: as duas direções terminam nos mesmos vídeos sem resumo.
+    const ascEm = ordemEsperada('resumo_em', 'asc'), descEm = ordemEsperada('resumo_em', 'desc');
+    assert.deepEqual(ascEm.slice(COM.length), descEm.slice(COM.length), 'sem resumo no fim nas duas direções');
+    assert.deepEqual([...ascEm.slice(0, COM.length)].sort(), COM);
 
     // Volta à ordem padrão (Adicionado, decrescente).
     const adicionado = page.locator('th[data-ordenacao="criado_em"]');
@@ -660,12 +720,14 @@ try {
     assert.ok(videoIndividual, 'o vídeo individual está na Biblioteca');
     assert.equal((await req(`/api/biblioteca/${videoIndividual}`)).temResumo, false, 'sem resumo');
 
-    // Filtro anterior que esconderia os vídeos: "Com resumo" + uma busca que não os encontra.
+    // Filtro anterior que esconderia os vídeos: situação "Pronto" + uma busca que não os encontra.
     await irParaBiblioteca();
     await page.locator('#abrir-filtros').click();
-    await page.locator('#filtro-resumo').selectOption('com');
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').waitFor({ state: 'attached' });
+    await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').setChecked(true);
+    await esperarTotal(COM.length);
     await page.locator('#abrir-filtros').click();
-    const daBusca = dados.filter(d => d.temResumo && d.titulo.includes('Vídeo 01')).map(d => d.id);
+    const daBusca = comSituacoes(['pronto']).filter(id => porId(id).titulo.includes('Vídeo 01'));
     await page.locator('#busca').fill('Vídeo 01');
     await esperarTotal(daBusca.length);
     const totalFiltrado = String(daBusca.length);
@@ -686,7 +748,8 @@ try {
       await page.waitForFunction(t => document.querySelector('#painel-titulo').textContent.trim() === t, titulo);
       assert.equal(await page.evaluate(() => document.body.dataset.telaAtual), 'biblioteca');
       // Filtros e busca anteriores continuam como estavam; a lista segue filtrada.
-      assert.equal(await page.locator('#filtro-resumo').inputValue(), 'com');
+      assert.equal(await page.locator('#filtro-situacoes-opcoes input[value="pronto"]').isChecked(), true);
+      assert.equal(await page.locator('#filtro-situacoes-todos').isChecked(), false);
       assert.equal(await page.locator('#busca').inputValue(), 'Vídeo 01');
       assert.equal(await page.locator('#biblioteca-viewport').getAttribute('data-total'), totalFiltrado);
       assert.equal(await page.locator(`#corpo-biblioteca tr[data-id="${videoId}"]`).count(), 0, 'o vídeo continua fora da lista');
@@ -723,6 +786,11 @@ try {
     await req('/api/biblioteca/lote', { acao: 'remover', ids: [videoIndividual], chaveRequisicao: randomUUID() });
     await page.locator('[data-aba="biblioteca"]').click();
     await page.locator('[data-aba="importacoes"]').click();
+    // A tabela é recarregada ao abrir a tela (ou no ciclo seguinte da fila, se
+    // já havia uma carga em andamento): a linha que já estava desenhada não pode
+    // ser lida antes de a lista nova chegar. O motor já responde sem o vídeo;
+    // aqui se espera o estado na tela.
+    await page.waitForFunction(id => !document.querySelector(`tr.trabalho[data-id="${id}"] [data-acao="biblioteca"]`), individual.id);
     await page.locator(`tr.trabalho[data-id="${individual.id}"]`).waitFor();
     assert.equal(await page.locator(`tr.trabalho[data-id="${individual.id}"] [data-acao="biblioteca"]`).count(), 0);
     await page.locator('[data-aba="biblioteca"]').click();
@@ -862,7 +930,7 @@ try {
     await salvarPadrao('bullets');
   });
 
-  await teste('Motor sem estiloPadrao: erro recuperável bloqueia a ação dependente, sem gerar em outro estilo', async () => {
+  await teste('Motor sem estiloPadrao: opções continuam, ação dependente bloqueada, sem gerar em outro estilo', async () => {
     const rota = '**/api/resumos/configuracao';
     await page.route(rota, async r => {
       if (r.request().method() !== 'GET') return r.continue();
@@ -876,33 +944,39 @@ try {
     await selecionar('ep-4');
     const chamadas = modo.chamadas, trabalhos = await resumosNaFila(), estimativas = corpos.estimar.length;
     await page.locator('#gerar-resumos-selecao').click();
-    await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').waitFor();
-    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').innerText(), /O motor não informou o estilo padrão\. Reinicie o aplicativo/);
+    // Catálogo lido, preferência não: as opções continuam e nada é gerado.
+    await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').waitFor();
+    assert.match(await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').innerText(), /O motor não informou o estilo padrão\. Reinicie o aplicativo/);
     assert.equal(await page.locator('#dialogo-resumos[open]').count(), 0, 'sem preferência, a confirmação não abre');
-    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 0);
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9, 'as nove opções continuam na tela');
+    assert.equal(await page.locator('#menu-estilo-biblioteca [data-padrao="sim"]').count(), 0, 'nenhum estilo marcado como padrão');
     assert.equal(corpos.estimar.length, estimativas, 'nenhuma estimativa foi pedida');
     await page.screenshot({ path: join(evidencia, 'revisao-07-motor-sem-estilo-padrao.png') });
     await page.keyboard.press('Escape');
-    // A seta falha do mesmo jeito.
+    // A seta mostra o mesmo aviso e as mesmas opções.
     await page.locator('#gerar-resumos-estilo').click();
-    await page.locator('#menu-estilo-biblioteca .menu-estilo-erro').waitFor();
+    await page.locator('#menu-estilo-biblioteca .menu-estilo-aviso').waitFor();
+    assert.equal(await page.locator('#menu-estilo-biblioteca [role="menuitem"]').count(), 9);
     await page.keyboard.press('Escape');
-    // Adicionar link: resumo automático bloqueado, nada é enfileirado.
+    // Adicionar link: opções com marcador de escolha; sem escolher, nada é enfileirado.
     await abrirAdicionar();
     await page.locator('#adicionar-resumir').check();
-    await page.locator('#adicionar-estilo-erro').waitFor({ state: 'visible' });
-    assert.match(await page.locator('#adicionar-estilo-erro').innerText(), /O motor não informou o estilo padrão/);
+    await page.waitForFunction(() => document.querySelector('#adicionar-estilo').options.length === 10);
+    assert.equal(await page.locator('#adicionar-estilo').inputValue(), '', 'nenhum estilo pré-selecionado');
+    assert.match(await page.locator('#adicionar-estilo-nota').innerText(), /O motor não informou o estilo padrão/);
+    assert.equal(await page.locator('#adicionar-estilo-tentar').isVisible(), true);
     await page.locator('#adicionar-url').fill('https://youtu.be/impvideo002');
     const naFila = (await req('/api/trabalhos?limite=100')).itens.length;
     await page.locator('#confirmar-adicionar').click();
-    await page.waitForFunction(() => document.querySelector('#adicionar-resultado').textContent.includes('O estilo de resumo não foi carregado'));
+    await page.waitForFunction(() => document.querySelector('#adicionar-resultado').textContent.includes('Escolha um estilo de resumo válido'));
     assert.equal((await req('/api/trabalhos?limite=100')).itens.length, naFila, 'nada foi enfileirado');
     await page.locator('#cancelar-adicionar').click();
-    // Configurações: seletor indisponível, com "Tentar de novo".
+    // Configurações: nove estilos mais o marcador, aviso com "Tentar de novo".
     await page.locator('[data-aba="configuracoes"]').click();
     await page.locator('#ia-estilo-erro').waitFor({ state: 'visible' });
     assert.match(await page.locator('#ia-estilo-erro').innerText(), /O motor não informou o estilo padrão/);
-    assert.equal(await page.locator('#ia-estilo-padrao').isDisabled(), true);
+    assert.equal(await page.locator('#ia-estilo-padrao option').count(), 10);
+    assert.equal(await page.locator('#ia-estilo-padrao').inputValue(), '');
     // Recuperação: o motor volta a responder com o campo.
     await page.unroute(rota);
     await page.locator('#ia-estilo-tentar').click();

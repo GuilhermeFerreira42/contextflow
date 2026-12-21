@@ -2,10 +2,17 @@ import { criarBiblioteca } from './biblioteca.js';
 import { criarPainel } from './painel-leitura.js';
 import { criarArvore } from './arvore-organizacao.js';
 import { criarAdicionarLink } from './adicionar-link.js';
-import { enfileirarTexto, lembrarExpansao, mensagemLote } from './importar-lote.js';
-import { criarResumosUI } from './resumos.js';
+import { lembrarExpansao, mensagemLote } from './importar-lote.js';
+import { criarResumosUI, motorDesatualizado } from './resumos.js';
 import { criarTrabalhos } from './trabalhos.js';
 import { criarAcompanhamento } from './acompanhamento.js';
+import { desenharAtividadeBiblioteca } from './faixa-atividade.js';
+import { criarImportacaoUI } from './importacao-ui.js';
+import { criarEntradasBiblioteca } from './entradas-biblioteca.js';
+import { criarLinhasProvisorias } from './linhas-provisorias.js';
+import { criarArmazenamentoNotificacoes } from './notificacoes-armazenamento.js';
+import { criarPainelNotificacoes } from './notificacoes-painel.js';
+import { criarEventosNotificacoes } from './notificacoes-eventos.js';
 
 /**
  * Interface do ContextFlow — camada de apresentação.
@@ -21,7 +28,6 @@ import { criarAcompanhamento } from './acompanhamento.js';
 const estado = {
   tela: 'biblioteca',
   ultimoStatus: null,
-  ultimoTrabalho: null,
   pendentes: new Set(),
 };
 
@@ -106,9 +112,13 @@ function mostrarTela(nome) {
   // Cada tela busca o que precisa ao ser aberta: a Biblioteca reflete a última
   // importação sem exigir recarregar a página. A promise é devolvida para
   // quem precisa esperar a lista (ex.: "Abrir na Biblioteca").
-  if (nome === 'biblioteca') return carregarBiblioteca();
+  if (nome === 'biblioteca') {
+    // Vídeo novo avisado como "fora da área visível" pode já estar à vista
+    // quando o usuário volta para a Biblioteca.
+    return carregarBiblioteca().then(() => { entradasUI.conferirVisiveis(); });
+  }
   if (nome === 'importacoes') {
-    void carregarDiagnostico();
+    void importacaoUI.carregarDiagnostico();
     void carregarTrabalhos();
   }
 }
@@ -129,18 +139,31 @@ let painelUI; // declarado depois de bibliotecaUI ficar disponível para os call
 const estilosUI = { garantir: opcoes => resumosUI.garantirEstilos(opcoes) };
 const bibliotecaUI = criarBiblioteca({
   api,
-  aoEnfileirar: (id) => estado.pendentes.add(id),
+  aoEnfileirar: (id) => acompanharPendente(id),
   aoAbrirPainel: (videoId) => painelUI?.abrir(videoId),
   // "Limpar filtros" também tira a marcação do nó da barra lateral.
   aoLimparFiltros: () => arvoreUI.limparSelecao(),
+  // Trocar filtro/ordenação/busca: um aviso de "vídeo escondido pelo filtro"
+  // deixa de valer — o usuário acabou de escolher o que quer ver.
+  aoMudarFiltros: () => entradasUI.fecharAviso(),
   // A Biblioteca informa o estilo: o padrão na ação principal, a escolha
   // pontual quando vem da seta.
   aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
   estilos: estilosUI,
 });
 
+let timerArvore = null;
+/**
+ * A árvore lateral (meses, canais, playlists, coleções) muda quando vídeos
+ * entram ou saem — não quando um resumo termina. Relida uma vez por rajada.
+ */
+function agendarArvore() {
+  clearTimeout(timerArvore);
+  timerArvore = setTimeout(() => { timerArvore = null; void arvoreUI.carregar(); }, 1500);
+}
+
 async function carregarBiblioteca() {
-  await Promise.all([bibliotecaUI.carregar(), bibliotecaUI.carregarOpcoes()]);
+  await Promise.all([bibliotecaUI.carregar(), bibliotecaUI.carregarOpcoes(), bibliotecaUI.carregarSituacoes()]);
 }
 
 /*
@@ -153,7 +176,16 @@ const acompanhamentoUI = criarAcompanhamento({
   api,
   $,
   aoIrParaImportacoes: () => mostrarTela('importacoes'),
-  aoMudar: () => carregarTrabalhos(),
+  aoMudar: (id) => {
+    /*
+     * Repetir pelo cartão devolve o trabalho à fila. Se um ciclo da fila já
+     * estava em andamento, a leitura que chega é a de antes do clique: sem
+     * marcar o trabalho como recém-ativado, o acompanhamento pararia ali e a
+     * conclusão passaria despercebida (prévia do resumo desatualizada).
+     */
+    trabalhosUI.esperarAtivo(id);
+    return carregarTrabalhos();
+  },
 });
 let restaurarAcompanhamento = true;
 
@@ -161,9 +193,11 @@ const painelUIReal = criarPainel({
   api,
   aoResumir: (id, opcoes) => resumosUI.abrir([id], opcoes),
   aoHistorico: (id, opcoes) => resumosUI.abrirHistorico(id, opcoes),
-  // Fixar ou desafixar uma versão muda o que a grade mostra: descartar a prévia
-  // e redesenhar a linha.
-  aoFixar: videoId => bibliotecaUI.invalidarResumos([videoId]),
+  // Fixar ou desafixar uma versão muda o que a grade mostra (texto e
+  // "Resumo em"): descartar a prévia e redesenhar a linha.
+  aoFixar: videoId => bibliotecaUI.atualizarAposResumo(videoId),
+  // Leitura marcada no painel: a linha da Biblioteca acompanha (SPEC f8, fatia 2).
+  aoMudarLido: (videoId, lidoEm) => bibliotecaUI.aplicarLido(videoId, lidoEm),
   estilos: estilosUI,
 });
 painelUI = painelUIReal;
@@ -193,39 +227,30 @@ const arvoreUI = criarArvore({
   },
 });
 
-/*
- * Importação pela janela "Adicionar link" (F6-B, parte A).
- *
- * Fluxo, na ordem em que o usuário vê:
- *   1. o backend aceita e a janela fecha;
- *   2. a Biblioteca ganha uma LINHA PROVISÓRIA com "Na fila"/"Importando";
- *   3. a cada ciclo da fila a provisória recebe o que o motor já sabe
- *      (título, miniatura, videoId) — sem segunda fila e sem inventar dados;
- *   4. quando o vídeo existe na API, a provisória sai e a linha real ocupa o
- *      lugar dela (reconciliação por `videoId`, sem duplicar);
- *   5. em falha, a provisória sai e o aviso aponta Importações.
- */
-const acompanhamentoProvisorio = new Map();
-const CHAVE_IMPORTACOES = 'contextflow.importacoes-acompanhadas';
+const entradasUI = criarEntradasBiblioteca({
+  api,
+  $,
+  bibliotecaUI,
+  painelUI,
+  mostrarTela,
+  aoEntrarVideos: () => agendarArvore(),
+});
 
-function guardarProvisorias() {
-  try {
-    sessionStorage.setItem(CHAVE_IMPORTACOES,
-      JSON.stringify([...acompanhamentoProvisorio.values()].map(({ chave, ...item }) => item)));
-  } catch { /* A importação segue no motor. */ }
-}
-
-function seguirImportacao(item) {
-  const chave = bibliotecaUI.adicionarProvisoria({ ...item, estado: 'na-fila' });
-  acompanhamentoProvisorio.set(item.trabalhoId, { ...item, chave });
-  guardarProvisorias();
-}
+const provisoriasUI = criarLinhasProvisorias({
+  api,
+  $,
+  bibliotecaUI,
+  arvoreUI,
+  anunciarVideos: entradasUI.registrarVideos,
+  // SPEC f8, fatia 3: vídeo que já estava na Biblioteca, com ação para abrir.
+  avisarJaExistente: dados => entradasUI.avisarJaExistente(dados),
+});
 
 const adicionarLinkUI = criarAdicionarLink({
   api,
   estilos: estilosUI,
   aoAceitarLote: trabalho => {
-    estado.pendentes.add(trabalho.id);
+    acompanharPendente(trabalho.id);
     acompanhamentoUI.acompanhar([trabalho.id]);
     const saida = $('#resultado-biblioteca');
     saida.dataset.tipo = 'pendente';
@@ -242,7 +267,7 @@ const adicionarLinkUI = criarAdicionarLink({
      *     Isto é o que o pedido chama de feedback imediato: linha na tela,
      *     sem esperar a próxima pintura.
      *  B) a rota respondeu 202 com um trabalho — a provisória acompanha a fila
-     *     até o vídeo existir (fluxo de polling em `sincronizarProvisorias`).
+     *     até o vídeo existir (fluxo de polling em `provisoriasUI.sincronizar`).
      */
     if (video?.id) {
       if (estado.tela !== 'biblioteca') mostrarTela('biblioteca');
@@ -274,9 +299,9 @@ const adicionarLinkUI = criarAdicionarLink({
       return;
     }
 
-    estado.pendentes.add(trabalhoId);
+    acompanharPendente(trabalhoId);
     acompanhamentoUI.acompanhar([trabalhoId]);
-    seguirImportacao({ trabalhoId, tipo, url, titulo, videoId, colecaoId });
+    provisoriasUI.seguir({ trabalhoId, tipo, url, titulo, videoId, colecaoId });
     $('#resultado-biblioteca').dataset.tipo = 'pendente';
     $('#resultado-biblioteca').textContent = 'Importação na fila. A linha provisória está no topo da Biblioteca.';
     if (estado.tela !== 'biblioteca') mostrarTela('biblioteca');
@@ -293,7 +318,7 @@ const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguraco
    *   - a Biblioteca se atualiza sozinha quando cada trabalho termina.
    * Importações continua acessível, como opção (botão no cartão).
    */
-  for (const t of resultado.trabalhos) estado.pendentes.add(t.id);
+  for (const t of resultado.trabalhos) acompanharPendente(t.id);
   // Pedido feito pelo painel: o painel continua aberto e a aba mostra
   // "na fila"/"em execução" até terminar. Pedido pela grade: nada a fechar.
   if (painelUI?.aberto) painelUI.acompanharResumos(resultado);
@@ -306,156 +331,17 @@ const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguraco
   }
 } });
 
-/* --------------------------------------------------------- importações ---- */
-
-function formatarTempo(ms) {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return h > 0
-    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-    : `${m}:${String(s).padStart(2, '0')}`;
-}
-
-async function carregarDiagnostico() {
-  const caixa = $('#diagnostico-ingestao');
-  const texto = $('#diagnostico-texto');
-  if (!caixa || !texto) return;
-
-  try {
-    const diagnostico = await api('/api/ingestao/diagnostico');
-    caixa.dataset.estado = diagnostico.ytdlp.disponivel ? 'ok' : 'erro';
-    texto.textContent = diagnostico.mensagem;
-  } catch (erro) {
-    caixa.dataset.estado = 'erro';
-    texto.textContent = erro.message;
-  }
-}
-
-async function importarVideo(evento) {
-  evento.preventDefault();
-  const campo = $('#url-video');
-  const saida = $('#resultado-validacao');
-  const botao = $('#botao-importar');
-  const url = campo.value.trim();
-
-  saida.dataset.tipo = '';
-  if (!url) {
-    saida.dataset.tipo = 'erro';
-    saida.textContent = 'Informe uma URL do YouTube.';
-    return;
-  }
-
-  botao.disabled = true;
-  try {
-    const trabalho = await api('/api/trabalhos', {
-      method: 'POST',
-      body: JSON.stringify({
-        tipo: $('#tipo-importacao').value,
-        escopo: { url, chaveRequisicao: crypto.randomUUID() },
-      }),
-    });
-    acompanharTrabalho(trabalho);
-    campo.value = '';
-    await carregarTrabalhos();
-  } catch (erro) {
-    saida.dataset.tipo = 'erro';
-    saida.textContent = erro.message;
-  } finally {
-    botao.disabled = false;
-  }
-}
-
-function acompanharTrabalho(trabalho) {
-  estado.ultimoTrabalho = trabalho.id;
-  estado.pendentes.add(trabalho.id);
-  $('#resultado-validacao').dataset.tipo = 'pendente';
-  $('#resultado-validacao').textContent = trabalho.lote
-    ? mensagemLote(trabalho.lote)
-    : 'Adicionado à fila. Você pode continuar usando a biblioteca.';
-}
-
-function mostrarResultadoTrabalho(trabalho) {
-  const saida = $('#resultado-validacao');
-  const resultado = trabalho.resultado;
-  if (trabalho.estado === 'falhou' || trabalho.estado === 'cancelado') {
-    saida.dataset.tipo = 'erro';
-    saida.textContent = trabalho.erro ?? 'Importação cancelada.';
-    return;
-  }
-  if (trabalho.tipo === 'gerar-resumo') {
-    saida.dataset.tipo = 'ok'; saida.textContent = 'Resumo concluído. Abra o vídeo na Biblioteca para ler.';
-  } else if (resultado?.video) {
-    const { video, transcricao } = resultado;
-    if (transcricao.estado === 'pronta') {
-      saida.dataset.tipo = 'ok';
-      saida.textContent = `${resultado.criado ? 'Importado' : 'Já está na biblioteca'} — ${video.titulo}`
-        + ` · ${transcricao.quantidadeSegmentos} trechos · legenda ${transcricao.origem === 'manual' ? 'manual' : 'automática'} (${transcricao.idioma}).`;
-    } else {
-      saida.dataset.tipo = 'aviso';
-      saida.textContent = `${video.titulo} — ${transcricao.motivo}`;
-    }
-  } else {
-    saida.dataset.tipo = 'ok';
-    saida.textContent = `Importação concluída: ${trabalho.contadores.concluidos} itens.`;
-  }
-}
-
-const ESTADOS_TRABALHO = {
-  'na-fila': 'Na fila',
-  executando: 'Executando',
-  concluido: 'Concluído',
-  falhou: 'Falhou',
-  cancelado: 'Cancelado',
-};
-const FASES = {
-  aguardando: 'Aguardando',
-  metadados: 'Buscando metadados',
-  legenda: 'Buscando legenda',
-  gravacao: 'Salvando',
-  descobrindo: 'Lendo playlist',
-  'aguardando-itens': 'Processando itens',
-  finalizado: 'Finalizado',
-};
-
-/**
- * Linha de um trabalho FILHO (item de playlist ou de lote).
- *
- * A tabela de Importações desenha as raízes; itens filhos aparecem dentro do
- * detalhe da raiz, num contêiner estreito. Por isso esta marcação é simples
- * (título + meta + selo) e não replica colunas — a tabela cuidaria mal de um
- * item que não tem data nem ação próprias.
+/*
+ * Versão: a interface vem do disco e o motor é o processo. Quando não são da
+ * mesma versão, o usuário precisa saber antes de tentar gerar um resumo — foi
+ * assim que as opções de estilo "sumiram" (motor antigo, interface nova).
  */
-function linhaTrabalho(trabalho) {
-  const linha = document.createElement('div');
-  // Nome próprio: `.trabalho` agora identifica a <tr> da tabela de Importações.
-  linha.className = 'item-filho';
-  linha.dataset.id = trabalho.id;
-
-  const titulo = document.createElement('strong');
-  titulo.className = 'trabalho-titulo';
-  titulo.textContent = trabalho.titulo ?? trabalho.resultado?.video?.titulo
-    ?? ({ 'importar-video': 'Vídeo', 'importar-playlist': 'Playlist', 'importar-lote': 'Lote' }[trabalho.tipo]);
-
-  const resumo = document.createElement('p');
-  resumo.className = 'trabalho-meta';
-  resumo.textContent = `${ESTADOS_TRABALHO[trabalho.estado]} · ${FASES[trabalho.fase] ?? trabalho.fase} · tentativa ${trabalho.tentativas}`;
-  if (trabalho.cancelamentoSolicitado && trabalho.estado === 'executando') resumo.textContent += ' · encerrando…';
-
-  const estadoSelo = document.createElement('span');
-  estadoSelo.className = 'selo';
-  estadoSelo.dataset.estado = trabalho.estado === 'concluido' ? 'pronto'
-    : trabalho.estado === 'na-fila' ? 'na-fila'
-      : trabalho.estado === 'executando' ? 'processando'
-        : trabalho.estado === 'falhou' ? 'erro' : 'pendente';
-  estadoSelo.textContent = ESTADOS_TRABALHO[trabalho.estado];
-
-  const caixa = document.createElement('div');
-  caixa.append(titulo, resumo);
-  linha.append(caixa, estadoSelo);
-  return linha;
+if (motorDesatualizado()) {
+  const faixa = $('#aviso-versao');
+  if (faixa) faixa.hidden = false;
 }
+
+/* --------------------------------------------------------- importações ---- */
 
 /*
  * Limpeza do histórico de importações.
@@ -608,213 +494,82 @@ function ligarLimpezaHistorico() {
   });
 }
 
+const importacaoUI = criarImportacaoUI({
+  api,
+  $,
+  acompanharPendente,
+  carregarTrabalhos,
+});
+
 /**
- * Faixa de atividade na Biblioteca.
- *
- * Mostra só o que está de fato na fila ou executando. O progresso vem de
- * `contadores` (itens concluídos / total) ou de `progresso` quando o motor
- * calcula — nunca de uma animação nossa. Sem número confiável, a barra é
- * indeterminada e o texto diz "aguardando"/"processando".
+ * A interface acabou de enfileirar um trabalho e precisa saber quando ele
+ * termina — mesmo que ele termine antes de o primeiro ciclo da fila o ver em
+ * andamento (importação instantânea, vídeo já existente). `pendentes` mantém o
+ * polling; a marcação em `trabalhos.js` garante a reconciliação da conclusão.
  */
-function desenharAtividadeBiblioteca(ativos) {
-  const faixa = $('#atividade-biblioteca');
-  if (!faixa) return;
-  if (!ativos.length) {
-    faixa.hidden = true;
-    faixa.replaceChildren();
-    return;
-  }
-  faixa.hidden = false;
-  faixa.replaceChildren();
-
-  const rotulo = document.createElement('span');
-  rotulo.className = 'faixa-atividade-rotulo';
-  rotulo.textContent = ativos.length === 1
-    ? '1 tarefa na biblioteca'
-    : `${ativos.length} tarefas na biblioteca`;
-  faixa.append(rotulo);
-
-  for (const trabalho of ativos.slice(0, 3)) {
-    const item = document.createElement('span');
-    item.className = 'faixa-atividade-item';
-    item.dataset.estado = trabalho.estado;
-
-    const nome = document.createElement('span');
-    nome.className = 'faixa-atividade-nome';
-    nome.textContent = trabalho.titulo ?? trabalho.tipo;
-
-    const situacao = document.createElement('span');
-    situacao.className = 'faixa-atividade-situacao';
-    // "Na fila" e "executando" são estados diferentes e o usuário precisa
-    // saber qual é: um trabalho na fila não começou, um executando já está
-    // consumindo rede.
-    situacao.textContent = trabalho.estado === 'na-fila'
-      ? 'aguardando na fila'
-      : (FASES[trabalho.fase] ?? 'processando').toLowerCase();
-
-    // Progresso real: `progresso` (0–1) quando existe, senão contadores de
-    // itens. Sem nenhum dos dois, indeterminado.
-    const c = trabalho.contadores ?? {};
-    const totalItens = Number(c.total ?? 0);
-    const feitos = Number(c.concluidos ?? 0) + Number(c.falhos ?? 0) + Number(c.cancelados ?? 0);
-    const fracao = typeof trabalho.progresso === 'number'
-      ? Math.min(1, Math.max(0, trabalho.progresso))
-      : totalItens > 0 ? Math.min(1, feitos / totalItens) : null;
-
-    const barra = document.createElement('span');
-    barra.className = 'faixa-atividade-barra';
-    barra.setAttribute('role', 'progressbar');
-    barra.setAttribute('aria-label', `Progresso de ${nome.textContent}`);
-    if (fracao === null) {
-      barra.dataset.indeterminada = 'sim';
-      barra.removeAttribute('aria-valuenow');
-    } else {
-      barra.setAttribute('aria-valuemin', '0');
-      barra.setAttribute('aria-valuemax', '100');
-      barra.setAttribute('aria-valuenow', String(Math.round(fracao * 100)));
-      const preenchimento = document.createElement('span');
-      preenchimento.className = 'faixa-atividade-preenchimento';
-      preenchimento.style.width = `${Math.round(fracao * 100)}%`;
-      barra.append(preenchimento);
-    }
-    situacao.textContent += totalItens > 0 ? ` · ${feitos}/${totalItens}` : '';
-
-    item.append(nome, situacao, barra);
-    faixa.append(item);
-  }
-
-  if (ativos.length > 3) {
-    const resto = document.createElement('span');
-    resto.className = 'faixa-atividade-resto';
-    resto.textContent = `+${ativos.length - 3} em Importações`;
-    faixa.append(resto);
-  }
+function acompanharPendente(id) {
+  estado.pendentes.add(id);
+  trabalhosUI.esperarAtivo(id);
 }
 
 /*
  * A tabela de Importações vive em `js/trabalhos.js`.
  *
  * `carregarTrabalhos` continua existindo com o mesmo nome porque é chamada em
- * oito pontos deste arquivo (navegação, importação, limpeza, foco da janela).
- * Manter a costura aqui evita espalhar `trabalhosUI.carregar()` por toda parte
- * e deixa um único lugar para reações pós-carregamento.
+ * vários pontos deste arquivo (navegação, janela Adicionar link, resumos,
+ * limpeza, polling). Manter a costura aqui evita espalhar `trabalhosUI.carregar()`
+ * por toda parte e deixa um único lugar para reações pós-carregamento.
  */
-/**
- * "Abrir na Biblioteca" (Importações): troca de tela e abre o painel do vídeo
- * pelo ID. Filtros, busca e ordenação anteriores não bloqueiam o acesso e
- * não são limpos — a lista continua como o usuário a deixou.
- */
-async function abrirNaBiblioteca(videoId) {
-  const lista = mostrarTela('biblioteca');
-  await painelUI.abrir(videoId);
-  await lista;
-}
-
 const trabalhosUI = criarTrabalhos({
   api,
   $,
-  aoAbrirNaBiblioteca: videoId => { void abrirNaBiblioteca(videoId); },
-  idsAcompanhados: () => [...acompanhamentoUI.ids, ...acompanhamentoProvisorio.keys()],
+  aoAbrirNaBiblioteca: videoId => { void entradasUI.abrirNaBiblioteca(videoId); },
+  idsAcompanhados: () => [...acompanhamentoUI.ids, ...provisoriasUI.ids()],
   aoRemoverAcompanhado: id => {
     acompanhamentoUI.remover(id);
     estado.pendentes.delete(id);
-    const provisoria = acompanhamentoProvisorio.get(id);
-    if (provisoria) bibliotecaUI.removerProvisoria(provisoria.chave);
-    acompanhamentoProvisorio.delete(id);
-    guardarProvisorias();
+    provisoriasUI.remover(id);
   },
-  // Um trabalho terminou: atualiza Biblioteca, árvore e o cartão de resumo.
+  // Um trabalho terminou: a Biblioteca muda só no que o trabalho tocou
+  // (SPEC f8, fatia 1) — sem recarregar a lista inteira.
   aoConcluir: async (t) => {
     estado.pendentes.delete(t.id);
-    if (t.tipo === 'gerar-resumo' && t.videoId) bibliotecaUI.invalidarResumos([t.videoId]);
-    if (t.id === estado.ultimoTrabalho) mostrarResultadoTrabalho(t);
-    await reconciliarProvisoria(t);
-    await carregarBiblioteca();
-    void arvoreUI.carregar();
+    importacaoUI.mostrarResultadoTrabalho(t);
+    if (t.tipo === 'gerar-resumo') {
+      // Resumo concluído: só a linha do vídeo.
+      await bibliotecaUI.atualizarAposResumo(t.videoId);
+    } else {
+      const acompanhado = await provisoriasUI.reconciliar(t);
+      if (!acompanhado) {
+        // Importação fora da janela "Adicionar link": o vídeo entra na lista
+        // como qualquer outro. Sem vídeo na Biblioteca, nada muda.
+        const videoId = t.estado === 'concluido' ? (t.videoId ?? t.resultado?.video?.id ?? null) : t.videoIdBiblioteca;
+        if (videoId) await entradasUI.registrarVideos([{ videoId, titulo: t.resultado?.video?.titulo ?? t.titulo }]);
+      }
+    }
+    // O motor criou a notificação na mesma transação que terminou o trabalho.
+    void notificacoesEventos.sincronizar();
+    if (['importar-playlist', 'importar-lote'].includes(t.tipo)) {
+      // Os últimos itens podem ter entrado entre dois ciclos da fila.
+      await entradasUI.anunciarEntradas([t]);
+      entradasUI.esquecer(t.id);
+    }
+    if (t.tipo !== 'gerar-resumo') agendarArvore();
   },
   aoMudarAtivos: (ativos, acompanhados) => {
     if (restaurarAcompanhamento) {
       restaurarAcompanhamento = false;
       acompanhamentoUI.restaurarAtivos(ativos);
     }
-    desenharAtividadeBiblioteca(ativos);
+    desenharAtividadeBiblioteca($, ativos, acompanhados);
     acompanhamentoUI.absorver(acompanhados);
-    void sincronizarProvisorias(ativos);
+    void provisoriasUI.sincronizar(ativos);
+    void entradasUI.anunciarEntradas(ativos);
     // Reconciliação de segurança: se o vídeo já entrou na API por outro
     // caminho (reload, outra aba), a provisória equivalente sai.
     if (bibliotecaUI.reconciliarProvisorias() > 0) void carregarBiblioteca();
   },
 });
-
-/**
- * Aplica ao estado da linha provisória o que o trabalho já sabe.
- *
- * Chamada a cada ciclo do polling (milissegundos de diferença, não uma segunda
- * fonte de dados). Quando o trabalho termina, a linha sai e — se deu certo —
- * o vínculo de coleção é feito aqui, porque `videoId` só existe no fim.
- */
-async function sincronizarProvisorias(ativos) {
-  for (const t of ativos ?? []) {
-    const acompanhamento = acompanhamentoProvisorio.get(t.id);
-    if (!acompanhamento) continue;
-    bibliotecaUI.atualizarProvisoria(acompanhamento.chave, {
-      estado: t.estado,
-      fase: t.fase ? (FASES[t.fase] ?? t.fase) : null,
-      progresso: typeof t.progresso === 'number' ? t.progresso : null,
-      titulo: t.titulo ?? t.resultado?.video?.titulo ?? null,
-      videoId: t.videoId ?? t.resultado?.video?.id ?? null,
-      canalNome: t.resultado?.video?.canalNome ?? null,
-      duracaoSegundos: t.resultado?.video?.duracaoSegundos ?? null,
-      miniaturaUrl: t.resultado?.video?.miniaturaUrl ?? null,
-    });
-  }
-}
-
-async function reconciliarProvisoria(t) {
-  const acompanhamento = acompanhamentoProvisorio.get(t.id);
-  if (!acompanhamento) return;
-  acompanhamentoProvisorio.delete(t.id);
-  guardarProvisorias();
-
-  const videoId = t.videoId ?? t.resultado?.video?.id ?? null;
-  if (t.estado === 'concluido' && videoId) {
-    // Deu certo: a linha real passa a existir. O vínculo de coleção é feito
-    // agora porque o vídeo só existe agora — e a FALHA é reportada, em vez de
-    // engolida (o `catch` vazio anterior escondia um contrato errado).
-    if (acompanhamento.colecaoId) {
-      try {
-        await api(`/api/colecoes/${encodeURIComponent(acompanhamento.colecaoId)}/videos`, {
-          method: 'POST',
-          // Contrato real: `{ videoIds: string[] }` (a rota valida o array).
-          body: JSON.stringify({ videoIds: [videoId] }),
-        });
-        bibliotecaUI.recarregarOpcoes?.();
-        void arvoreUI.carregar();
-      } catch (erro) {
-        $('#resultado-biblioteca').textContent =
-          `Vídeo importado, mas não entrou na coleção: ${erro.message}`;
-      }
-    }
-    // A provisória só sai depois que a Biblioteca recarregar; a deduplicação
-    // por `videoId` evita piscar uma linha a menos no intervalo.
-    bibliotecaUI.atualizarProvisoria(acompanhamento.chave, { estado: 'concluido', videoId });
-    await carregarBiblioteca();
-    bibliotecaUI.removerProvisoria(acompanhamento.chave);
-    const aviso = $('#resultado-biblioteca');
-    if (!acompanhamentoProvisorio.size && aviso.textContent === 'Importação na fila. A linha provisória está no topo da Biblioteca.') {
-      aviso.textContent = '';
-      delete aviso.dataset.tipo;
-    }
-  } else {
-    // Falhou/cancelou: sai da Biblioteca (o registro fica em Importações) e o
-    // usuário é avisado, sem modal e sem tirá-lo da tela.
-    bibliotecaUI.removerProvisoria(acompanhamento.chave);
-    $('#resultado-biblioteca').textContent = t.estado === 'cancelado'
-      ? 'Importação cancelada. O registro continua em Importações.'
-      : `A importação falhou: ${t.erro ?? 'veja os detalhes em Importações.'}`;
-    await carregarBiblioteca();
-  }
-}
 
 async function carregarTrabalhos() {
   await trabalhosUI.carregar();
@@ -823,6 +578,36 @@ async function carregarTrabalhos() {
   const erro = $('#erro-trabalhos');
   if (erro) erro.textContent = '';
 }
+
+/* --------------------------------------------------------- notificações ---- */
+
+/*
+ * Sino, lista e regras de abertura (SPEC f7, item 3). A notificação nasce no
+ * motor, na transição terminal do trabalho; a interface só lê a lista, marca
+ * como lida, navega e aplica a preferência. `abrirVideo` e `abrirTrabalho`
+ * devolvem `true` só quando a navegação termina com sucesso — é o que decide
+ * se "Remover após abrir" pode remover.
+ */
+const notificacoesArmazenamento = criarArmazenamentoNotificacoes({ api });
+const notificacoesPainel = criarPainelNotificacoes({
+  $,
+  armazenamento: notificacoesArmazenamento,
+  aoAbrir: (notificacao, destino) => notificacoesEventos.abrir(notificacao, destino),
+  aoRemover: id => notificacoesEventos.remover(id),
+  aoLimpar: () => notificacoesEventos.limpar(),
+  aoSincronizar: () => notificacoesEventos.sincronizar(),
+  aoCarregarMais: () => notificacoesEventos.carregarMais(),
+  aoTrocarGrupo: grupo => notificacoesEventos.trocarGrupo(grupo),
+});
+const notificacoesEventos = criarEventosNotificacoes({
+  armazenamento: notificacoesArmazenamento,
+  painel: notificacoesPainel,
+  abrirVideo: videoId => entradasUI.abrirNaBiblioteca(videoId),
+  abrirTrabalho: async trabalhoId => {
+    mostrarTela('importacoes');
+    return trabalhosUI.revelar(trabalhoId);
+  },
+});
 
 /* -------------------------------------------------------- configurações ---- */
 
@@ -1098,34 +883,15 @@ function ligarEventos() {
   adicionarLinkUI.ligar();
   resumosUI.ligar();
 
-  $('#formulario-importacao').addEventListener('submit', importarVideo);
-  $('#tipo-importacao').addEventListener('change', () => {
-    $('#botao-importar').textContent = $('#tipo-importacao').value === 'importar-playlist'
-      ? 'Importar playlist'
-      : 'Importar vídeo';
-  });
-
+  importacaoUI.ligar();
   lembrarExpansao($('#painel-lote-importacoes'), 'importacoes');
-  $('#formulario-lote').addEventListener('submit', async evento => {
-    evento.preventDefault();
-    const botao = evento.target.querySelector('button');
-    botao.disabled = true;
-    try {
-      const trabalho = await enfileirarTexto(api, $('#urls-lote').value);
-      acompanharTrabalho(trabalho);
-      $('#urls-lote').value = '';
-      await carregarTrabalhos();
-    } catch (erro) {
-      $('#resultado-validacao').dataset.tipo = 'erro';
-      $('#resultado-validacao').textContent = erro.message;
-    } finally {
-      botao.disabled = false;
-    }
-  });
+
+  entradasUI.ligar();
 
   ligarLimpezaHistorico();
   ligarReparoMiniaturas();
   ligarConfiguracaoYoutube();
+  notificacoesPainel.ligar();
 
   // A tabela de Importações é montada aqui, uma vez. `montar` cria
   // `<table>`/`<thead>`/`<tbody>` dentro de `#lista-trabalhos`; `ligarControles`
@@ -1139,12 +905,7 @@ function ligarEventos() {
 
 async function iniciar() {
   ligarEventos();
-  try {
-    const itens = JSON.parse(sessionStorage.getItem(CHAVE_IMPORTACOES) ?? '[]');
-    if (Array.isArray(itens)) {
-      for (const item of itens) if (typeof item?.trabalhoId === 'string') seguirImportacao(item);
-    }
-  } catch { /* Estado da aba indisponível. */ }
+  provisoriasUI.restaurar();
   mostrarTela(telaDaUrl());
 
   await verificarMotor();
@@ -1153,12 +914,22 @@ async function iniciar() {
     carregarTrabalhos(),
     carregarConfiguracoes(),
     carregarConfiguracaoYoutube(),
-    carregarDiagnostico(),
+    importacaoUI.carregarDiagnostico(),
     resumosUI.carregarConfiguracao(),
   ]);
 
-  // Atividade global discreta: o status do motor se atualiza sem recarregar a tela.
-  setInterval(verificarMotor, 15000);
+  void notificacoesEventos.sincronizar();
+
+  // Atividade global discreta: o status do motor e o contador do sino se
+  // atualizam sem recarregar a tela. O contador vem do motor — a interface
+  // nunca cria notificação por conta própria.
+  setInterval(() => {
+    void verificarMotor();
+    if (!document.hidden) void notificacoesEventos.sincronizar();
+  }, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void notificacoesEventos.sincronizar();
+  });
   setInterval(() => {
     // O polling também precisa rodar quando a TABELA tem trabalho ativo —
     // antes só `estado.pendentes` e a tela de Importações contavam. Repetir um

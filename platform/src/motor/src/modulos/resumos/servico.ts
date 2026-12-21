@@ -7,7 +7,8 @@ import { CLAUSULA_LEGADO_SEM_VERSAO } from '../../persistencia/repositorio-resum
 import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erros.ts';
 import { ConfiguracaoResumos, type ConfigResumo } from './configuracao.ts';
 import { ClienteProvedor, dividirTexto, tokensConservadores, type UsoIA } from './provedores.ts';
-import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo } from './estilos.ts';
+import { anexarDiagnostico, lerDiagnostico, type DiagnosticoChamada } from './diagnostico.ts';
+import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo, CONTRATO_ESTILOS } from './estilos.ts';
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const revisaoTranscricao = (t: Transcricao) => hash({ idioma: t.idioma, origem: t.origem, segmentos: t.segmentos });
@@ -59,7 +60,12 @@ export class ServicoResumos {
     this.#transcricoes = op.transcricoes;
   }
   async #config(): Promise<ConfigResumo> {
-    const c = await this.configuracao.obter();
+    let c: ConfigResumo | null;
+    try { c = await this.configuracao.obter(); }
+    catch (erro) {
+      // Arquivo salvo que a leitura atual recusa: mensagem de domínio, não de validação crua.
+      throw new ErroDominio('configuracao_invalida', `A configuração de IA salva é inválida: ${erro instanceof Error ? erro.message : 'erro desconhecido'} Corrija em Configurações.`, 422);
+    }
     if (!c) throw new ErroDominio('provedor_nao_configurado', 'Configure o provedor de resumos em Configurações antes de continuar.', 412);
     return c;
   }
@@ -67,7 +73,7 @@ export class ServicoResumos {
     const c = await this.#config();
     return this.cliente.testar(c, await this.configuracao.chave(c));
   }
-  estilos() { return { estilos: listarEstilos() }; }
+  estilos() { return { estilos: listarEstilos(), contratoEstilos: CONTRATO_ESTILOS }; }
   #existente(s: Snapshot) {
     return this.#banco.db.prepare(`SELECT 1 FROM resumos WHERE video_id=? AND provedor=? AND modelo=? AND versao_prompt=? AND revisao_transcricao=? AND estado='pronto'`).get(...chaveResumo(s));
   }
@@ -82,10 +88,17 @@ export class ServicoResumos {
      * A identidade é por vídeo, estilo e fonte: o hash das instruções entra
      * nela, então um pedido aceito com outro texto não reaproveita o resumo
      * de um texto diferente.
+     *
+     * "Raciocínio nos resumos" (SPEC 2026-12-21): a preferência só entra na
+     * identidade quando é "desativar". Com "Padrão do provedor" a fórmula é a
+     * anterior, byte a byte — os resumos já prontos continuam sendo
+     * reutilizados depois da atualização — e um resumo feito sob uma
+     * preferência nunca é reutilizado sob a outra.
      */
+    const raciocinio = c.raciocinio === 'desativar' ? { raciocinio: 'desativar' as const } : {};
     const versao = estilo.instrucoes === null
-      ? `${c.versaoPrompt}:${hash({ provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, prompt: c.prompt, contexto: c.contexto, maxSaida: c.maxSaida, metadados }).slice(0, 16)}`
-      : `preset:${estilo.id}:${estilo.revisao}:${hash({ instrucoes: estilo.instrucoes, provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, contexto: c.contexto, maxSaida: c.maxSaida, metadados }).slice(0, 16)}`;
+      ? `${c.versaoPrompt}:${hash({ provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, prompt: c.prompt, contexto: c.contexto, maxSaida: c.maxSaida, metadados, ...raciocinio }).slice(0, 16)}`
+      : `preset:${estilo.id}:${estilo.revisao}:${hash({ instrucoes: estilo.instrucoes, provedor: c.provedor, modelo: c.modelo, baseUrl: c.baseUrl, contexto: c.contexto, maxSaida: c.maxSaida, metadados, ...raciocinio }).slice(0, 16)}`;
     const snapshot: Snapshot = { config: c, video: metadados, transcricao: t, revisao, versao,
       estilo: estilo.id, instrucoes: estilo.instrucoes ?? c.prompt, versaoId: null, novaVersao: false,
       assinatura: hash({ id: video.id, revisao, versao }), limiteChamadas: 1 };
@@ -93,14 +106,20 @@ export class ServicoResumos {
     snapshot.limiteChamadas = partes.length === 1 ? 1 : Math.min(100, partes.length * 2 + 4);
     return { snapshot, partes };
   }
-  #enfileirar(s: Snapshot, youtubeId: string): string {
+  /**
+   * `grupo` identifica o conjunto que este resumo forma com outros: `lote:<chave>`
+   * para um pedido em lote e `auto:<raiz>` para os resumos automáticos de uma
+   * importação. As notificações usam o grupo para dar uma única notícia pelo
+   * conjunto, em vez de uma por vídeo (SPEC f7, item 3).
+   */
+  #enfileirar(s: Snapshot, youtubeId: string, grupo?: string): string {
     // Pedido comum equivalente reaproveita o trabalho ativo da mesma identidade.
     // "Gerar outra versão" é explícito: identidade nova, trabalho novo.
     if (!s.novaVersao) {
       const ativo = this.#banco.db.prepare("SELECT id FROM trabalhos WHERE tipo='gerar-resumo' AND estado IN ('na-fila','executando') AND json_extract(escopo,'$.assinatura')=? LIMIT 1").get(s.assinatura) as { id: string } | undefined;
       if (ativo) return ativo.id;
     }
-    const id = this.#trabalhos.inserir('gerar-resumo', { videoId: s.video.id, titulo: `Resumo: ${s.video.titulo}`, assinatura: s.assinatura, estilo: s.estilo }, youtubeId);
+    const id = this.#trabalhos.inserir('gerar-resumo', { videoId: s.video.id, titulo: `Resumo: ${s.video.titulo}`, assinatura: s.assinatura, estilo: s.estilo, ...(grupo ? { grupo } : {}) }, youtubeId);
     const agora = new Date().toISOString();
     s.versaoId = randomUUID();
     this.#banco.db.prepare('INSERT INTO resumos_execucoes VALUES(?,?,?,NULL,?)').run(id, s.video.id, JSON.stringify(s), agora);
@@ -123,7 +142,19 @@ export class ServicoResumos {
     if (['openai', 'anthropic'].includes(c.provedor) && !await this.configuracao.chave(c)) {
       throw new ErroDominio('chave_ausente', 'Configure a chave do provedor ou desmarque a geração ao importar.', 412);
     }
+    await this.#exigirSuporteRaciocinio(c);
     return { config: c, estilo: { id: estilo.id, revisao: estilo.revisao, instrucoes: estilo.instrucoes } };
+  }
+  /**
+   * "Desativar raciocínio" exige contrato verificável no proxy (SPEC
+   * 2026-12-21, §3.2): a verificação é leitura pura e acontece antes de criar
+   * qualquer trabalho — nenhuma chamada de geração é feita para descobrir que
+   * o destino não declara o contrato.
+   */
+  async #exigirSuporteRaciocinio(c: ConfigResumo): Promise<void> {
+    if (c.raciocinio !== 'desativar') return;
+    const suporte = await this.cliente.suporteRaciocinio(c, await this.configuracao.chave(c));
+    if (!suporte.suportado) throw new ErroDominio('raciocinio_nao_suportado', suporte.mensagem, 409);
   }
   /**
    * Chamado dentro da transação que conclui a importação, com o que foi
@@ -131,7 +162,7 @@ export class ServicoResumos {
    * entrega guardava a própria configuração em `resumoAutomatico`: continua
    * valendo como Personalizado.
    */
-  enfileirarAoImportar(pedido: PedidoResumoImportacao | ConfigResumo, video: Video, t: Transcricao | null): { trabalhoId?: string; mensagem?: string } {
+  enfileirarAoImportar(pedido: PedidoResumoImportacao | ConfigResumo, video: Video, t: Transcricao | null, grupo?: string): { trabalhoId?: string; mensagem?: string } {
     if (!t || t.estado !== 'pronta' || !t.segmentos.length) return { mensagem: 'Resumo não gerado: vídeo sem transcrição disponível.' };
     const aceito: PedidoResumoImportacao = 'config' in pedido
       ? pedido
@@ -144,7 +175,7 @@ export class ServicoResumos {
       return { mensagem: e.message };
     }
     if (this.#existente(s)) return { mensagem: 'O resumo desta versão já está pronto.' };
-    return { trabalhoId: this.#enfileirar(s, video.youtubeId) };
+    return { trabalhoId: this.#enfileirar(s, video.youtubeId, grupo) };
   }
   async #preparar(entrada: unknown) {
     if (!entrada || typeof entrada !== 'object') throw new ErroValidacao('Informe videoIds.');
@@ -186,6 +217,7 @@ export class ServicoResumos {
     const totalCusto = itens.some(i => i.elegivel && i.custoEstimado === null) ? null : itens.reduce((n, i) => n + (i.custoEstimado ?? 0), 0);
     return { publica: { itens, totalCusto, moeda: 'USD', estilo: estilo.id, rotuloEstilo: estilo.rotulo,
       revisaoInstrucoes: snapshots[0]?.versao ?? null, novaVersao,
+      raciocinio: c.raciocinio === 'desativar' ? 'desativar' : 'padrao',
       assinaturaEstimativa: hash({ config: c, estilo: estilo.id, novaVersao, identidades }),
       aviso: 'Estimativa conservadora por bytes UTF-8 e preços informados, incluindo até três tentativas HTTP. Não é cobrança exata. Reexecução após interrupção pode repetir chamadas ao provedor.' }, snapshots };
   }
@@ -203,14 +235,16 @@ export class ServicoResumos {
     if (e.assinaturaEstimativa !== publica.assinaturaEstimativa && !repetida) throw new ErroDominio('estimativa_alterada', 'A configuração, o estilo ou o conteúdo mudou. Confira uma nova estimativa antes de gerar.', 409);
     if (!snapshots.length) throw new ErroValidacao('Nenhum vídeo selecionado tem transcrição que possa ser resumida.');
     const c = snapshots[0]!.config;
-    if (snapshots.some(s => s.novaVersao || !this.#existente(s)) && ['openai', 'anthropic'].includes(c.provedor) && !await this.configuracao.chave(c)) throw new ErroDominio('chave_ausente', 'Configure a chave deste provedor antes de gerar.', 412);
+    const vaiChamar = !repetida && snapshots.some(s => s.novaVersao || !this.#existente(s));
+    if (vaiChamar && ['openai', 'anthropic'].includes(c.provedor) && !await this.configuracao.chave(c)) throw new ErroDominio('chave_ausente', 'Configure a chave deste provedor antes de gerar.', 412);
+    if (vaiChamar) await this.#exigirSuporteRaciocinio(c);
     for (const s of snapshots) {
       const chaveItem = `${chave}_${hash(s.video.id).slice(0, 16)}`;
       const jaSolicitado = this.#banco.db.prepare('SELECT 1 FROM requisicoes_trabalho WHERE chave=?').get(chaveItem);
       if (this.#existente(s) && !jaSolicitado && !s.novaVersao) { reutilizados.push(s.video.id); continue; }
       const id = this.#trabalhos.requisicao(chaveItem, 'gerar-resumo', { assinatura: s.assinatura, novaVersao: s.novaVersao }, () => {
         const video = this.#banco.db.prepare('SELECT youtube_id FROM videos WHERE id=?').get(s.video.id) as { youtube_id: string };
-        return this.#enfileirar(s, video.youtube_id);
+        return this.#enfileirar(s, video.youtube_id, `lote:${chave}`);
       });
       trabalhos.push({ id, videoId: s.video.id });
     }
@@ -254,6 +288,10 @@ export class ServicoResumos {
       const s = this.#snapshot(r.id);
       const mensagem = this.#trabalhos.registro(r.id).cancelamento ? 'Geração cancelada.' : erro instanceof ErroDominio ? erro.message : 'Falha interna na geração.';
       this.#gravar(s, r.id, 'erro', null, mensagem);
+      // Diagnóstico técnico das chamadas que falharam (SPEC 2026-12-21, §3.4):
+      // só metadados, no mesmo resultado do trabalho.
+      const diagnostico = lerDiagnostico(erro);
+      if (diagnostico.length) this.#banco.db.prepare('UPDATE trabalhos SET resultado=? WHERE id=?').run(JSON.stringify({ diagnostico }), r.id);
     } catch (e) { if (!(e instanceof ErroDominio && e.codigo === 'snapshot_ausente')) throw e; }
   }
 
@@ -272,6 +310,7 @@ export class ServicoResumos {
       this.#trabalhos.fase(r, 'Aguardando capacidade do provedor');
       await esperar(50, undefined, { signal: sinal });
     }
+    const diagnosticos: DiagnosticoChamada[] = [];
     this.#ativos.set(grupo, (this.#ativos.get(grupo) ?? 0) + 1);
     try {
       const chave = await this.configuracao.chave(c);
@@ -281,8 +320,15 @@ export class ServicoResumos {
       const completar = async (texto: string, fase: string) => {
         if (++chamadas > s.limiteChamadas) throw new ErroDominio('contexto_excedido', 'A redução excederia as chamadas aprovadas. Reveja contexto e limite de saída.', 422);
         this.#trabalhos.conferir(r);
-        const resultado = await this.cliente.completar(c, chave, prompt(s, texto), sinal,
-          detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`));
+        let resultado: Awaited<ReturnType<ClienteProvedor['completar']>>;
+        try {
+          resultado = await this.cliente.completar(c, chave, prompt(s, texto), sinal,
+            detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`), { chamada: chamadas, etapa: fase });
+        } catch (erro) {
+          diagnosticos.push(...lerDiagnostico(erro));
+          throw erro;
+        }
+        diagnosticos.push(resultado.diagnostico);
         uso.entrada += resultado.uso.entrada; uso.saida += resultado.uso.saida;
         uso.chamadas += resultado.uso.chamadas; uso.aproximado ||= resultado.uso.aproximado;
         this.#trabalhos.conferirEGravar(r, () => {
@@ -301,7 +347,11 @@ export class ServicoResumos {
         texto = reduzido;
       }
       const final = await completar(texto, rodada ? 'Consolidando resumo' : 'Gerando resumo');
-      this.#trabalhos.concluir(r, { videoId: s.video.id, provedor: c.provedor, modelo: c.modelo, estilo: s.estilo, versaoId: s.versaoId, uso }, () => this.#gravar(s, r.id, 'pronto', final, null));
+      this.#trabalhos.concluir(r, { videoId: s.video.id, provedor: c.provedor, modelo: c.modelo, estilo: s.estilo, versaoId: s.versaoId,
+        raciocinio: c.raciocinio === 'desativar' ? 'desativar' : 'padrao', uso, diagnostico: diagnosticos }, () => this.#gravar(s, r.id, 'pronto', final, null));
+    } catch (erro) {
+      anexarDiagnostico(erro, diagnosticos);
+      throw erro;
     } finally { this.#ativos.set(grupo, Math.max(0, (this.#ativos.get(grupo) ?? 1) - 1)); }
   }
 

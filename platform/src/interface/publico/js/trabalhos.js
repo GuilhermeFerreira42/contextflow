@@ -20,7 +20,15 @@
  * Contrato de DOM: a `<tr>` de cada trabalho expõe `data-id`, e o conteúdo
  * mantém os seletores históricos (`.trabalho-titulo`, `.trabalho-meta`,
  * `[data-acao]`) porque os testes de fumaça e E2E leem por eles.
+ *
+ * Resultado dos itens (SPEC f6, itens 3 e 4): a categoria vem do motor
+ * (`classificacao`); rótulos e cores ficam em `resultados-importacao.js`. O
+ * filtro do detalhe é por RESULTADO, não por estado — "concluído" não diz o
+ * que aconteceu com o vídeo.
  */
+import {
+  RESULTADOS, lendoPlaylist, resultadoDoItem, resumoCategorias, terminados, textoResumoAutomatico,
+} from './resultados-importacao.js';
 
 const ESTADOS = {
   'na-fila': 'Na fila',
@@ -70,6 +78,18 @@ const TERMINAIS = ['concluido', 'falhou', 'cancelado'];
 const ITENS_POR_PAGINA = 50;
 const loteParcial = t => t.estado === 'falhou' && t.contadores?.concluidos > 0 && t.contadores?.falhos > 0;
 const rotuloEstado = t => loteParcial(t) ? 'Parcial' : ESTADOS[t.estado] ?? t.estado;
+
+/**
+ * Sub-linha de um vídeo avulso (SPEC f8, fatia 3). "Concluído" sozinho não diz
+ * o que aconteceu com o vídeo: quem já estava na Biblioteca precisa saber que
+ * nada foi adicionado. A classificação é do motor (`classificacao`).
+ */
+function subLinhaDoVideo(t) {
+  if (t.tipo !== 'importar-video' || t.estado !== 'concluido') return rotuloEstado(t);
+  if (t.classificacao === 'ja-existente') return 'Já estava na Biblioteca';
+  if (t.classificacao === 'atualizado') return 'Já estava na Biblioteca · Atualizado';
+  return rotuloEstado(t);
+}
 
 const ICONES = {
   cancelar: { glifo: '⏹', rotulo: 'Cancelar importação' },
@@ -178,6 +198,20 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     return { itens, cursor, paginas };
   }
 
+  /*
+   * Trabalhos que voltaram à fila por uma ação (repetir) e que a interface
+   * ainda não viu em andamento. Cada id guarda a geração da primeira carga que
+   * já o verá: uma carga que saiu ANTES do clique traz a leitura antiga e não
+   * pode consumir a marcação — senão a conclusão passaria despercebida.
+   */
+  let geracaoCarga = 0;
+  const reativados = new Map();
+
+  /** A próxima carga precisa tratar `id` como recém-ativado. */
+  function esperarAtivo(id) {
+    if (id) reativados.set(id, geracaoCarga + 1);
+  }
+
   async function carregar({ mais = false } = {}) {
     if (estado.carregandoMais || estado.carregando) {
       if (mais && estado.carregando) estado.maisPendente = true;
@@ -185,6 +219,7 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     }
     if (mais && !estado.cursor) return;
     if (mais) estado.carregandoMais = true; else estado.carregando = true;
+    const geracao = ++geracaoCarga;
     try {
       const [pagina, ativosPagina] = await Promise.all([
         carregarRaizes(mais),
@@ -220,9 +255,17 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
       const concluidosAgora = [];
       for (const t of acompanhados.values()) {
         const anterior = anteriores.get(t.id);
-        if ((anterior ? ['na-fila', 'executando'].includes(anterior.estado) : seguidos.has(t.id)) && TERMINAIS.includes(t.estado)) {
+        const eraAtivo = anterior ? ['na-fila', 'executando'].includes(anterior.estado) : seguidos.has(t.id);
+        // Repetido agora há pouco: a conclusão conta mesmo que esta seja a
+        // primeira carga a ver o trabalho e ele já esteja terminal.
+        const reativado = reativados.get(t.id) === geracao;
+        if ((eraAtivo || reativado) && TERMINAIS.includes(t.estado)) {
           concluidosAgora.push(t);
         }
+      }
+      // A marcação vale só para a primeira carga que já enxerga o trabalho.
+      for (const [id, alvo] of reativados) {
+        if (alvo <= geracao || !acompanhados.has(id)) reativados.delete(id);
       }
       estado.porIdAnterior = acompanhados;
       // Seleção não pode apontar para linha que sumiu (removida em outra aba).
@@ -417,7 +460,7 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     // A sub-linha começa pelo ESTADO em texto. Duplica o selo de propósito:
     // é o que garante que a informação exista sem depender de cor/posição, e
     // mantém o contrato `.trabalho-meta` lido pelos testes existentes.
-    const sub = [rotuloEstado(trabalho)];
+    const sub = [subLinhaDoVideo(trabalho)];
     // A fase vai SEMPRE (não só em execução): a tabela é a tela de detalhe da
     // fila, e "Concluído · Finalizado · tentativa 2" é informação útil. O
     // texto é o rótulo legível E a fase crua quando diferem — testes e
@@ -427,12 +470,17 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     if (trabalho.cancelamentoSolicitado && trabalho.estado === 'executando') sub.push('encerrando…');
     if (['importar-playlist', 'importar-lote'].includes(trabalho.tipo) && trabalho.contadores) {
       const c = trabalho.contadores;
-      // A contagem precisa dizer o que o usuário quer saber: itens concluídos,
-      // quantos SEM LEGENDA (não é falha) e quantos falharam.
-      const partes = [`${c.concluidos}/${c.total} itens`];
-      if (c.semLegenda) partes.push(`${c.semLegenda} sem legenda`);
-      if (c.falhos) partes.push(`${c.falhos} falha(s)`);
-      sub.push(partes.join(' · '));
+      if (trabalho.descoberto === false) {
+        // Lendo a playlist: o total ainda não é conhecido — nada de fração.
+        sub.push(lendoPlaylist(c));
+      } else {
+        // A contagem diz o que o usuário quer saber: quantos já terminaram e
+        // como — sem legenda NÃO é falha, vídeo já existente também não.
+        const partes = [`${terminados(c)}/${c.total} itens`];
+        const categorias = resumoCategorias(c);
+        if (categorias) partes.push(categorias);
+        sub.push(partes.join(' · '));
+      }
     }
     if (trabalho.erro) sub.push(trabalho.erro);
 
@@ -473,7 +521,9 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     }
     if (['na-fila', 'executando'].includes(trabalho.estado)) {
       acoes.append(botaoAcao('cancelar', trabalho, (ev) => cancelar(trabalho, ev.currentTarget)));
-    } else if (trabalho.estado === 'falhou' || trabalho.estado === 'cancelado') {
+    } else if (trabalho.estado === 'falhou' || trabalho.estado === 'cancelado'
+      // Vídeo gravado sem legenda: repetir é a recuperação (a legenda pode ter voltado).
+      || resultadoDoItem(trabalho)?.id === 'sem-legenda') {
       acoes.append(botaoAcao('repetir', trabalho, (ev) => repetir(trabalho, ev.currentTarget)));
     }
     if (TERMINAIS.includes(trabalho.estado)) {
@@ -491,20 +541,20 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     const mais = el('button', { type: 'button', classe: 'botao-secundario', hidden: true, texto: 'Mais itens' });
     const recolher = el('button', { type: 'button', classe: 'botao-secundario', texto: 'Recolher itens' });
     const contagem = el('div', { classe: 'contagem-itens-trabalho' });
-    const filtro = el('select', { 'aria-label': 'Filtrar itens por estado' },
+    const filtro = el('select', { 'aria-label': 'Filtrar itens por resultado' },
       el('option', { value: '', texto: 'Todos os itens' }),
-      el('option', { value: 'concluido', texto: 'Concluídos' }),
-      el('option', { value: 'falhou', texto: 'Falhas' }));
+      ...RESULTADOS.map((r) => el('option', { value: r.id, texto: r.rotulo })));
     const painel = el('section', {
       id: `itens-trabalho-${id}`, classe: 'painel-itens-trabalho', 'aria-label': 'Itens da importação',
     }, el('div', { classe: 'topo-itens-trabalho' }, contagem, filtro),
     aviso, lista, el('div', { classe: 'acoes-itens-trabalho' }, mais, recolher));
     const linha = el('tr', { classe: 'linha-detalhe' }, el('td', { colspan: '7' }, painel));
     const detalhe = { linha, aviso, lista, mais, filtro, contagem, paginas: 0, cursor: null, carregando: false,
-      maisPendente: false, filtroPendente: false, revisao: 0, instantaneo: null };
+      maisPendente: false, filtroPendente: false, revisao: 0, instantaneo: null, resumoPendente: false };
     filtro.addEventListener('change', () => {
       const trabalho = estado.porId.get(id);
       if (!trabalho) return;
+      desenharContagem(trabalho, detalhe);
       detalhe.revisao++;
       detalhe.paginas = 0;
       detalhe.cursor = null;
@@ -530,29 +580,108 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     return detalhe;
   }
 
+  /**
+   * Resumo por categoria do pai. Cada selo é um botão: clicar filtra os itens
+   * por aquele resultado (clicar de novo volta a "Todos os itens"). O texto
+   * ao lado diz quantos itens têm vídeo na Biblioteca agora — `concluidos`
+   * não é a soma das categorias.
+   */
   function desenharContagem(trabalho, detalhe) {
     const c = trabalho.contadores;
     if (!c) return;
-    const texto = `${c.concluidos} concluído(s) · ${c.falhos} falha(s) · ${c.cancelados} cancelado(s)`;
+    const selecionado = detalhe.filtro.value;
+    const texto = `${trabalho.descoberto === false ? 'lendo' : 'total'}·${JSON.stringify(c)}·${selecionado}`;
     if (detalhe.contagem.dataset.resumo === texto) return;
     detalhe.contagem.dataset.resumo = texto;
-    detalhe.contagem.replaceChildren(...[
-      el('span', { classe: 'selo', dataset: { estado: 'pronto' }, texto: c.concluidos === 1 ? '1 concluído' : `${c.concluidos} concluídos` }),
-      el('span', { classe: 'selo', dataset: { estado: 'falhou' }, texto: c.falhos === 1 ? '1 falha' : `${c.falhos} falhas` }),
-      c.cancelados ? el('span', { classe: 'selo', dataset: { estado: 'cancelado' }, texto: `${c.cancelados} cancelado(s)` }) : null,
-    ].filter(Boolean));
+    const total = el('span', {
+      classe: 'contagem-itens-total',
+      texto: trabalho.descoberto === false ? lendoPlaylist(c) : `${c.concluidos} de ${c.total} na Biblioteca`,
+    });
+    const selos = RESULTADOS
+      .filter((r) => Number(c[r.contador] ?? 0) > 0)
+      .map((r) => {
+        const n = Number(c[r.contador]);
+        return el('button', {
+          type: 'button',
+          classe: 'selo',
+          dataset: { estado: r.estado, resultado: r.id },
+          'aria-pressed': String(selecionado === r.id),
+          title: selecionado === r.id ? 'Mostrar todos os itens' : `Mostrar só: ${r.rotulo}`,
+          onclick: () => {
+            detalhe.filtro.value = detalhe.filtro.value === r.id ? '' : r.id;
+            detalhe.filtro.dispatchEvent(new Event('change'));
+          },
+        }, `${n} ${n === 1 ? r.singular : r.plural}`);
+      });
+    detalhe.contagem.replaceChildren(total, ...selos);
   }
 
-  function itemFilho(filho) {
+  /**
+   * Linha de um item: categoria do resultado, motivo quando existe, resultado
+   * do resumo automático e as ações que se aplicam.
+   *
+   * Recuperação: `sem-legenda` (vídeo gravado, legenda ausente ou falha ao
+   * obter) e `falhou` oferecem "Repetir". Vídeo já existente nunca é falha e
+   * por isso não oferece recuperação — não há nada a recuperar.
+   */
+  function itemFilho(filho, trabalho) {
     const nome = nomeTrabalho(filho).texto;
-    const semLegenda = filho.estado === 'concluido' && filho.resultado?.transcricao?.estado === 'indisponivel';
-    const meta = [FASES[filho.fase] ?? filho.fase, semLegenda ? 'Sem legenda' : null, filho.erro].filter(Boolean).join(' · ');
-    // Estado e ação no mesmo lado: o item continua com duas colunas.
-    return el('div', { classe: 'item-filho', dataset: { id: filho.id } },
+    const r = resultadoDoItem(filho);
+    const id = r?.id ?? null;
+    const emAndamento = ['na-fila', 'executando'].includes(filho.estado);
+    const motivo = id === 'sem-legenda' ? filho.resultado?.transcricao?.motivo
+      : id === 'falhou' ? (filho.erro ?? 'A importação falhou.')
+        : emAndamento ? null : FASES[filho.fase] ?? filho.fase;
+    const meta = [emAndamento ? FASES[filho.fase] ?? filho.fase : null, motivo].filter(Boolean).join(' · ');
+    const resumoAutomatico = textoResumoAutomatico(filho.resumoAutomatico);
+
+    const lado = el('div', { classe: 'item-filho-lado' });
+    if (['falhou', 'cancelado', 'sem-legenda'].includes(id)) {
+      lado.append(el('button', {
+        type: 'button',
+        classe: 'botao-secundario botao-repetir-item',
+        dataset: { acao: 'repetir' },
+        title: id === 'sem-legenda' ? `Tentar obter a legenda de novo: ${nome}` : `Repetir importação: ${nome}`,
+        'aria-label': id === 'sem-legenda' ? `Tentar obter a legenda de novo: ${nome}` : `Repetir importação: ${nome}`,
+        onclick: (ev) => void repetirItem(filho, ev.currentTarget, trabalho),
+      }, 'Repetir'));
+    }
+    /*
+     * SPEC f8, fatia 3: sem vídeo na Biblioteca (falhou, cancelado ou ainda em
+     * andamento) não existe botão "Abrir na Biblioteca" — e o `null` que antes
+     * ia para o `append` era desenhado como o texto "null". No lugar: "Sem vídeo".
+     */
+    const abrirBiblioteca = botaoAbrirBiblioteca(filho);
+    lado.append(
+      el('span', { classe: 'selo', dataset: { estado: r?.estado ?? 'pendente', resultado: id ?? '' }, texto: r?.rotulo ?? rotuloEstado(filho) }),
+      abrirBiblioteca ?? el('span', { classe: 'item-filho-sem-video', texto: 'Sem vídeo' }),
+    );
+
+    // Estado e ações no mesmo lado: o item continua com duas colunas.
+    return el('div', { classe: 'item-filho', dataset: { id: filho.id, resultado: id ?? '' } },
       el('div', {},
         el('strong', { classe: 'trabalho-titulo', texto: nome }),
-        el('p', { classe: 'trabalho-meta', texto: meta })),
-      el('div', { classe: 'item-filho-lado' }, selo(filho), botaoAbrirBiblioteca(filho)));
+        el('p', { classe: 'trabalho-meta', texto: meta }),
+        resumoAutomatico ? el('p', { classe: 'trabalho-meta resumo-automatico', dataset: { estado: filho.resumoAutomatico.estado }, texto: resumoAutomatico }) : null),
+      lado);
+  }
+
+  /** Repetir um item: reabre o item (e o pai, se tinha encerrado) e recarrega o detalhe. */
+  async function repetirItem(filho, botao, trabalho) {
+    botao.disabled = true;
+    try {
+      await api(`/api/trabalhos/${filho.id}/repetir`, {
+        method: 'POST',
+        body: JSON.stringify({ chaveRequisicao: crypto.randomUUID() }),
+      });
+      esperarAtivo(filho.id);
+      await carregar();
+      const detalhe = estado.detalhes.get(trabalho.id);
+      if (detalhe && !detalhe.carregando) await carregarFilhos(estado.porId.get(trabalho.id) ?? trabalho, detalhe);
+    } catch (erro) {
+      avisar(erro.message);
+      botao.disabled = false;
+    }
   }
 
   async function carregarFilhos(trabalho, detalhe, acrescentar = false) {
@@ -575,11 +704,11 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
         do {
           const consulta = new URLSearchParams({ limite: String(ITENS_POR_PAGINA) });
           if (cursor) consulta.set('cursor', cursor);
-          if (filtro) consulta.set('estado', filtro);
+          if (filtro) consulta.set('resultado', filtro);
           const pagina = await api(`/api/trabalhos/${trabalho.id}/itens?${consulta}`);
           if (estado.detalhes.get(trabalho.id) !== detalhe || revisao !== detalhe.revisao) return;
-          // Um motor carregado antes da atualização pode ignorar "estado".
-          itens.push(...pagina.itens.filter(filho => !filtro || filho.estado === filtro));
+          // Um motor carregado antes da atualização pode ignorar "resultado".
+          itens.push(...pagina.itens.filter(filho => !filtro || resultadoDoItem(filho)?.id === filtro));
           cursor = pagina.proximoCursor;
         } while (cursor && itens.length < ITENS_POR_PAGINA);
         const exibidos = itens.slice(0, ITENS_POR_PAGINA);
@@ -589,13 +718,17 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
         paginas++;
       } while (cursor && paginas < limitePaginas);
       if (estado.detalhes.get(trabalho.id) !== detalhe) return;
+      // Resumo automático ainda em curso em algum item carregado: o detalhe
+      // continua sendo relido enquanto o pai não muda (o resumo é um trabalho
+      // à parte e não altera o pai).
+      detalhe.resumoPendente = filhos.some((f) => ['na-fila', 'executando'].includes(f.resumoAutomatico?.estado));
       if (acrescentar) {
-        detalhe.lista.append(...filhos.map(filho => reaproveitar(null, filho, itemFilho)));
+        detalhe.lista.append(...filhos.map(filho => reaproveitar(null, filho, (f) => itemFilho(f, trabalho))));
         detalhe.paginas += paginas;
       } else {
         const rolagem = detalhe.lista.scrollTop;
         const anteriores = new Map([...detalhe.lista.children].map(no => [no.dataset.id, no]));
-        sincronizarNos(detalhe.lista, filhos.map(filho => reaproveitar(anteriores.get(filho.id), filho, itemFilho)));
+        sincronizarNos(detalhe.lista, filhos.map(filho => reaproveitar(anteriores.get(filho.id), filho, (f) => itemFilho(f, trabalho))));
         if (detalhe.lista.scrollTop !== rolagem) detalhe.lista.scrollTop = rolagem;
         detalhe.paginas = paginas;
         detalhe.instantaneo = trabalho;
@@ -660,6 +793,7 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
         method: 'POST',
         body: JSON.stringify({ chaveRequisicao: crypto.randomUUID() }),
       });
+      esperarAtivo(novo?.id ?? trabalho.id);
       await carregar();
       return novo;
     } catch (erro) {
@@ -700,6 +834,7 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
           await api(`/api/trabalhos/${id}/cancelar`, { method: 'POST', body: JSON.stringify({ chaveRequisicao: crypto.randomUUID() }) });
         } else if (acao === 'repetir') {
           await api(`/api/trabalhos/${id}/repetir`, { method: 'POST', body: JSON.stringify({ chaveRequisicao: crypto.randomUUID() }) });
+          esperarAtivo(id);
         } else if (acao === 'remover') {
           await api(`/api/trabalhos/${id}`, { method: 'DELETE' });
           estado.selecionados.delete(id);
@@ -784,10 +919,9 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
         linhas.push(detalhe.linha);
         desenharContagem(t, detalhe);
         const anterior = detalhe.instantaneo;
-        if (anterior !== t && (!anterior || !TERMINAIS.includes(t.estado)
-          || t.estado !== anterior.estado || t.atualizadoEm !== anterior.atualizadoEm)) {
-          void carregarFilhos(t, detalhe);
-        }
+        const paiMudou = anterior !== t && (!anterior || !TERMINAIS.includes(t.estado)
+          || t.estado !== anterior.estado || t.atualizadoEm !== anterior.atualizadoEm);
+        if (paiMudou || (detalhe.resumoPendente && !detalhe.carregando)) void carregarFilhos(t, detalhe);
       }
     }
     const caixa = estado.raiz;
@@ -813,6 +947,53 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
       atividade.dataset.ativos = String(ativos.length);
     }
     atualizarSelecao();
+  }
+
+  /* --------------------------------------------------------- revelar */
+
+  const dormir = ms => new Promise(ok => setTimeout(ok, ms));
+  const esperarCarga = async () => {
+    for (let i = 0; (estado.carregando || estado.carregandoMais) && i < 400; i++) await dormir(25);
+  };
+
+  /**
+   * "Ver trabalho" (notificações): garante que a linha do trabalho esteja na
+   * tabela e a destaca. Espera a carga em andamento, carrega mais páginas se
+   * preciso e limpa o filtro que esconderia a linha. Devolve `false` quando o
+   * trabalho não está no histórico.
+   */
+  async function revelar(id) {
+    await esperarCarga();
+    await carregar();
+    for (let pagina = 0; !estado.porId.has(id) && estado.cursor && pagina < 20; pagina++) {
+      await esperarCarga();
+      await carregar({ mais: true });
+    }
+    await esperarCarga();
+    const trabalho = estado.porId.get(id);
+    if (!trabalho) return false;
+
+    if (estado.filtroTipo !== 'todos' || estado.filtroEstado !== 'todos' || estado.pesquisa.trim() !== '') {
+      estado.filtroTipo = 'todos';
+      estado.filtroEstado = 'todos';
+      estado.pesquisa = '';
+      const sincronizar = (seletor, valor) => { const controle = $(seletor); if (controle) controle.value = valor; };
+      sincronizar('#pesquisa-trabalhos', '');
+      sincronizar('#filtro-tipo-trabalhos', 'todos');
+      sincronizar('#filtro-estado-trabalhos', 'todos');
+    }
+    desenhar();
+
+    const linha = $('#lista-trabalhos tbody')?.querySelector(`tr.trabalho[data-id="${CSS.escape(id)}"]`);
+    if (!linha) return false;
+    // Playlist/lote: abre os itens, que é onde está o resultado de cada um.
+    if (['importar-playlist', 'importar-lote'].includes(trabalho.tipo) && !estado.detalhes.has(id)) {
+      const botao = linha.querySelector('[data-acao="itens"]');
+      if (botao) alternarDetalhe(trabalho, botao);
+    }
+    linha.dataset.destaque = 'true';
+    linha.scrollIntoView({ block: 'nearest' });
+    return true;
   }
 
   /* --------------------------------------------------------- montagem */
@@ -904,11 +1085,16 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
     agirEmLote,
     /** Exposto para o painel de resumo marcar a linha correspondente. */
     destacar(id) {
-      const tr = $('#lista-trabalhos')?.querySelector(`tbody tr.trabalho[data-id="${id}"]`);
+      const tr = $('#lista-trabalhos')?.querySelector(`tbody tr.trabalho[data-id="${CSS.escape(id)}"]`);
       if (tr) tr.dataset.destaque = 'true';
     },
+    revelar,
     get itens() { return estado.itens; },
+    esperarAtivo,
     /** Há trabalho em andamento? O polling da aplicação usa isto. */
-    possuiAtivo() { return [...(estado.porIdAnterior?.values() ?? [])].some(t => ['na-fila', 'executando'].includes(t.estado)); },
+    possuiAtivo() {
+      return reativados.size > 0
+        || [...(estado.porIdAnterior?.values() ?? [])].some(t => ['na-fila', 'executando'].includes(t.estado));
+    },
   };
 }

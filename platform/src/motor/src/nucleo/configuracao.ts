@@ -21,6 +21,19 @@ export interface ConfigMotor {
   /** Idiomas de legenda em ordem de preferência (BCP-47). */
   idiomasLegenda: string[];
   ambiente: 'desenvolvimento' | 'teste' | 'producao';
+  /**
+   * Registro em arquivo das chamadas ao provedor de resumos. `verboso` é o
+   * modo temporário de investigação (SPEC 2026-12-21): acrescenta o formato
+   * completo da resposta, o `usage` e os cabeçalhos. `CONTEXTFLOW_LOG_RESUMOS=padrao`
+   * grava só o diagnóstico permanente.
+   */
+  registroResumos: 'padrao' | 'verboso';
+  /**
+   * Captura opcional do texto de raciocínio das respostas sem texto final
+   * (SPEC 2026-12-21, captura). Ligada somente com o valor exato `1` em
+   * `CONTEXTFLOW_SALVAR_RACIOCINIO`; ausente ou outro valor: desligada.
+   */
+  salvarRaciocinio: boolean;
 }
 
 /** Pasta padrão de dados por SO, sem inventar caminho absoluto de projeto. */
@@ -79,5 +92,7 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): ConfigMoto
     pastaInterface: env.CONTEXTFLOW_INTERFACE ?? pastaInterfacePadrao(),
     idiomasLegenda: idiomasLegenda.length > 0 ? idiomasLegenda : ['pt-BR', 'pt', 'en'],
     ambiente,
+    registroResumos: (env.CONTEXTFLOW_LOG_RESUMOS ?? 'verboso').trim().toLowerCase() === 'padrao' ? 'padrao' : 'verboso',
+    salvarRaciocinio: env.CONTEXTFLOW_SALVAR_RACIOCINIO === '1',
   };
 }

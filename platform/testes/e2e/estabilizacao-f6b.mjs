@@ -173,6 +173,13 @@ try {
      await page.locator('#adicionar-resumir').check();
      const aceito = page.waitForResponse(r => r.url().endsWith('/api/trabalhos') && r.request().method() === 'POST');
      await page.locator('#confirmar-adicionar').click();
+     // SPEC f8, fatia 3: o vídeo que já está na Biblioteca é avisado antes de
+     // enfileirar; o segundo clique ("Adicionar mesmo assim") confirma.
+     if (youtubeId === 'resumoauto1') {
+       await page.waitForFunction(() => document.querySelector('#adicionar-resultado').dataset.tipo === 'aviso');
+       assert.equal(await page.locator('#confirmar-adicionar').textContent(), 'Adicionar mesmo assim');
+       await page.locator('#confirmar-adicionar').click();
+     }
      const {dados} = await (await aceito).json();
      const item = page.locator(`.acompanhamento-item[data-id="${dados.id}"][data-estado="concluido"]`);
      await item.waitFor();
@@ -287,6 +294,10 @@ try {
    let antigo;
    app.banco.executarTransacao(() => {
      const marcar = app.banco.db.prepare('UPDATE trabalhos SET estado=?, fase=?, progresso=1, criado_em=?, atualizado_em=? WHERE id=?');
+     // `concluidos` passou a ser "itens com vídeo na Biblioteca": os 67 que
+     // concluíram precisam do vídeo, senão o pai não seria "Parcial".
+     const inserirVideo = app.banco.db.prepare(`INSERT INTO videos(id,youtube_id,titulo,url,estado,criado_em,atualizado_em)
+       VALUES(?,?,?,?,'pronto',?,?)`);
      misto = repo.inserir('importar-lote', {urls:[]});
      marcar.run('falhou','finalizado','2099-01-01','2099-01-01',misto);
      for (let i=0;i<130;i++) {
@@ -294,6 +305,7 @@ try {
        const filho = repo.inserir('importar-video', {titulo:`Vídeo misto ${i}`,posicao:i}, youtubeId, misto);
        const data = new Date(Date.UTC(2005,0,1,0,i)).toISOString();
        marcar.run(i < 67 ? 'concluido' : 'falhou','finalizado',data,data,filho);
+       if (i < 67) inserirVideo.run(`vmist${String(i).padStart(6,'0')}`, youtubeId, `Vídeo misto ${i}`, `https://youtu.be/${youtubeId}`, data, data);
      }
      for (let i=0;i<66;i++) {
        const raiz = repo.inserir('importar-video', {titulo:`Histórico ${i}`});
@@ -309,21 +321,23 @@ try {
    const painel = page.locator(`#itens-trabalho-${misto}`);
    await painel.locator('.item-filho').nth(49).waitFor();
    assert.equal(await painel.locator('.item-filho .selo[data-estado="erro"]').count(), 50);
-   assert.equal(await painel.locator('.contagem-itens-trabalho .selo[data-estado="pronto"]').textContent(), '67 concluídos');
-   const filtro = painel.getByRole('combobox',{name:'Filtrar itens por estado'});
-   await filtro.selectOption('concluido');
+   assert.equal(await painel.locator('.contagem-itens-trabalho .contagem-itens-total').textContent(), '67 de 130 na Biblioteca');
+   assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="adicionado"]').textContent(), '67 adicionados');
+   assert.equal(await painel.locator('.contagem-itens-trabalho [data-resultado="falhou"]').textContent(), '63 falhas');
+   const filtro = painel.getByRole('combobox',{name:'Filtrar itens por resultado'});
+   await filtro.selectOption('adicionado');
    await painel.locator('.item-filho .selo[data-estado="pronto"]').nth(49).waitFor();
    assert.equal(await painel.locator('.item-filho').count(), 50);
    const rota = `**/api/trabalhos/${misto}/itens?*`;
    await page.route(rota, r => {
      const endereco = new URL(r.request().url());
-     endereco.searchParams.delete('estado');
+     endereco.searchParams.delete('resultado');
      return r.continue({ url: endereco.href });
    });
    try {
      await filtro.selectOption('');
      await painel.locator('.item-filho .selo[data-estado="erro"]').nth(49).waitFor();
-     await filtro.selectOption('concluido');
+     await filtro.selectOption('adicionado');
      await painel.locator('.item-filho .selo[data-estado="pronto"]').nth(49).waitFor();
      assert.equal(await painel.locator('.item-filho').count(), 50);
      await painel.getByRole('button',{name:'Mais itens'}).click();

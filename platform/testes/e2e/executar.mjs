@@ -314,7 +314,7 @@ try {
     return true;
   })()`);
   const avisouDuplicata = await esperar(
-    `document.querySelector('#resultado-validacao').textContent.includes('Já está na biblioteca')`, 10000,
+    `document.querySelector('#resultado-validacao').textContent.includes('Já estava na Biblioteca')`, 10000,
   );
   registrar('deduplicação é explicada ao usuário', avisouDuplicata === true);
 

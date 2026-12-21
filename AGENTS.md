@@ -22,6 +22,10 @@ têm precedência sobre notas históricas.
    [execução por fatias](Continuidade%20de%20Projeto/SKILL-execucao-autonoma-por-fatias.md)
    e [memória de projeto](Continuidade%20de%20Projeto/SKILL-memoria-de-projeto.md).
    Use também as skills do ambiente que se aplicarem à tarefa.
+6. Para pré-homologação gravada, leia a
+   [skill de vídeo com Playwright](Continuidade%20de%20Projeto/SKILL%28pre-homologacao-video-playwright%29.md).
+   A gravação depende do pedido vigente do proprietário; vídeo não substitui
+   testes nem aceite humano. Artefatos de vídeo ficam fora do Git.
 
 ## Durante a tarefa e ao entregar
 

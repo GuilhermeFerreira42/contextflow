@@ -10,6 +10,15 @@
   <body>
     <a class="pular-conteudo" href="#conteudo">Pular para o conteúdo</a>
 
+    <!--
+      Versão: aparece quando o motor em execução é anterior a esta interface
+      (a interface é lida do disco; o motor é o processo). Reiniciar resolve.
+    -->
+    <div class="aviso-versao" id="aviso-versao" role="alert" hidden>
+      <strong>O motor em execução é anterior a esta interface.</strong>
+      Reinicie o aplicativo para carregar as duas partes da mesma versão. Até lá, as opções de estilo aparecem, mas a preferência padrão não pode ser lida.
+    </div>
+
     <div class="aplicativo" data-tela="biblioteca" data-barra="expandida">
       <!-- ================================================== barra lateral -->
       <aside class="barra-lateral" id="barra-lateral-id" aria-label="Navegação e organização">
@@ -88,11 +97,11 @@
 
         <!-- ---------------------------------------------------- Biblioteca -->
         <section class="tela" data-tela-nome="biblioteca">
-          <header class="topo-tela">
+          <!-- Sem subtítulo (SPEC f7, item 2): título e ações ficam alinhados na mesma linha. -->
+          <header class="topo-tela topo-tela-sem-descricao">
             <div class="topo-titulo">
               <h1>Biblioteca</h1>
               <span class="pilula-contador" id="contador">—</span>
-              <p class="descricao">Seus vídeos, transcrições e resumos organizados em um só lugar.</p>
             </div>
 
             <div class="topo-acoes">
@@ -106,6 +115,45 @@
                   autocomplete="off"
                 />
               </label>
+
+              <!--
+                Sino de notificações (SPEC f7, item 3): logo após a busca e
+                antes dos demais controles. O painel é filho de `.topo-acoes`
+                e abre ABAIXO da linha de ações, sem cobrir o sino nem a busca.
+              -->
+              <div class="sino-notificacoes">
+                <button
+                  type="button"
+                  class="botao-secundario botao-sino"
+                  id="abrir-notificacoes"
+                  aria-expanded="false"
+                  aria-controls="painel-notificacoes"
+                  aria-label="Notificações"
+                >
+                  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+                  <span class="sino-contador" id="notificacoes-contador" hidden></span>
+                </button>
+              </div>
+
+              <div class="painel-notificacoes" id="painel-notificacoes" role="region" aria-label="Notificações" hidden>
+                <header class="painel-notificacoes-topo">
+                  <h2>Notificações</h2>
+                  <button type="button" class="botao-secundario botao-perigo" id="limpar-notificacoes" hidden>Limpar tudo</button>
+                </header>
+                <!--
+                  SPEC f8, fatia 3: filtros por grupo. Importações = vídeo,
+                  playlist e lote; Resumos = resumo. O número ao lado é a
+                  contagem de não lidas do grupo (some quando é zero).
+                -->
+                <div class="notificacoes-filtros" id="notificacoes-filtros" role="group" aria-label="Filtrar notificações">
+                  <button type="button" class="notificacoes-filtro" data-grupo="todas" aria-pressed="true">Todas <span class="notificacoes-filtro-contagem" hidden></span></button>
+                  <button type="button" class="notificacoes-filtro" data-grupo="importacoes" aria-pressed="false">Importações <span class="notificacoes-filtro-contagem" hidden></span></button>
+                  <button type="button" class="notificacoes-filtro" data-grupo="resumos" aria-pressed="false">Resumos <span class="notificacoes-filtro-contagem" hidden></span></button>
+                </div>
+                <p class="painel-nota" id="notificacoes-aviso" role="status" hidden></p>
+                <ul class="lista-notificacoes" id="lista-notificacoes"></ul>
+                <button type="button" class="botao-secundario" id="mais-notificacoes" hidden>Mostrar mais</button>
+              </div>
 
               <button type="button" class="botao-secundario botao-filtros" id="abrir-filtros" aria-expanded="false">
                 <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M6 12h12"/><path d="M10 19h4"/></svg> Filtros
@@ -157,87 +205,144 @@
               <span>Coleção</span>
               <select id="filtro-colecao"><option value="">Todas</option></select>
             </label>
+            <!--
+              Situação do resumo (múltipla): "Todos" mais as situações que a
+              coluna usa. Ids e rótulos vêm de
+              GET /api/biblioteca/situacoes-resumo; a interface não classifica.
+              O filtro "Resumo" (Com resumo / Sem resumo) foi substituído por
+              este: o critério é a situação da coluna, não a simples presença.
+            -->
+            <fieldset class="filtro-situacoes" id="filtro-situacoes">
+              <legend>Situação do resumo</legend>
+              <div class="filtro-situacoes-opcoes" id="filtro-situacoes-opcoes">
+                <label class="filtro-checkbox"><input type="checkbox" id="filtro-situacoes-todos" data-todos checked /> Todos</label>
+              </div>
+              <p class="filtro-situacoes-erro" id="filtro-situacoes-erro" hidden></p>
+              <button type="button" class="botao-secundario" id="filtro-situacoes-tentar" hidden>Tentar de novo</button>
+            </fieldset>
+            <!--
+              Leitura (SPEC f8, fatia 2): o vídeo é lido ou não lido. O estado
+              é manual — abrir o painel de leitura não marca nada.
+            -->
             <label class="filtro-select">
-              <span>Resumo</span>
-              <select id="filtro-resumo">
+              <span>Leitura</span>
+              <select id="filtro-leitura">
                 <option value="">Todos</option>
-                <option value="com">Com resumo</option>
-                <option value="sem">Sem resumo</option>
+                <option value="nao-lidos">Não lidos</option>
+                <option value="lidos">Lidos</option>
               </select>
             </label>
-          </div>
-
-          <!-- Barra de ferramentas: seleção, colunas, modo -->
-          <div class="barra-ferramentas">
             <!--
-              Hierarquia da barra (ajuste pós-F6, item 7).
-
-              Antes eram 11 botões e um seletor na mesma linha, todos com o
-              mesmo peso. Agora há três grupos visuais:
-
-                1. seleção  — sempre visível; é o estado da lista;
-                2. lote     — SÓ aparece com seleção ativa, agrupado por
-                              assunto (vídeo | coleção), com o destrutivo
-                              separado dos demais;
-                3. aparência — Visualização e densidade, à direita.
-
-              Nenhum controle foi removido. `#nova-colecao` continua aqui e
-              também no painel de lote: é a ação que cria o destino usado pelo
-              seletor ao lado.
+              Período do resumo exibido na grade (coluna "Resumo em"). Os
+              limites são calculados a cada consulta, no fuso de quem está na
+              tela, e enviados ao motor como intervalo semiaberto.
             -->
-            <div class="acoes-lote" id="acoes-biblioteca">
-              <div class="grupo-selecao" role="group" aria-label="Seleção">
-                <span id="contador-selecao" class="contador-selecao" role="status">0 selecionados</span>
-                <button id="selecionar-visiveis" type="button" class="botao-secundario">Selecionar visíveis</button>
-                <button id="limpar-selecao" type="button" class="botao-secundario" disabled>Limpar</button>
-              </div>
-
-              <div class="grupo-lote" id="grupo-lote" hidden>
-                <div class="grupo-lote-bloco" role="group" aria-label="Ações sobre os vídeos selecionados">
-                  <span class="grupo-rotulo">Vídeos</span>
-                  <button id="reimportar-selecao" type="button" class="botao-secundario" disabled>Reimportar</button>
-                  <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
-                       a ação principal confirma com o estilo padrão; a seta
-                       abre o catálogo e permite uma escolha pontual para a
-                       seleção inteira. -->
-                  <div class="botao-dividido" role="group" aria-label="Gerar resumos da seleção">
-                    <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled>Gerar resumos</button>
-                    <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
-                  </div>
-                  <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled>Remover</button>
-                </div>
-
-                <div class="grupo-lote-bloco" role="group" aria-label="Coleções">
-                  <span class="grupo-rotulo">Coleção</span>
-                  <select id="colecao-destino" aria-label="Coleção de destino">
-                    <option value="">Escolha uma coleção</option>
-                  </select>
-                  <button id="adicionar-colecao" type="button" class="botao-secundario" disabled>Adicionar</button>
-                  <button id="desvincular-colecao" type="button" class="botao-secundario" disabled>Retirar</button>
-                  <button id="nova-colecao" type="button" class="botao-secundario">Nova coleção</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="ferramentas-visual">
-              <button type="button" class="botao-secundario" id="abrir-colunas" aria-expanded="false" aria-controls="painel-colunas">
-                <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 4v16"/></svg> Visualização
-              </button>
-              <div class="alternador-modo" role="group" aria-label="Densidade da linha">
-                <button type="button" class="modo-item ativo" data-modo="ampliado" title="Linhas ampliadas">
-                  Ampliado
-                </button>
-                <button type="button" class="modo-item" data-modo="compacto" title="Linhas compactas">
-                  Compacto
-                </button>
-              </div>
+            <label class="filtro-select">
+              <span>Resumo em</span>
+              <select id="filtro-resumo-periodo">
+                <option value="">Qualquer data</option>
+                <option value="hoje">Hoje</option>
+                <option value="ultima-hora">Última hora</option>
+                <option value="intervalo">Intervalo</option>
+              </select>
+            </label>
+            <div class="filtro-intervalo" id="filtro-resumo-intervalo" hidden>
+              <label class="filtro-select">
+                <span>De</span>
+                <input type="date" id="filtro-resumo-de" />
+              </label>
+              <label class="filtro-select">
+                <span>Até</span>
+                <input type="date" id="filtro-resumo-ate" />
+              </label>
             </div>
           </div>
 
-          <!-- Aviso sobre a seleção -->
-          <p id="aviso-selecao" class="contador" hidden>
-            As ações incluem todos os IDs selecionados, inclusive fora do filtro atual.
-          </p>
+          <!--
+            Barra de ferramentas da Biblioteca (SPEC 2026-12-20, grupos 1 e 5).
+
+            Uma linha, quatro grupos separados por divisórias: seleção, ações
+            de vídeo, coleções e visualização. `barra-ferramentas.js` mede a
+            linha e compacta o que for preciso (classes `c1`…`c6` em
+            `#barra-biblioteca`); nenhum controle é removido em nenhum nível.
+
+            As ações de vídeo só aparecem com seleção. "Gerar resumos" e
+            "Reimportar" ficam sempre visíveis e diretos. As coleções são os
+            MESMOS elementos de antes (`#bloco-colecoes`): na linha no nível 0
+            e, do nível 1 em diante, no painel que o botão "Coleções" abre.
+            "Leitura" (SPEC 2026-12-20, grupo 4) abre o menu com as duas
+            escolhas explícitas para a seleção: marcar como lidos ou como não
+            lidos. Os demais comandos continuam onde estão.
+          -->
+          <div class="barra-ferramentas" id="barra-biblioteca" data-nivel="0">
+            <div class="barra-linha" id="barra-linha">
+              <div class="acoes-lote" id="acoes-biblioteca">
+                <div class="grupo-selecao" role="group" aria-label="Seleção">
+                  <span id="contador-selecao" class="contador-selecao" role="status"><span class="contador-selecionados">0 selecionados</span><span class="contador-resultados"> · 0 resultados</span></span>
+                  <button id="selecionar-visiveis" type="button" class="botao-secundario" aria-pressed="false" aria-label="Selecionar todos os resultados" title="Selecionar todos os resultados da consulta, inclusive os que estão fora da tela" data-rotulo-longo="Selecionar todos os resultados" data-rotulo-curto="Selecionar todos" data-rotulo-nivel="2">Selecionar todos os resultados</button>
+                  <button id="limpar-selecao" type="button" class="botao-secundario" disabled>Limpar</button>
+                </div>
+
+                <div class="grupo-lote" id="grupo-lote" hidden>
+                  <div class="grupo-lote-bloco grupo-videos" role="group" aria-label="Ações sobre os vídeos selecionados">
+                    <button id="reimportar-selecao" type="button" class="botao-secundario" disabled aria-label="Reimportar" data-dica="Reimportar" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg><span class="rotulo-acao">Reimportar</span></button>
+                    <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
+                         a ação principal confirma com o estilo padrão; a seta
+                         abre o catálogo e permite uma escolha pontual para a
+                         seleção inteira. -->
+                    <div class="botao-dividido" role="group" aria-label="Gerar resumos da seleção">
+                      <button id="gerar-resumos-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled aria-label="Gerar resumos" data-dica="Gerar resumos" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/></svg><span class="rotulo-acao">Gerar resumos</span></button>
+                      <button id="gerar-resumos-estilo" type="button" class="botao-secundario botao-dividido-seta" disabled><span class="visualmente-oculto">Escolher estilo para gerar resumos</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    </div>
+                    <!-- Leitura em lote (SPEC 2026-12-20, grupo 4): o menu
+                         pede um estado EXPLÍCITO para toda a seleção; nada é
+                         invertido. A escolha é devolvida à grade, que pede a
+                         gravação ao motor. -->
+                    <button id="abrir-leitura" type="button" class="botao-secundario botao-menu" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="menu-leitura-biblioteca" aria-label="Leitura" data-dica="Leitura" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/><path d="m9 8 2 2 4-4"/></svg><span class="rotulo-acao">Leitura</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled aria-label="Remover" data-dica="Remover" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg><span class="rotulo-acao">Remover</span></button>
+                  </div>
+
+                  <div class="grupo-lote-bloco grupo-colecoes" id="bloco-colecoes" role="group" aria-label="Coleções">
+                    <span class="grupo-rotulo">Coleção</span>
+                    <select id="colecao-destino" aria-label="Coleção de destino">
+                      <option value="">Escolha uma coleção</option>
+                    </select>
+                    <button id="adicionar-colecao" type="button" class="botao-secundario" disabled>Adicionar</button>
+                    <button id="desvincular-colecao" type="button" class="botao-secundario" disabled>Retirar</button>
+                    <button id="nova-colecao" type="button" class="botao-secundario">Nova coleção</button>
+                  </div>
+                  <button id="abrir-colecoes" type="button" class="botao-secundario botao-menu" aria-expanded="false" aria-controls="bloco-colecoes">Coleções <span class="seta-para-baixo" aria-hidden="true"></span></button>
+                </div>
+              </div>
+
+              <div class="ferramentas-visual">
+                <button type="button" class="botao-secundario" id="abrir-colunas" aria-expanded="false" aria-controls="painel-colunas" aria-label="Visualização" title="Visualização: colunas, altura das linhas e fonte do resumo">
+                  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 4v16"/></svg>
+                  <span class="rotulo-visualizacao">Visualização</span>
+                </button>
+                <div class="alternador-modo" role="group" aria-label="Densidade da linha">
+                  <button type="button" class="modo-item ativo" data-modo="ampliado" title="Linhas ampliadas" aria-label="Ampliado">
+                    <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 15h10"/></svg>
+                    <span class="rotulo-modo">Ampliado</span>
+                  </button>
+                  <button type="button" class="modo-item" data-modo="compacto" title="Linhas compactas" aria-label="Compacto">
+                    <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/></svg>
+                    <span class="rotulo-modo">Compacto</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <!--
+              Menu "Leitura" (SPEC 2026-12-20, grupo 4). Fora da linha para
+              não entrar na medição da barra; a posição é calculada em JS
+              (`barra-ferramentas.js`), fixa, para caber na área visível.
+            -->
+            <div id="menu-leitura-biblioteca" class="menu-leitura" role="menu" aria-label="Leitura dos vídeos selecionados" hidden>
+              <button type="button" role="menuitem" class="menu-leitura-item" data-lido="true" tabindex="-1">Marcar como lidos</button>
+              <button type="button" role="menuitem" class="menu-leitura-item" data-lido="false" tabindex="-1">Marcar como não lidos</button>
+            </div>
+          </div>
+
           <!--
             Atividade da Biblioteca.
 
@@ -249,6 +354,19 @@
           -->
           <div class="faixa-atividade" id="atividade-biblioteca" role="status" aria-live="polite" hidden></div>
           <p id="resultado-biblioteca" role="status" aria-live="polite"></p>
+          <!--
+            Vídeo que acabou de entrar e não está à vista (SPEC f6, item 4; SPEC
+            f8, fatia 1). O filtro atual o esconde → "Abrir na Biblioteca" abre
+            o painel do vídeo pelo id; ele está só fora da área visível →
+            "Mostrar" leva até a linha. Nada limpa filtros, busca ou ordenação.
+          -->
+          <div id="aviso-entrada-biblioteca" class="aviso-entrada" role="status" aria-live="polite" hidden>
+            <span id="aviso-entrada-texto"></span>
+            <button type="button" class="botao-secundario" id="abrir-entrada-biblioteca" data-acao="abrir-entrada">Abrir na Biblioteca</button>
+            <!-- SPEC f8, fatia 1: vídeo novo fora da área visível. -->
+            <button type="button" class="botao-secundario" id="mostrar-entrada-biblioteca" data-acao="mostrar-entrada" hidden>Mostrar</button>
+            <button type="button" class="botao-icone" id="fechar-aviso-entrada" aria-label="Dispensar aviso" title="Dispensar aviso">✕</button>
+          </div>
 
           <section class="painel-colunas painel-visualizacao" id="painel-colunas" aria-labelledby="titulo-visualizacao" hidden>
             <div class="visualizacao-cabecalho">
@@ -261,10 +379,13 @@
             <div class="visualizacao-grupos">
               <div class="visualizacao-grupo visualizacao-colunas" role="group" aria-labelledby="rotulo-colunas">
                 <div class="visualizacao-colunas-topo">
-                  <h3 class="painel-titulo" id="rotulo-colunas">Colunas visíveis</h3>
-                  <button type="button" class="botao-secundario" id="restaurar-larguras" title="Arraste as divisórias da tabela para ajustar a largura; duplo clique restaura uma coluna">Restaurar larguras</button>
+                  <h3 class="painel-titulo" id="rotulo-colunas">Colunas</h3>
+                  <div class="visualizacao-colunas-acoes">
+                    <button type="button" class="botao-secundario" id="restaurar-ordem" title="Voltar à ordem padrão das colunas; visibilidade e larguras não mudam">Restaurar ordem padrão</button>
+                    <button type="button" class="botao-secundario" id="restaurar-larguras" title="Arraste as divisórias da tabela para ajustar a largura; duplo clique restaura uma coluna">Restaurar larguras</button>
+                  </div>
                 </div>
-                <div class="colunas-lista" id="colunas-lista"></div>
+                <div class="colunas-lista" id="colunas-lista" role="list" aria-labelledby="rotulo-colunas"></div>
               </div>
               <div class="visualizacao-grupo ajuste-altura" id="ajuste-altura">
                 <label class="painel-titulo" for="altura-linhas">Altura das linhas</label>
@@ -303,7 +424,7 @@
                     <input
                       id="selecao-visivel"
                       type="checkbox"
-                      aria-label="Selecionar todos os vídeos visíveis"
+                      aria-label="Selecionar todos os resultados"
                     />
                   </th>
                   <th scope="col" data-ordenacao="titulo" data-coluna="titulo">
@@ -323,6 +444,11 @@
                   </th>
                   <th scope="col" data-ordenacao="resumo" data-coluna="resumo">
                     <button type="button">Conteúdo do resumo <span class="seta-ordenacao" aria-hidden="true"></span></button>
+                  </th>
+                  <!-- SPEC f8, fatia 2: quando o resumo exibido na grade ficou
+                       pronto. Valor gravado no banco (videos.resumo_em). -->
+                  <th scope="col" data-ordenacao="resumo_em" data-coluna="resumo-em">
+                    <button type="button">Resumo em <span class="seta-ordenacao" aria-hidden="true"></span></button>
                   </th>
                   <!-- A célula mostra o ESTADO do resumo (Pronto / Gerando /
                        Sem resumo / Falhou). O cabeçalho dizia só "Resumo", o
@@ -344,6 +470,11 @@
             <div id="sentinela-biblioteca" aria-hidden="true"></div>
           </div>
           <p id="carregamento-biblioteca" class="contador" role="status"></p>
+          <!--
+            Aviso das ações de leitura (SPEC 2026-12-20): flutuante sobre a
+            grade, sem ocupar espaço e sem empurrar a lista; some sozinho.
+          -->
+          <div id="aviso-leitura" class="aviso-leitura" role="status"></div>
 
           <!-- Diálogos existentes -->
           <dialog id="confirmar-remocao" aria-labelledby="titulo-remocao">
@@ -515,6 +646,17 @@
             </div>
           </header>
           <dl class="lista-config" id="lista-config"></dl>
+
+          <h2 class="subtitulo">Notificações</h2>
+          <p class="painel-nota">O sino ao lado da busca da Biblioteca reúne o que terminou: importações, playlists, lotes e resumos. Aqui você decide o que acontece com a notificação depois de abri-la.</p>
+          <label class="filtro-select">Depois de abrir
+            <select id="notificacoes-preferencia">
+              <option value="manter">Manter após abrir</option>
+              <option value="remover">Remover após abrir</option>
+            </select>
+          </label>
+          <p id="notificacoes-preferencia-resultado" class="painel-nota" role="status" aria-live="polite"></p>
+
           <h2 class="subtitulo">Resumos por IA</h2>
           <p class="painel-nota">Escolha seu provedor e modelo. A geração só começa após conferir e confirmar a estimativa.</p>
           <form id="formulario-ia" class="formulario-ia">
@@ -533,6 +675,18 @@
             </label>
             <p id="ia-estilo-erro" class="ia-linha-inteira resultado-validacao" role="alert" hidden></p>
             <button type="button" class="botao-secundario ia-linha-inteira" id="ia-estilo-tentar" hidden>Tentar de novo</button>
+            <!-- Preferência global "Raciocínio nos resumos" (SPEC 2026-12-21).
+                 Salva na hora, como o estilo padrão. "Desativar raciocínio" só
+                 tem efeito com o contrato configurado no proxy LiteLLM; o motor
+                 verifica o contrato antes de qualquer chamada de geração. -->
+            <label class="ia-linha-inteira">Raciocínio nos resumos
+              <select id="ia-raciocinio">
+                <option value="padrao">Padrão do provedor</option>
+                <option value="desativar">Desativar raciocínio</option>
+              </select>
+              <small id="ia-raciocinio-nota"></small>
+            </label>
+            <p id="ia-raciocinio-erro" class="ia-linha-inteira resultado-validacao" role="alert" hidden></p>
             <label>Versão do prompt<input id="ia-versao" value="v1" required maxlength="40" /></label>
             <label>Contexto (tokens)<input id="ia-contexto" type="number" min="2048" max="1000000" value="16384" required /></label>
             <label class="ia-linha-inteira">Prompt<textarea id="ia-prompt" rows="5" required maxlength="20000" placeholder="Escreva suas instruções personalizadas para o resumo."></textarea><small>Comando do estilo Personalizado: os outros estilos usam as instruções próprias do catálogo. A transcrição é incluída automaticamente. Use {transcricao} para escolher sua posição. Após configurar o provedor, o comando é salvo automaticamente.</small></label>
@@ -633,6 +787,9 @@
                 <!-- Botão dividido (SPEC f6-estilo-padrao-e-selecao-resumos):
                      a ação principal usa o estilo padrão; a seta abre o
                      catálogo para uma escolha pontual deste vídeo. -->
+                <!-- SPEC f8, fatia 2: marcar/desmarcar leitura. Abrir o painel
+                     não marca nada; o estado é só o que o usuário registra. -->
+                <button type="button" class="botao-secundario" id="painel-lido">Marcar como lido</button>
                 <div class="botao-dividido" role="group" aria-label="Gerar resumo deste vídeo">
                   <button type="button" class="botao-secundario botao-dividido-principal" id="painel-resumir">Gerar resumo</button>
                   <button type="button" class="botao-secundario botao-dividido-seta" id="painel-resumir-estilo"><span class="visualmente-oculto">Escolher estilo para gerar resumo</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
@@ -779,6 +936,7 @@
     <dialog id="dialogo-resumos" class="dialogo-resumos" aria-labelledby="resumos-titulo">
       <h2 id="resumos-titulo">Gerar resumos</h2>
       <p id="resumos-estilo" class="painel-nota"></p>
+      <p id="resumos-raciocinio" class="painel-nota"></p>
       <p id="resumos-resumo" class="painel-nota"></p>
       <p id="resumos-custo" role="status" aria-live="polite"></p>
       <ul id="resumos-itens"></ul>

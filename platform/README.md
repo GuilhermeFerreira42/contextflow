@@ -32,8 +32,18 @@ npm run verificar      # fumaça: sobe o motor, checa endpoints, derruba
 As suítes Playwright por tema ficam em `npm run test:e2e:<nome>`:
 `refinamentos`, `resumos`, `estilos`, `leitura`, `pos-f6`, `miniatura`, `capas`,
 `visualizacao`, `estabilizacao`, `estilo-padrao` (SPEC
-`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`) e `revisao` (SPEC
-`docs/specs/f6-revisao-biblioteca-importacoes.md`). Todas precisam de um
+`docs/specs/f6-estilo-padrao-e-selecao-resumos.md`), `revisao` (SPEC
+`docs/specs/f6-revisao-biblioteca-importacoes.md`), `resultado-importacao`,
+`estilos-recuperacao`, `filtro-situacao`, `ordem-colunas`, `ordenacao-titulo`
+(SPEC `docs/specs/f6-ajustes-ordem-ordenacao-situacao.md`) e, da entrega de
+18/12/2026, `selecao-resultados` e `notificacoes` (SPEC
+`docs/specs/f7-selecao-resultados-notificacoes.md`) e, de 19/12/2026,
+`atualizacao-biblioteca` (SPEC
+`docs/specs/f8-atualizacao-biblioteca-por-linha.md`), `estado-leitura` (SPEC
+`docs/specs/f8-estado-de-leitura-e-resumo-em.md`) e `duplicados-e-notificacoes`
+(SPEC `docs/specs/f8-duplicado-e-notificacoes-separadas.md`). `ordem-colunas` cobre
+também o arrasto da linha e do cabeçalho (SPEC
+`docs/specs/f8-arrastar-colunas.md`; 16 cenários). Todas precisam de um
 Chromium acessível em `CHROME_BIN`; `CONTEXTFLOW_EVIDENCIAS` aponta a pasta de
 capturas.
 
@@ -70,7 +80,7 @@ src/
 ├── compartilhado/   # tipos e contratos — usado por motor e interface
 ├── motor/           # API HTTP + regras de negócio (Node.js)
 │   ├── nucleo/      # bootstrap, config, logging, erros
-│   ├── modulos/     # biblioteca, ingestao, trabalhos, resumos, configuracao
+│   ├── modulos/     # biblioteca, ingestao, trabalhos, resumos, configuracao, notificacoes
 │   ├── persistencia/
 │   └── integracoes/ # yt-dlp, provedores de IA
 ├── interface/       # frontend web local servido pelo motor
@@ -117,6 +127,38 @@ variável de ambiente e com padrão por sistema operacional:
 | `CONTEXTFLOW_YTDLP_TIMEOUT` | `60000` | tempo máximo por operação (ms) |
 | `CONTEXTFLOW_IDIOMAS` | `pt-BR,pt,en` | ordem de preferência das legendas |
 | `CONTEXTFLOW_CONCORRENCIA` | `2` | máximo de operações de importação em paralelo (inteiro positivo) |
+| `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
+| `CONTEXTFLOW_LOG_RESUMOS` | `verboso` | registro das chamadas ao provedor de resumos: `padrao` grava só o diagnóstico; `verboso` acrescenta formato completo, `usage` e cabeçalhos (modo temporário de investigação) |
+| `CONTEXTFLOW_SALVAR_RACIOCINIO` | desligada | com o valor exato `1`, grava o texto de raciocínio das respostas sem texto final em `<pasta de dados>/logs/raciocinio-*.txt` (investigação temporária; ver a seção abaixo) |
+
+## Registro das chamadas ao provedor de resumos
+
+Cada chamada ao provedor de IA gera uma linha JSON em
+`<pasta de dados>/logs/resumos.jsonl` (a mesma pasta do banco), com metadados
+técnicos: provedor, modelo, preferência de raciocínio, dados do pedido (bytes
+do prompt, limite de saída, ordem e etapa), duração, status, `finish_reason`,
+presença e tamanho do texto e do raciocínio, uso, formato da resposta (nomes
+das chaves), destino do proxy, retentativas, fallbacks, resultado e código.
+O arquivo nunca recebe transcrição, prompt, raciocínio, texto da resposta nem
+credenciais. Ao atingir 5 MiB, vira `resumos.jsonl.1`.
+
+`CONTEXTFLOW_LOG_RESUMOS=padrao` mantém só esse conteúdo. O padrão atual
+(`verboso`) é um modo temporário de investigação: acrescenta `detalhe` com o
+formato completo da resposta (caminhos com tipo e tamanho, sem valores), o
+`usage` e os cabeçalhos da resposta (sensíveis redigidos).
+
+## Captura do raciocínio (investigação temporária)
+
+Com `CONTEXTFLOW_SALVAR_RACIOCINIO=1`, cada resposta classificada
+`so_raciocinio` (HTTP 200 sem texto final) grava um arquivo
+`<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt` com o
+texto de `choices[0].message.reasoning_content` — ou, se esse campo não vier,
+de `message.reasoning` — sem alteração. O arquivo recebe só esse texto; a
+chave configurada, se aparecer nele, vira `[redigido]`. O console avisa ao
+iniciar que a captura está ligada e em qual pasta. Classificação, erro,
+repetições, o que vai para a Biblioteca e o `resumos.jsonl` não mudam.
+Qualquer outro valor, ou a ausência da variável, deixa tudo como antes. O
+arquivo pode conter trechos da transcrição: não o copie para o repositório.
 
 ## Fila, retomada e backups
 
@@ -134,7 +176,10 @@ Ao migrar uma base existente, o próprio SQLite cria snapshot consistente em
 conteúdo do WAL; falha de backup impede a migração. Preserve banco e backups fora
 do Git. Rollback de F4 para F3 remove histórico da fila, preservando conteúdo;
 detalhes e provas em `../docs/specs/f4-trabalhos.md`.
-| `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
+
+A migração 8 cria a tabela `notificacoes` (avisos de término de importação e de
+resumo). "Limpar tudo" no painel de notificações remove só as notificações:
+vídeos, resumos, coleções e histórico de trabalhos não são apagados.
 
 Ver `../docs/specs/` para o contrato de cada fatia e
 `../docs/estado-atual.md` para o que já está pronto.

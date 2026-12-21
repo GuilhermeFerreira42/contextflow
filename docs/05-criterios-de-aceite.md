@@ -20,6 +20,34 @@
 
 ## Status de execução (atualizado a cada fatia)
 
+**F7 do pedido: seleção de todos os resultados, subtítulo e notificações (base
+`6ce8dcb`, Linux, 18/12/2026):** SPEC
+`specs/f7-selecao-resultados-notificacoes.md` implementada em `3bfbc90` (SPEC),
+`2beb8bf` (subtítulo), `3120426` (seleção), `d80d151` (notificações no motor),
+`34fd0d7` (alinhamento de testes), `9e66b0d` (notificações na interface e
+módulos), `c892de3` e `1463204` (testes), na branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; sem PR. 390 testes aprovados e
+nenhum ignorado; 19 suítes E2E aprovadas (222 cenários), entre elas as novas
+`test:e2e:selecao-resultados` (15/15) e `test:e2e:notificacoes` (13/13);
+typecheck, build e fumaça aprovados. Provedor HTTP controlado e ingestão
+simulada; nenhum serviço real; Chromium headless 141; Windows não executado.
+Vídeo de pré-homologação e evidências fora do Git, em
+`../Continuidade de Projeto/prehomologacao-f7-2026-12-18/`. Aceite humano
+pendente. Falhas encontradas, limites e observações fora do escopo: SPEC (§9) e
+`estado-atual.md`.
+
+**Regressão de estilos, filtros, colunas e importações (base `be4f903`, Linux,
+18/12/2026):** SPEC `specs/f6-regressao-estilos-filtros-colunas-importacoes.md`
+implementada em `1a9ee48` (SPEC e fatias 1 a 3), `1171e4e` (fatia 4), `bcf9780`
+(corridas da interface) e `a0449d7` (fatia 5), na branch
+`arena/031ac07a-contextflow`. 351 testes aprovados e nenhum ignorado, 57/57 CDP e
+as 16 suítes E2E aprovadas (187 cenários), entre elas as novas
+`test:e2e:resultado-importacao` (8/8), `test:e2e:estilos-recuperacao` (9/9),
+`test:e2e:filtro-situacao` (9/9) e `test:e2e:ordem-colunas` (10/10); typecheck,
+build e nove verificações de fumaça aprovados. Provedor HTTP controlado e
+ingestão simulada; nenhum serviço real; Chromium headless 141. Branch não enviada
+ao GitHub. Evidências em `../Continuidade de Projeto/revisao-f6-2026-12-18/`.
+
 **Revisão da Biblioteca e de Importações (base `e4dd546`, Linux, 17/12/2026):** SPEC
 `specs/f6-revisao-biblioteca-importacoes.md` implementada em `6c99999` (motor),
 `a516f77` (proteção do estilo padrão), `1d285f3` (interface) e `81447a9`
@@ -146,7 +174,7 @@ identificada na árvore local. Homologação humana continua separada.
 | U2 | Colunas ocultam/exibem e a escolha persiste | ✅ |
 | U3 | Modo compacto reduz a altura real da linha | ✅ |
 | U4 | Ordenação por título/canal/data pelo cabeçalho | ✅ |
-| U5 | Filtros de estado, canal, playlist, coleção e "com resumo" | ✅ |
+| U5 | Filtros de estado, canal, playlist, coleção e situação do resumo (desde 18/12/2026; antes, "com resumo") | ✅ |
 | U6 | Painel abre com dados completos, resumo e transcrição | ✅ |
 | U7 | Fechar o painel preserva busca, filtros e posição | ✅ |
 | U8 | Árvore lista canais, playlists, datas e coleções | ✅ |
@@ -188,7 +216,7 @@ descartáveis, provedor HTTP controlado e ingestão simulada.
 
 | # | Cenário da SPEC | Status |
 |---|---|---|
-| R1 | Filtro de resumo: Todos, Com resumo, Sem resumo (pendente e falha contam); combina com outro filtro; vale para o conjunto inteiro | ✅ aprovado |
+| R1 | Filtro de resumo: Todos, Com resumo, Sem resumo (pendente e falha contam); combina com outro filtro; vale para o conjunto inteiro | ✅ aprovado em 17/12; **substituído em 18/12** pelo filtro de situação do resumo (S7 e S8) |
 | R2 | Limpar filtros ao lado de Filtros: painel fechado, recorte da barra lateral e busca; seleção preservada | ✅ aprovado |
 | R3 | Coluna de seleção não ordena | ✅ aprovado |
 | R4 | Ordenação nos sete cabeçalhos, nas duas direções, sobre mais de uma página; indicador visível; vazias no fim | ✅ aprovado |
@@ -200,6 +228,32 @@ descartáveis, provedor HTTP controlado e ingestão simulada.
 | R10 | Só a leitura de estilos mais recente escreve no cache | ✅ aprovado |
 | — | Exceções JavaScript na página | ✅ nenhuma |
 | — | **Aceite do proprietário** | ⬜ **pendente** |
+
+### Aceite da SPEC dos ajustes da revisão F6 (18/12/2026)
+
+Cenários da SPEC `specs/f6-ajustes-ordem-ordenacao-situacao.md`, executados em
+Chromium real (Linux, headless 141), com aplicação e SQLite descartáveis,
+provedor HTTP controlado e ingestão simulada.
+
+| # | Cenário | Teste | Status |
+|---|---|---|---|
+| S1 | Ordem por arraste e por botões (clique, teclado e toque) | `ordem-colunas` | ✅ aprovado |
+| S2 | Persistência: navegar, recarregar, reabrir o painel | `ordem-colunas` | ✅ aprovado |
+| S3 | Ocultar e mostrar: posição e largura mantidas | `ordem-colunas` | ✅ aprovado |
+| S4 | "Restaurar ordem padrão": só a ordem volta | `ordem-colunas` | ✅ aprovado |
+| S5 | Título nas duas direções, com mais de uma página: seta visível e `aria-sort` | `ordenacao-titulo` | ✅ aprovado |
+| S6 | Independência: ordenar, mover coluna e redimensionar não se desfazem | `ordenacao-titulo` | ✅ aprovado |
+| S7 | Cada situação combinada com canal e busca, sobre o conjunto inteiro | `filtro-situacao` | ✅ aprovado |
+| S8 | Coerência: selo da linha = situação filtrada = contagem; chip "Situação do resumo: …" | `filtro-situacao` | ✅ aprovado |
+| S9 | Preservação: seleção, leitura e virtualizador ao mudar filtros, ordenar e mover | `filtro-situacao`, `ordenacao-titulo`, `ordem-colunas` | ✅ aprovado |
+| S10 | 1440×1000 e 390×844, com e sem trabalho ativo: sem controles sobrepostos, sem rolagem horizontal | `ordem-colunas`, `filtro-situacao`, `ordenacao-titulo` | ✅ aprovado |
+| — | Exceções JavaScript na página | todas | ✅ nenhuma |
+| — | **Aceite do proprietário** | — | ⬜ **pendente** |
+
+O painel de leitura é modal: com ele aberto, filtros e cabeçalhos ficam atrás
+dele. Em S9, "leitura preservada" é conferida como no teste de ordem das
+colunas: depois de mudar os filtros com linhas marcadas, o painel do vídeo
+marcado abre com o resumo e fechar não mexe na lista.
 
 ### O que a F3 mudou nesta matriz
 

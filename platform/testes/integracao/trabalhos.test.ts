@@ -278,7 +278,10 @@ test('lote deduplica filhos, termina com concorrência 1 e agrega ausência de l
     assert.equal(r.resposta.status, 202);
     const fim = await a.terminal(r.corpo.dados.id);
     assert.equal(fim.estado, 'concluido');
-    assert.deepEqual(fim.contadores, { total: 2, concluidos: 2, falhos: 0, cancelados: 0, semLegenda: 1 });
+    assert.deepEqual(fim.contadores, {
+        total: 2, naFila: 0, executando: 0, adicionados: 1, jaExistentes: 0, atualizados: 0,
+        semLegenda: 1, falhos: 0, cancelados: 0, concluidos: 2,
+    });
 });
 test('playlist reconcilia duplicatas, mantém indisponível por item e retry não redescobre manifesto fechado', async (t) => {
     const a = await ambiente(t);

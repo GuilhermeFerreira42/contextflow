@@ -139,12 +139,16 @@ try {
    * miniatura ao redesenhar a linha e, por um quadro, ela fica 1px mais
    * alta (comportamento anterior a esta fatia); a medida vale para a linha
    * assentada.
+   *
+   * A linha é procurada a cada quadro, não guardada: uma nova consulta
+   * (recarregar, filtro) refaz as linhas do virtualizador e a referência
+   * antiga ficaria solta, medindo zero. Sem linha na tela, a medida é -1.
    */
   const esperarEstabilidade = id => page.evaluate(id => new Promise((ok, falha) => {
-    const tr = document.querySelector(`tr[data-id="${id}"]`);
-    let anterior = -1, iguais = 0, quadros = 0;
+    let anterior = -2, iguais = 0, quadros = 0;
     const passo = () => {
-      const h = tr.getBoundingClientRect().height;
+      const tr = document.querySelector(`tr[data-id="${id}"]`);
+      const h = tr ? tr.getBoundingClientRect().height : -1;
       iguais = h === anterior ? iguais + 1 : 0;
       anterior = h;
       if (iguais >= 3) ok(h);
@@ -195,6 +199,7 @@ try {
   await esperarRegiao(idDe(1));
 
   await teste('Roda percorre a célula até o trecho final, sem abrir o painel e sem alterar a altura da linha', async () => {
+    await esperarEstabilidade(idDe(1));
     const antes = await estado(idDe(1));
     assert.equal(antes.rolagem, true);
     assert.equal(antes.alturaLinha, 136);
@@ -319,7 +324,7 @@ try {
     await page.locator(`tr[data-id="${idDe(2)}"] .ver-mais`).click();
     await page.locator('#painel-leitura').waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.querySelector('#painel-resumo').textContent.includes('FIM-RECONHECIVEL-LG02'));
-    assert.equal((await estado(idDe(2))).alturaLinha, 136, 'abrir o painel não estica a linha');
+    assert.equal(await esperarEstabilidade(idDe(2)), 136, 'abrir o painel não estica a linha');
     await page.locator('#fechar-painel').click();
   });
 
@@ -342,12 +347,15 @@ try {
   });
 
   await teste('Falha de leitura: erro recuperável, sem esticar a linha', async () => {
-    const rota = `**/api/biblioteca/${idDe(4)}/resumo`;
+    // O painel de leitura pede `?desatualizado=1` (SPEC f8, fatia 1): o
+    // padrão cobre a URL da grade e a do painel, com ou sem consulta.
+    const rota = `**/api/biblioteca/${idDe(4)}/resumo*`;
     await page.route(rota, r => r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, erro: { codigo: 'indisponivel', mensagem: 'Falha controlada.' } }) }));
     await page.reload();
     await page.waitForFunction(() => document.querySelector('tr[data-id="lg-04"] .resumo-falha'));
     assert.equal(await page.locator('tr[data-id="lg-04"] .resumo-falha').innerText(), 'Não foi possível carregar o resumo.');
-    assert.equal((await estado(idDe(4))).alturaLinha, 136);
+    // Mede a linha assentada: ao redesenhar a miniatura ela fica 1px mais alta por um quadro.
+    assert.equal(await esperarEstabilidade(idDe(4)), 136, 'a falha não estica a linha');
     await page.screenshot({ path: join(evidencia, '04-falha-recuperavel.png') });
     await page.locator('tr[data-id="lg-04"] .resumo-acao', { hasText: 'tentar de novo' }).click();
     await page.waitForFunction(() => document.querySelector('tr[data-id="lg-04"] .resumo-falha'));
@@ -471,7 +479,7 @@ try {
     await page.waitForTimeout(300);
     await esperarRegiao(idDe(2));
     const e = await estado(idDe(2));
-    assert.equal(e.alturaLinha, 136);
+    assert.equal(await esperarEstabilidade(idDe(2)), 136, 'a linha assentada mantém a altura');
     await regiao(idDe(2)).focus();
     await page.keyboard.press('End');
     await page.waitForFunction(() => { const r = document.querySelector('tr[data-id="lg-02"] .resumo-linha'); return r.scrollTop + r.clientHeight >= r.scrollHeight - 1; });

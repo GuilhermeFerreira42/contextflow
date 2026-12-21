@@ -14,6 +14,12 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
   let focoAnterior = null;
   let colecoes = [];
   let sessao = 0;
+  /*
+   * SPEC f8, fatia 3: a URL atual já foi avisada como "está na Biblioteca" e o
+   * usuário pediu para adicionar mesmo assim. Zera quando a URL muda, o tipo
+   * muda ou a janela reabre.
+   */
+  let confirmado = false;
   // Estilos lidos para este envio: `null` até a leitura concluir.
   let catalogo = null;
   let leitura = Promise.resolve();
@@ -68,13 +74,20 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     seletor.replaceChildren(new Option('Carregando…', ''));
     leitura = (async () => {
       try {
-        const { estilos: lista, padrao } = await estilos.garantir({ forcar: true });
+        const { estilos: lista, padrao, motivo } = await estilos.garantir({ forcar: true });
         if (envio !== sessao) return;
         catalogo = lista;
-        seletor.replaceChildren(...lista.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; }));
-        seletor.value = lista.some(e => e.id === padrao) ? padrao : lista[0].id;
+        const opcoes = lista.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; });
+        // Sem padrão legível, as opções continuam e nada vem pré-selecionado.
+        const temPadrao = lista.some(e => e.id === padrao);
+        if (!temPadrao) opcoes.unshift(new Option('Escolha um estilo…', ''));
+        seletor.replaceChildren(...opcoes);
+        seletor.value = temPadrao ? padrao : '';
         seletor.disabled = false;
-        $('#adicionar-estilo-nota').textContent = `Padrão atual: ${lista.find(e => e.id === seletor.value)?.rotulo ?? seletor.value}. A escolha vale só para este envio.`;
+        $('#adicionar-estilo-nota').textContent = temPadrao
+          ? `Padrão atual: ${lista.find(e => e.id === padrao).rotulo}. A escolha vale só para este envio.`
+          : `Não foi possível identificar o estilo padrão: ${motivo} Escolha um estilo para este envio.`;
+        $('#adicionar-estilo-tentar').hidden = temPadrao;
       } catch (falha) {
         if (envio !== sessao) return;
         catalogo = null;
@@ -118,11 +131,22 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     botao.textContent = rotulo ?? botao.dataset.rotuloOriginal;
   }
 
+  /** O aviso de "já está na Biblioteca" só vale para a URL que o produziu. */
+  function limparConfirmacao() {
+    confirmado = false;
+    const botao = $('#confirmar-adicionar');
+    if (botao?.dataset.estado === 'confirmar') {
+      estadoBotao(null);
+      avisar('', null);
+    }
+  }
+
   function abrir() {
     sessao++;
     focoAnterior = document.activeElement;
     fundo.hidden = false;
     document.body.style.overflow = 'hidden';
+    confirmado = false;
     avisar('', null);
     estadoBotao(null);
     $('#confirmar-adicionar').disabled = false;
@@ -203,6 +227,29 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     botao.disabled = true;
     estadoBotao('enviando', 'Enviando…');
     avisar('Enviando para a fila…', 'pendente');
+
+    /*
+     * SPEC f8, fatia 3: vídeo que já está na Biblioteca. A janela pergunta ao
+     * motor ANTES de enfileirar (leitura local, sem rede): o primeiro envio só
+     * avisa e o botão passa a "Adicionar mesmo assim"; o segundo envio
+     * enfileira. Sem resposta, o envio segue — quem decide o resultado é a
+     * importação.
+     */
+    if (tipo === 'importar-video' && !confirmado) {
+      let existente = null;
+      try {
+        existente = await api('/api/ingestao/validar', { method: 'POST', body: JSON.stringify({ url }) });
+      } catch { /* a importação decide */ }
+      if (envio !== sessao) return;
+      if (existente?.jaExiste) {
+        confirmado = true;
+        botao.disabled = false;
+        estadoBotao('confirmar', 'Adicionar mesmo assim');
+        avisar(`Este vídeo já está na Biblioteca${existente.titulo ? `: “${existente.titulo}”` : ''}.`, 'aviso');
+        return;
+      }
+    }
+
     let estilo;
     try {
       estilo = await estiloDoEnvio();
@@ -314,6 +361,7 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     $('#adicionar-url').addEventListener('input', () => {
       const tipo = detectarTipo($('#adicionar-url').value.trim());
       if (tipo) $('#adicionar-tipo').value = tipo;
+      limparConfirmacao();
     });
 
     // A geração vale para vídeo, playlist e lista; o estilo só aparece marcado.
@@ -326,6 +374,7 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
 
     // Espelha a opção no formulário clássico de Importações.
     $('#adicionar-tipo').addEventListener('change', () => {
+      limparConfirmacao();
       const tipo = $('#adicionar-tipo').value;
       const texto = tipo === 'importar-playlist' ? 'Adicionar playlist' : 'Adicionar vídeo';
       $('#confirmar-adicionar').textContent = texto;

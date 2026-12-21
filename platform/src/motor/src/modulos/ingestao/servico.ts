@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import type { OrigemTranscricao, Video } from '@contextflow/compartilhado';
+import type { EfeitoImportacao, OrigemTranscricao, Video } from '@contextflow/compartilhado';
 import { ErroDominio, ErroValidacao } from '../../nucleo/erros.ts';
 import type { ExecutorYtdlp, LegendaBaixada, MetadadosYtdlp } from '../../integracoes/ytdlp.ts';
 import type { RepositorioBiblioteca } from '../biblioteca/repositorio.ts';
@@ -39,6 +39,13 @@ export interface ResultadoIngestao {
   transcricao: TranscricaoResumo;
   /** Falso quando o vídeo já existia: a importação foi uma reapresentação. */
   criado: boolean;
+  /**
+   * Efeito real sobre o vídeo: `adicionado` (criado por esta importação),
+   * `atualizado` (já existia e teve metadados/transcrição gravados) ou
+   * `ja-existente` (já existia e nada foi alterado). É o que separa
+   * "reapresentação" de "atualização" na classificação do resultado.
+   */
+  efeito: EfeitoImportacao;
   resumoAutomatico?: { trabalhoId?: string; mensagem?: string };
 }
 
@@ -50,6 +57,12 @@ export interface ExecucaoIngestao {
   marcarErro?: (video: Video) => void;
   persistirResultado?: (video: Video, transcricao: TranscricaoGravavel, resultado: ResultadoIngestao) => void;
   retomar?: boolean;
+  /**
+   * Recuperação pedida explicitamente ("Repetir" num item `sem-legenda`):
+   * busca a legenda de novo mesmo quando o vídeo já era conhecido por não ter
+   * legenda. Sem isto, repetir um item sem legenda não faria nada.
+   */
+  forcarLegenda?: boolean;
 }
 
 export interface ServicoIngestao {
@@ -145,7 +158,12 @@ export class ServicoIngestaoReal implements ServicoIngestao {
     const existente = await this.#repositorio.porYoutubeId(youtubeId);
     if (existente) {
       const transcricao = await this.#transcricoes.porVideo(existente.id);
-      if (transcricao && !(execucao.retomar && transcricao.estado !== 'pronta' && transcricao.codigoMotivo !== 'sem_legenda')) {
+      // Legenda ausente é um fato conhecido: reapresentar o vídeo não busca de
+      // novo (não custa rede à toa). A recuperação explícita (`forcarLegenda`)
+      // é a exceção — a legenda pode ter sido publicada depois.
+      const refazer = execucao.retomar && transcricao?.estado !== 'pronta'
+        && (transcricao?.codigoMotivo !== 'sem_legenda' || execucao.forcarLegenda === true);
+      if (transcricao && !refazer) {
         return {
           video: existente,
           transcricao: {
@@ -157,6 +175,7 @@ export class ServicoIngestaoReal implements ServicoIngestao {
             ...(transcricao.codigoMotivo && transcricao.codigoMotivo !== 'sem_legenda' ? { erroCodigo: transcricao.codigoMotivo } : {}),
           },
           criado: false,
+          efeito: 'ja-existente',
         };
       }
       // Existe sem transcrição (importação antiga da F2): completa agora.
@@ -265,7 +284,7 @@ export class ServicoIngestaoReal implements ServicoIngestao {
       motivo: motivoLegenda, codigoMotivo, segmentos: legenda?.segmentos ?? [], atualizadoEm: agora,
     };
     const resultado: ResultadoIngestao = {
-      video: atualizado, criado,
+      video: atualizado, criado, efeito: criado ? 'adicionado' : 'atualizado',
       transcricao: { idioma: gravavel.idioma, origem: gravavel.origem,
         estado: legenda ? 'pronta' : 'indisponivel', quantidadeSegmentos: gravavel.segmentos.length,
         motivo: motivoLegenda, ...(codigoMotivo && codigoMotivo !== 'sem_legenda' ? { erroCodigo: codigoMotivo, erroHttp } : {}) },

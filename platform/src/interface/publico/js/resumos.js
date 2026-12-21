@@ -1,4 +1,20 @@
 /** Configuração, estimativa e histórico; a fonte de verdade permanece no motor. */
+
+/**
+ * Versão do contrato de estilos que esta interface espera do motor (espelho de
+ * `estilos.ts`). O motor a publica no `<meta name="contextflow-contrato">` do
+ * HTML que serve e em `GET /api/resumos/estilos`.
+ */
+export const CONTRATO_ESTILOS = 2;
+
+/**
+ * O motor em execução é anterior a esta interface? A interface é lida do disco
+ * a cada requisição; o motor é o processo. Um processo antigo não conhece a
+ * preferência de estilo padrão, e sem este aviso a interface parecia quebrada.
+ */
+export function motorDesatualizado() {
+  return Number(document.querySelector('meta[name="contextflow-contrato"]')?.content) !== CONTRATO_ESTILOS;
+}
 export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   const $ = seletor => document.querySelector(seletor);
   const dialogo = $('#dialogo-resumos');
@@ -9,46 +25,72 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   let configurada = false, timerPrompt, revisao = 0, outrosAlterados = false;
   let gravacaoPrompt = Promise.resolve();
   let gravacaoEstilo = Promise.resolve();
+  // Preferência "Raciocínio nos resumos" (SPEC 2026-12-21): `null` = ainda
+  // desconhecida (sem provedor salvo, ou motor em execução anterior a esta
+  // interface, que não devolve o campo).
+  let preferenciaRaciocinio = null;
+  let gravacaoRaciocinio = Promise.resolve();
+  const ROTULOS_RACIOCINIO = { padrao: 'Padrão do provedor', desativar: 'Desativar raciocínio' };
+  const preferenciaConhecida = valor => valor === 'padrao' || valor === 'desativar';
+  const NOTA_RACIOCINIO = '"Padrão do provedor" deixa o modelo decidir se raciocina. "Desativar raciocínio" exige o contrato configurado no proxy LiteLLM (provedor OpenAI compatível); sem ele a geração é recusada antes de qualquer chamada.';
 
   /*
    * Catálogo e preferência de estilo padrão: UMA leitura, compartilhada por
    * Configurações, Adicionar link, Biblioteca e painel (SPEC
-   * f6-estilo-padrao-e-selecao-resumos). Sucesso fica em cache; falha não:
-   * quem depende dela mostra erro recuperável e só age depois de nova leitura.
+   * f6-estilo-padrao-e-selecao-resumos).
    *
-   * Motor sem `estiloPadrao` (processo iniciado antes desta entrega, ou ID que
-   * saiu do catálogo) é FALHA, não "Personalizado": resolver em silêncio faria
-   * a ação principal gerar em outro estilo do que o usuário escolheu. A ação
-   * dependente fica bloqueada até uma nova leitura.
+   * As duas metades falham de formas diferentes, e a diferença é o que a
+   * interface mostra:
+   *
+   *  - sem CATÁLOGO não há o que escolher: erro recuperável com "Tentar de novo";
+   *  - com catálogo e sem PREFERÊNCIA legível (motor em execução anterior a
+   *    esta interface, endpoint de configuração fora do ar, ou `estiloPadrao`
+   *    ausente), as nove opções CONTINUAM na tela, nenhuma marcada como
+   *    padrão, com o motivo. A ação que depende do padrão global fica bloqueada
+   *    até uma escolha explícita: resolver em silêncio para "Personalizado"
+   *    faria a ação principal gerar em outro estilo do que o usuário escolheu.
    */
   let catalogo = null, estiloPadrao = null, leituraEstilos = null;
-  const estiloPadraoEfetivo = () => (catalogo?.some(e => e.id === estiloPadrao) ? estiloPadrao : 'custom');
+  /** Motivo pelo qual o padrão global é desconhecido, com o catálogo em mãos. */
+  let preferenciaIndisponivel = null;
   const rotuloEstilo = id => catalogo?.find(e => e.id === id)?.rotulo ?? id;
 
   async function garantirEstilos(opcoes = {}) {
-    if (catalogo && estiloPadrao && !opcoes.forcar) return { estilos: catalogo, padrao: estiloPadrao };
+    if (catalogo && (estiloPadrao || preferenciaIndisponivel) && !opcoes.forcar) {
+      return { estilos: catalogo, padrao: estiloPadrao, motivo: preferenciaIndisponivel };
+    }
     if (!leituraEstilos || opcoes.forcar) {
       const leitura = (async () => {
-        const [lista, atual] = await Promise.all([api('/api/resumos/estilos'), api('/api/resumos/configuracao')]);
+        const [lista, atual] = await Promise.all([
+          api('/api/resumos/estilos'),
+          // A preferência é leitura separada: a falha dela não derruba o catálogo.
+          api('/api/resumos/configuracao').catch(erro => ({ falha: erro })),
+        ]);
         const estilos = lista?.estilos;
         if (!Array.isArray(estilos) || !estilos.length) throw new Error('O motor não devolveu o catálogo de estilos.');
-        const padrao = atual?.estiloPadrao;
-        if (typeof padrao !== 'string' || !estilos.some(e => e.id === padrao)) {
-          throw new Error('O motor não informou o estilo padrão. Reinicie o aplicativo e tente de novo.');
+        let padrao = null, motivo = null;
+        if (motorDesatualizado() || lista.contratoEstilos !== CONTRATO_ESTILOS) {
+          motivo = 'O motor em execução é anterior a esta interface. Reinicie o aplicativo para carregar as duas partes da mesma versão.';
+        } else if (atual?.falha) {
+          motivo = `Não foi possível ler a preferência de estilo: ${atual.falha.message}`;
+        } else if (typeof atual?.estiloPadrao !== 'string' || !estilos.some(e => e.id === atual.estiloPadrao)) {
+          motivo = 'O motor não informou o estilo padrão. Reinicie o aplicativo e tente de novo.';
+        } else {
+          padrao = atual.estiloPadrao;
         }
         // Uma leitura em voo que foi substituída (troca de preferência, nova
         // tentativa) não escreve no cache nem devolve o valor anterior: quem
         // esperava por ela recebe a leitura mais recente.
         if (leituraEstilos !== leitura) return garantirEstilos();
-        catalogo = estilos; estiloPadrao = padrao;
-        return { estilos, padrao };
+        catalogo = estilos; estiloPadrao = padrao; preferenciaIndisponivel = motivo;
+        return { estilos, padrao, motivo };
       })();
       leituraEstilos = leitura;
       leitura.catch(() => {
         // Só a leitura mais recente decide: uma leitura antiga que falhou não
         // invalida o que uma nova já respondeu.
         if (leituraEstilos !== leitura) return;
-        catalogo = null; estiloPadrao = null; leituraEstilos = null;
+        catalogo = null; estiloPadrao = null; preferenciaIndisponivel = null; leituraEstilos = null;
       });
     }
     return leituraEstilos;
@@ -59,39 +101,60 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   const campos = { provedor: 'ia-provedor', modelo: 'ia-modelo', baseUrl: 'ia-endpoint', prompt: 'ia-prompt',
     versaoPrompt: 'ia-versao', contexto: 'ia-contexto', maxSaida: 'ia-saida', concorrencia: 'ia-concorrencia',
     timeoutSegundos: 'ia-timeout', precoEntrada: 'ia-preco-entrada', precoSaida: 'ia-preco-saida' };
-  const avisoConfig = texto => { $('#ia-resultado').textContent = texto; };
+  const avisoConfig = (texto, tipo = '') => {
+    const alvo = $('#ia-resultado');
+    alvo.textContent = texto;
+    if (tipo) alvo.dataset.tipo = tipo; else delete alvo.dataset.tipo;
+  };
 
   /* ------------------------------------------- estilo padrão (Configurações) */
+
+  function desenharOpcoesEstilo() {
+    const seletor = $('#ia-estilo-padrao');
+    if (!seletor) return;
+    if (!catalogo) { seletor.replaceChildren(new Option('Estilos indisponíveis', '')); return; }
+    const opcoes = catalogo.map(e => new Option(e.rotulo, e.id));
+    // Sem padrão conhecido, nada vem pré-selecionado: escolher é ato explícito.
+    if (!estiloPadrao) opcoes.unshift(new Option('Escolha o estilo padrão…', ''));
+    seletor.replaceChildren(...opcoes);
+    seletor.value = estiloPadrao ?? '';
+  }
 
   function aplicarEstadoEstilos() {
     const seletor = $('#ia-estilo-padrao');
     if (!seletor) return;
-    seletor.disabled = !configurada || !catalogo;
+    const desatualizado = motorDesatualizado();
+    seletor.disabled = !configurada || !catalogo || desatualizado;
     $('#ia-estilo-nota').textContent = !catalogo ? 'Catálogo indisponível. Tente de novo para escolher o estilo padrão.'
-      : !configurada ? 'Salve o provedor e o modelo para escolher o estilo padrão.'
-        : 'Usado quando nenhuma escolha pontual é feita. O comando abaixo só se aplica ao estilo Personalizado.';
+      : desatualizado ? 'O motor em execução é anterior a esta interface. Reinicie o aplicativo para escolher o estilo padrão.'
+        : preferenciaIndisponivel ? `Não foi possível ler o estilo padrão: ${preferenciaIndisponivel}`
+          : !configurada ? 'Salve o provedor e o modelo para escolher o estilo padrão.'
+            : 'Usado quando nenhuma escolha pontual é feita. O comando abaixo só se aplica ao estilo Personalizado.';
   }
 
   function preencherEstilos() {
-    const seletor = $('#ia-estilo-padrao');
-    seletor.replaceChildren(...catalogo.map(e => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.rotulo; return o; }));
-    seletor.value = estiloPadraoEfetivo();
+    desenharOpcoesEstilo();
     $('#ia-estilo-erro').hidden = true; $('#ia-estilo-tentar').hidden = true;
     aplicarEstadoEstilos();
   }
 
-  function mostrarErroEstilos(texto) {
+  /** Erro com "Tentar de novo". Com catálogo em mãos, as opções continuam na tela. */
+  function mostrarErroEstilos(texto, tipo = 'erro') {
     const erro = $('#ia-estilo-erro');
-    erro.textContent = texto; erro.dataset.tipo = 'erro'; erro.hidden = false;
+    erro.textContent = texto; erro.dataset.tipo = tipo; erro.hidden = false;
     $('#ia-estilo-tentar').hidden = false;
-    const seletor = $('#ia-estilo-padrao');
-    seletor.replaceChildren(new Option('Estilos indisponíveis', ''));
+    desenharOpcoesEstilo();
     aplicarEstadoEstilos();
   }
 
   async function carregarEstilos() {
     try { await garantirEstilos({ forcar: true }); preencherEstilos(); }
     catch (erro) { mostrarErroEstilos(`Não foi possível carregar os estilos de resumo: ${erro.message}`); }
+    // Catálogo lido e preferência não: as opções ficam, com o motivo e a
+    // nova tentativa. Nenhum estilo é pré-selecionado.
+    if (catalogo && preferenciaIndisponivel && !motorDesatualizado()) {
+      mostrarErroEstilos(`Não foi possível ler o estilo padrão: ${preferenciaIndisponivel}`, 'aviso');
+    }
     // A lista de preferências mostra o rótulo do padrão: atualiza com o catálogo.
     aoSalvar?.();
   }
@@ -113,28 +176,78 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       .then(salva => {
         // O motor confirma o que gravou; um valor fora do catálogo não entra no cache.
         estiloPadrao = catalogo?.some(e => e.id === salva.estiloPadrao) ? salva.estiloPadrao : escolhido;
+        preferenciaIndisponivel = null;
         $('#ia-estilo-erro').hidden = true; $('#ia-estilo-tentar').hidden = true;
         avisoConfig(`Estilo padrão salvo: ${rotuloEstilo(estiloPadrao)}.`);
         aoSalvar?.();
       })
       .catch(erro => {
-        // Recusado ou sem resposta: a preferência não é conhecida, o seletor
-        // volta ao estado bloqueado e só uma nova leitura libera a escolha.
-        estiloPadrao = anterior; catalogo = null; estiloPadrao = null; leituraEstilos = null;
+        // Recusado ou sem resposta: o que está salvo é desconhecido. As
+        // opções continuam na tela e só uma nova leitura confirma o padrão.
+        estiloPadrao = anterior; preferenciaIndisponivel = 'Não foi possível confirmar o estilo padrão salvo.'; leituraEstilos = null;
         mostrarErroEstilos(`Não foi possível salvar o estilo padrão: ${erro.message}`);
-        avisoConfig('Estilo padrão não salvo.');
+        avisoConfig('Estilo padrão não salvo.', 'erro');
       })
       .finally(() => aplicarEstadoEstilos());
+  }
+
+  /* --------------------------------- raciocínio nos resumos (Configurações) */
+
+  function aplicarEstadoRaciocinio() {
+    const seletor = $('#ia-raciocinio');
+    if (!seletor) return;
+    const desconhecida = !preferenciaConhecida(preferenciaRaciocinio);
+    seletor.value = preferenciaRaciocinio ?? 'padrao';
+    seletor.disabled = !configurada || desconhecida;
+    $('#ia-raciocinio-nota').textContent = !configurada
+      ? 'Salve o provedor e o modelo para escolher a preferência de raciocínio.'
+      : desconhecida ? 'O motor em execução é anterior a esta interface. Reinicie o aplicativo para escolher a preferência de raciocínio.'
+        : NOTA_RACIOCINIO;
+  }
+
+  /**
+   * Só Configurações altera a preferência global. A troca é salva na hora; o
+   * valor confirmado pelo motor já vale para o formulário inteiro. Recusado ou
+   * sem resposta: o seletor volta ao último valor confirmado e o motivo fica
+   * visível — escolher de novo é a nova tentativa.
+   */
+  function salvarRaciocinio() {
+    const seletor = $('#ia-raciocinio');
+    const escolhido = seletor.value;
+    if (!preferenciaConhecida(escolhido)) return;
+    const anterior = preferenciaRaciocinio;
+    preferenciaRaciocinio = escolhido;
+    seletor.disabled = true;
+    avisoConfig('Salvando preferência de raciocínio…');
+    gravacaoRaciocinio = api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify({ somenteRaciocinio: true, raciocinio: escolhido }) })
+      .then(salva => {
+        // O motor confirma o que gravou; um valor fora do vocabulário não entra no cache.
+        preferenciaRaciocinio = preferenciaConhecida(salva.configuracao?.raciocinio) ? salva.configuracao.raciocinio : escolhido;
+        $('#ia-raciocinio-erro').hidden = true;
+        avisoConfig(`Raciocínio nos resumos salvo: ${ROTULOS_RACIOCINIO[preferenciaRaciocinio]}.`);
+        aoSalvar?.();
+      })
+      .catch(erro => {
+        preferenciaRaciocinio = anterior;
+        const alvo = $('#ia-raciocinio-erro');
+        alvo.textContent = `Não foi possível salvar a preferência de raciocínio: ${erro.message}`;
+        alvo.hidden = false;
+        avisoConfig('Preferência de raciocínio não salva.', 'erro');
+      })
+      .finally(() => aplicarEstadoRaciocinio());
   }
 
   const bloquearFormulario = bloqueado => {
     $('#formulario-ia').setAttribute('aria-busy', String(bloqueado));
     $('#formulario-ia').querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = bloqueado; });
-    if (!bloqueado) aplicarEstadoEstilos();
+    if (!bloqueado) { aplicarEstadoEstilos(); aplicarEstadoRaciocinio(); }
   };
   function preencherConfiguracao(atual) {
     configurada = Boolean(atual.configuracao);
     outrosAlterados = false;
+    const raciocinio = atual.configuracao?.raciocinio;
+    preferenciaRaciocinio = preferenciaConhecida(raciocinio) ? raciocinio : null;
+    $('#ia-raciocinio-erro').hidden = true;
     const c = atual.configuracao ?? { provedor: 'openai', modelo: '', baseUrl: provedores[0].baseUrl, prompt: atual.promptPadrao,
       versaoPrompt: 'v1', contexto: 16384, maxSaida: 1024, concorrencia: 2, timeoutSegundos: 90, precoEntrada: '', precoSaida: '' };
     for (const [nome, id] of Object.entries(campos)) $('#' + id).value = c[nome] ?? '';
@@ -150,8 +263,11 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       provedores = lista.provedores;
       const opcoes = provedores.map(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.nome; return o; });
       $('#ia-provedor').replaceChildren(...opcoes);
-      preencherConfiguracao(atual); avisoConfig('Configuração carregada.');
-    } catch (erro) { avisoConfig(erro.message); }
+      preencherConfiguracao(atual);
+      if (atual.configuracaoInvalida) {
+        avisoConfig(`A configuração salva é inválida: ${atual.configuracaoInvalida.motivo} Revise os campos e salve novamente.`, 'erro');
+      } else avisoConfig('Configuração carregada.');
+    } catch (erro) { avisoConfig(erro.message, 'erro'); }
     finally { bloquearFormulario(false); }
     await carregarEstilos();
   }
@@ -168,6 +284,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     const entrada = { videoIds: ids, ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}) };
     $('#resumos-custo').textContent = 'Calculando estimativa…';
     $('#resumos-estilo').textContent = '';
+    $('#resumos-raciocinio').textContent = '';
     $('#resumos-resumo').textContent = '';
     $('#resumos-itens').replaceChildren(); $('#resumos-aviso').textContent = ''; $('#resumos-erro').textContent = '';
     $('#resumos-confirmar').disabled = true;
@@ -179,6 +296,10 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       // Estilo e vídeo explícitos na confirmação: o que foi estimado é o que será gerado.
       $('#resumos-estilo').textContent = `Estilo: ${resposta.rotuloEstilo ?? resposta.estilo ?? 'Personalizado'}${resposta.novaVersao ? ' · outra versão' : ''}`
         + (ids.length === 1 ? ' · 1 vídeo' : ` · ${ids.length} vídeos`);
+      // A preferência que será aplicada é a do motor, não a do rótulo da tela.
+      // Motor anterior (sem o campo) não afirma nada.
+      $('#resumos-raciocinio').textContent = preferenciaConhecida(resposta.raciocinio)
+        ? `Raciocínio nos resumos: ${ROTULOS_RACIOCINIO[resposta.raciocinio]}.` : '';
       // Contagem conferível: selecionados, elegíveis, reaproveitados e inelegíveis.
       const elegiveis = resposta.itens.filter(i => i.elegivel).length;
       const prontos = resposta.itens.filter(i => i.elegivel && i.existente).length;
@@ -274,17 +395,21 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       dados.apiKey = $('#ia-chave').value; dados.removerChave = $('#ia-remover-chave').checked;
       // Preferência efetiva EXPLÍCITA quando conhecida. Sem leitura do
       // catálogo, o campo é omitido: o motor mantém o que está salvo.
-      if (catalogo && estiloPadrao) dados.estiloPadrao = estiloPadraoEfetivo();
+      if (catalogo && estiloPadrao) dados.estiloPadrao = estiloPadrao;
+      if (preferenciaConhecida(preferenciaRaciocinio)) dados.raciocinio = preferenciaRaciocinio;
       // Compatível também com motores anteriores, que exigem o marcador.
       if (dados.prompt.trim() && !dados.prompt.includes('{transcricao}')) dados.prompt = dados.prompt.trim() + '\n\nTranscrição:\n{transcricao}';
       try {
         await gravacaoPrompt;
         await gravacaoEstilo;
+        await gravacaoRaciocinio;
         const salva = await api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify(dados) });
         preencherConfiguracao(salva);
-        if (catalogo?.some(e => e.id === salva.estiloPadrao)) estiloPadrao = salva.estiloPadrao;
-        avisoConfig('Configuração de IA salva.'); aoSalvar?.(); return true;
-      } catch (erro) { avisoConfig(erro.message); return false; }
+        avisoConfig('Configuração de IA salva.');
+        // Com a configuração válida, a preferência de estilo volta a ser legível.
+        await carregarEstilos();
+        return true;
+      } catch (erro) { avisoConfig(erro.message, 'erro'); return false; }
       finally { $('#ia-chave').value = ''; bloquearFormulario(false); }
   }
 
@@ -292,7 +417,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     bloquearFormulario(true);
     $('#formulario-ia').addEventListener('input', e => {
       // O seletor de estilo é salvo na hora, no próprio `change`.
-      if (e.target.id === 'ia-estilo-padrao') return;
+      if (e.target.id === 'ia-estilo-padrao' || e.target.id === 'ia-raciocinio') return;
       if (e.target.id === 'ia-prompt' && configurada) {
         revisao++; clearTimeout(timerPrompt);
         avisoConfig('Comando alterado. Salvamento automático em andamento…');
@@ -304,6 +429,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     });
     $('#ia-prompt').addEventListener('blur', () => { if (timerPrompt) salvarPrompt(); });
     $('#ia-estilo-padrao').addEventListener('change', salvarEstiloPadrao);
+    $('#ia-raciocinio').addEventListener('change', salvarRaciocinio);
     $('#ia-estilo-tentar').addEventListener('click', () => void carregarEstilos());
     $('#formulario-ia').addEventListener('submit', async e => {
       e.preventDefault(); await salvarConfiguracao();
@@ -353,6 +479,6 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   return {
     ligar, abrir, abrirHistorico, carregarConfiguracao, garantirEstilos, rotuloEstilo,
     get catalogo() { return catalogo; },
-    get estiloPadrao() { return estiloPadraoEfetivo(); },
+    get estiloPadrao() { return estiloPadrao; },
   };
 }

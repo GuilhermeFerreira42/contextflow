@@ -9,6 +9,25 @@
 > `specs/f6-revisao-biblioteca-importacoes.md` (17/12/2026) foram implementadas e
 > validadas tecnicamente, com aceite humano pendente. A pasta operacional é irmã do repositório,
 > atualmente em `Desktop/projeto/Continuidade de Projeto`.
+>
+> **Retomada de 18/12/2026:** a SPEC
+> `specs/f6-regressao-estilos-filtros-colunas-importacoes.md` foi implementada e
+> validada tecnicamente na branch `arena/031ac07a-contextflow` (sobre `be4f903`),
+> ainda não enviada ao GitHub. Começar pelo topo de `docs/estado-atual.md`.
+>
+> **Retomada de 18/12/2026 (ajustes da revisão F6):** a SPEC
+> `specs/f6-ajustes-ordem-ordenacao-situacao.md` (ordem das colunas, ordenação
+> por título, filtro "Situação do resumo") foi implementada e validada
+> tecnicamente na mesma branch, sobre a entrega da F6. A branch continua sem
+> envio ao GitHub. Começar pelo topo de `docs/estado-atual.md`.
+
+> **Retomada de 18/12/2026 (F7 do pedido):** a SPEC
+> `specs/f7-selecao-resultados-notificacoes.md` ("Selecionar todos os
+> resultados", remoção do subtítulo da Biblioteca e notificações persistentes
+> com sino logo após a busca) foi implementada e validada tecnicamente na
+> branch `arena/031ac07a-contextflow`, enviada ao GitHub. O vídeo de
+> pré-homologação foi produzido fora do Git. Começar pelo topo de
+> `docs/estado-atual.md`.
 
 > **Atualização de 19/11/2026:** este é o handoff original, já executado nesta
 > máquina. F3 corrigida em `c6b7db5`: 120 testes aprovados, 6 skips Windows,

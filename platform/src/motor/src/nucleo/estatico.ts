@@ -74,6 +74,17 @@ export async function servirEstatico(
   return true;
 }
 
+/**
+ * Injeta a versão de contrato do motor no HTML servido (uma vez, no `<head>`).
+ * É o que permite à interface descobrir que o processo em execução é mais
+ * antigo que os arquivos que ela acabou de carregar.
+ */
+export function injetarMetaContrato(html: string, contrato: number): string {
+  if (html.includes('name="contextflow-contrato"')) return html;
+  const meta = `<meta name="contextflow-contrato" content="${contrato}">`;
+  return html.includes('<head>') ? html.replace('<head>', `<head>\n    ${meta}`) : `${meta}\n${html}`;
+}
+
 /** Lê um arquivo de texto da interface (usado no fallback de SPA). */
 export async function lerArquivoPublico(raiz: string, relativo: string): Promise<string> {
   const { arquivo } = resolverArquivoPublico(raiz, relativo);

@@ -23,7 +23,12 @@
     "test:e2e:refinamentos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/refinamentos-ui.mjs",
     "test:e2e:resumos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resumos-f6.mjs",
     "test:e2e:estilos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-resumo.mjs",
+    "test:e2e:raciocinio": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/raciocinio-resumos.mjs",
     "test:e2e:estilo-padrao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilo-padrao-selecao.mjs",
+    "test:e2e:estilos-recuperacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-recuperacao.mjs",
+    "test:e2e:filtro-situacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/filtro-situacao.mjs",
+    "test:e2e:ordem-colunas": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/ordem-colunas.mjs",
+    "test:e2e:ordenacao-titulo": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/ordenacao-titulo.mjs",
     "test:e2e:revisao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/revisao-biblioteca.mjs",
     "test:e2e:leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/leitura-grade.mjs",
     "verificar": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning scripts/verificar.mjs",
@@ -31,7 +36,14 @@
     "test:e2e:miniatura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/miniatura-adaptativa.mjs",
     "test:e2e:capas": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/recuperacao-miniaturas.mjs",
     "test:e2e:visualizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/painel-visualizacao.mjs",
-    "test:e2e:estabilizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estabilizacao-f6b.mjs"
+    "test:e2e:estabilizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estabilizacao-f6b.mjs",
+    "test:e2e:resultado-importacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resultado-importacao.mjs",
+    "test:e2e:selecao-resultados": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/selecao-resultados.mjs",
+    "test:e2e:notificacoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/notificacoes.mjs",
+    "test:e2e:atualizacao-biblioteca": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/atualizacao-biblioteca.mjs",
+    "test:e2e:estado-leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estado-leitura.mjs",
+    "test:e2e:barra-e-leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/barra-e-leitura.mjs",
+    "test:e2e:duplicados-e-notificacoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/duplicados-e-notificacoes.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

@@ -9,6 +9,7 @@
  */
 import { lerLeitura, salvarLeitura } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
+import { copiarTexto, textoPlano } from './copiar-texto.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 
 /**
@@ -17,7 +18,7 @@ import { criarMenuEstilo } from './menu-estilo.js';
  * `{ estilos, padrao }` ou falha. Sem ela, as ações que dependem de estilo
  * ficam bloqueadas até uma nova leitura.
  */
-export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: estilosUI }) {
+export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido, estilos: estilosUI }) {
   const $ = seletor => document.querySelector(seletor);
   const painel = $('#painel-leitura');
 
@@ -84,8 +85,24 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     alvo.hidden = false;
   }
 
+  /**
+   * Estado de leitura no painel (SPEC f8, fatia 2). O texto do botão diz a
+   * ação disponível; `data-lido` é o estado, usado pelo teste e pelo estilo.
+   */
+  function atualizarBotaoLido(lidoEm) {
+    const botao = $('#painel-lido');
+    if (!botao) return;
+    const lido = Boolean(lidoEm);
+    botao.dataset.lido = String(lido);
+    botao.textContent = lido ? 'Marcar como não lido' : 'Marcar como lido';
+    botao.title = lido ? 'Este vídeo está marcado como lido' : 'Este vídeo ainda não foi marcado como lido';
+  }
+
   function renderizarVideo(video) {
     $('#painel-titulo').textContent = video.titulo || 'Sem título';
+    // Abrir o painel não marca leitura: o botão só mostra o estado gravado.
+    $('#painel-lido').disabled = false;
+    atualizarBotaoLido(video.lidoEm ?? null);
 
     const meta = [];
     if (video.canalNome) meta.push(video.canalNome);
@@ -211,13 +228,6 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     return Number.isNaN(d.getTime())
       ? '—'
       : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-
-  /** Texto puro da versão (sem marcação), como o copiar sempre entregou. */
-  function textoPlano(markdown) {
-    const caixa = document.createElement('div');
-    renderizarMarkdown(markdown, caixa);
-    return caixa.textContent;
   }
 
   /**
@@ -348,7 +358,9 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     try {
       const [catalogo, grade, hist] = await Promise.all([
         estilosUI.garantir().then(lido => ({ estilos: lido.estilos }), erro => ({ erro })),
-        api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo`),
+        // `desatualizado=1`: só o painel precisa saber se a transcrição mudou
+        // desde a versão; a grade não paga essa leitura (SPEC f8, fatia 1).
+        api(`/api/biblioteca/${encodeURIComponent(video.id)}/resumo?desatualizado=1`),
         api(`/api/resumos/${encodeURIComponent(video.id)}`),
       ]);
       if (geracao !== pedido) return;
@@ -533,8 +545,12 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     }
   }
 
+  /**
+   * Abre o vídeo no painel. Devolve `true` quando o vídeo carregou e `false`
+   * quando não foi possível abrir (ou quando outra abertura assumiu a vez).
+   */
   async function abrir(videoId, opcoes = {}) {
-    if (!videoId) return;
+    if (!videoId) return false;
     const geracao = ++pedido;
     focoAnterior = document.activeElement;
     menuEstilos?.fechar();
@@ -549,6 +565,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     // Esqueleto primeiro: o painel aparece já, mesmo com rede lenta.
     $('#painel-titulo').textContent = 'Carregando…';
     $('#painel-meta').textContent = '';
+    // Enquanto o vídeo não chega, o botão não pode agir sobre o vídeo anterior.
+    $('#painel-lido').disabled = true;
     $('#painel-resumo').textContent = '';
     $('#painel-resumo-abas').replaceChildren();
     $('#segmentos-transcricao').replaceChildren();
@@ -557,16 +575,18 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
 
     try {
       const video = await api(`/api/biblioteca/${encodeURIComponent(videoId)}`);
-      if (geracao !== pedido) return;
+      if (geracao !== pedido) return false;
       videoAtual = video;
       renderizarVideo(video);
       void renderizarResumo(video, geracao, opcoes);
       void renderizarTranscricao(video, geracao);
       $('#fechar-painel').focus({ preventScroll: true });
+      return true;
     } catch (erro) {
-      if (geracao !== pedido) return;
+      if (geracao !== pedido) return false;
       $('#painel-titulo').textContent = 'Não foi possível abrir';
       $('#painel-meta').textContent = erro.message;
+      return false;
     }
   }
 
@@ -610,6 +630,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
     if (!videoAtual) return;
     try {
       const { padrao } = await estilosUI.garantir();
+      // Padrão desconhecido: nada é gerado em outro estilo (ver `menu-estilo.js`).
+      if (!padrao) { menuEstilos.abrir(); return; }
       aoResumir?.(videoAtual.id, { estilo: padrao });
     } catch {
       menuEstilos.abrir();
@@ -619,18 +641,35 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, estilos: est
   function ligar() {
     menuEstilos = criarMenuEstilo({
       gatilho: $('#painel-resumir-estilo'),
-      garantirEstilos: () => estilosUI.garantir(),
+      garantirEstilos: opcoes => estilosUI.garantir(opcoes),
       aoEscolher: id => { if (videoAtual) aoResumir?.(videoAtual.id, { estilo: id }); },
       id: 'menu-estilo-painel',
       rotulo: 'Estilos de resumo para este vídeo',
     });
     $('#painel-resumir').addEventListener('click', () => { void resumirComPadrao(); });
+    // Leitura (SPEC f8, fatia 2): o painel marca e desmarca; a linha da
+    // Biblioteca acompanha pelo retorno `aoMudarLido`.
+    $('#painel-lido').addEventListener('click', async () => {
+      if (!videoAtual) return;
+      const lido = !videoAtual.lidoEm;
+      try {
+        const resposta = await api(`/api/biblioteca/${encodeURIComponent(videoAtual.id)}/lido`, {
+          method: 'PATCH',
+          body: JSON.stringify({ lido }),
+        });
+        videoAtual = { ...videoAtual, lidoEm: resposta.lidoEm ?? null };
+        atualizarBotaoLido(videoAtual.lidoEm);
+        aoMudarLido?.(videoAtual.id, videoAtual.lidoEm);
+      } catch (erro) {
+        $('#painel-copia-status').textContent = `Não foi possível registrar a leitura: ${erro.message}`;
+      }
+    });
     $('#painel-historico').addEventListener('click', () => { if (videoAtual) aoHistorico?.(videoAtual.id); });
     $('#painel-copiar-resumo').addEventListener('click', async () => {
       // Copia o texto completo da versão aberta na aba, em texto puro.
       const { exibida } = resumoDaAba();
       const texto = exibida?.texto ? textoPlano(exibida.texto) : $('#painel-resumo').textContent;
-      try { await navigator.clipboard.writeText(texto); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
+      try { await copiarTexto(texto); $('#painel-copia-status').textContent = 'Resumo copiado.'; }
       catch { $('#painel-copia-status').textContent = 'Não foi possível copiar. Selecione o texto para copiar manualmente.'; }
     });
 

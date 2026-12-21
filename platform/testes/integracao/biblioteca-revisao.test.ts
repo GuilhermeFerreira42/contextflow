@@ -17,7 +17,8 @@ import { carregarConfig } from '../../src/motor/src/nucleo/configuracao.ts';
 import { ErroDominio } from '../../src/motor/src/nucleo/erros.ts';
 import { Banco } from '../../src/motor/src/persistencia/banco.ts';
 import { RepositorioBibliotecaSqlite } from '../../src/motor/src/modulos/biblioteca/repositorio-sqlite.ts';
-import { CAMPOS_ORDENACAO, rotuloSituacaoResumo } from '../../src/motor/src/modulos/biblioteca/repositorio.ts';
+import { CAMPOS_ORDENACAO } from '../../src/motor/src/modulos/biblioteca/repositorio.ts';
+import { rotuloSituacaoResumo } from '../../src/motor/src/modulos/biblioteca/situacao-resumo.ts';
 import { textoVisivel } from '../../src/motor/src/modulos/biblioteca/texto-visivel.ts';
 
 type Estado = 'pendente' | 'processando' | 'pronto' | 'erro';
@@ -194,6 +195,12 @@ for (const campo of CAMPOS_ORDENACAO) {
             const ta = textos.get(a.id) ?? null, tb = textos.get(b.id) ?? null;
             const va = ta === null ? 1 : 0, vb = tb === null ? 1 : 0;
             if (va !== vb) return va - vb; // vazias por último nas duas direções
+            if (ta !== null && tb !== null && ta !== tb) return compararTexto(ta, tb) * (direcao === 'asc' ? 1 : -1);
+          } else if (campo === 'resumo_em') {
+            // F8, fatia 2: a coluna gravada `resumo_em` (gatilhos da migração 9); sem resumo por último.
+            const ta = a.resumoEm ?? null, tb = b.resumoEm ?? null;
+            const va = ta === null ? 1 : 0, vb = tb === null ? 1 : 0;
+            if (va !== vb) return va - vb;
             if (ta !== null && tb !== null && ta !== tb) return compararTexto(ta, tb) * (direcao === 'asc' ? 1 : -1);
           } else {
             const ka = chave(a), kb = chave(b);

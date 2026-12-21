@@ -39,6 +39,15 @@ const preset = (id: string, rotulo: string, descricao: string, formato: string):
 
 export const ESTILO_PADRAO = 'custom';
 
+/**
+ * Versão do contrato de estilos entre motor e interface. O motor a publica em
+ * `GET /api/resumos/estilos` e no `<meta name="contextflow-contrato">` do HTML
+ * servido; a interface compara com a própria constante para detectar um motor
+ * em execução mais antigo que ela (a interface vem do disco, o motor é o
+ * processo) e avisar em vez de perder as opções.
+ */
+export const CONTRATO_ESTILOS = 2;
+
 export const ESTILOS: readonly EstiloResumo[] = [
   {
     id: ESTILO_PADRAO, rotulo: 'Personalizado', revisao: '1', instrucoes: null,

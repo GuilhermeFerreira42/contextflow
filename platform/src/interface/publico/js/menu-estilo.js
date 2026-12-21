@@ -3,7 +3,9 @@
  *
  * SPEC f6-estilo-padrao-e-selecao-resumos. Quem chama informa:
  *  - `gatilho`: o botão da seta;
- *  - `garantirEstilos()`: leitura única de catálogo + preferência (cacheada);
+ *  - `garantirEstilos(opcoes)`: leitura única de catálogo + preferência (cacheada);
+ *    devolve `{ estilos, padrao, motivo }` — `padrao` nulo quando a preferência
+ *    não pôde ser lida, e nesse caso as opções continuam na tela;
  *  - `aoEscolher(id)`: abre a mesma confirmação com a escolha pontual.
  *
  * Sem catálogo e preferência legidos, nenhuma escolha é possível: o menu
@@ -96,14 +98,36 @@ export function criarMenuEstilo({ gatilho, garantirEstilos, aoEscolher, id, rotu
     tentar.dataset.acao = 'tentar';
     tentar.tabIndex = -1;
     tentar.textContent = 'Tentar de novo';
-    tentar.addEventListener('click', () => { void abrir(); });
+    tentar.addEventListener('click', () => { void abrir({ forcar: true }); });
     menu.replaceChildren(texto, tentar);
     posicionar();
     tentar.focus({ preventScroll: true });
   }
 
+  /**
+   * Catálogo lido, preferência não: as opções ficam, nenhuma marcada como
+   * padrão, e o motivo aparece com uma nova tentativa. O menu nunca escolhe
+   * sozinho — só `aoEscolher` age.
+   */
+  function aviso(motivo) {
+    const caixa = document.createElement('div');
+    caixa.className = 'menu-estilo-aviso';
+    const texto = document.createElement('p');
+    texto.setAttribute('role', 'note');
+    texto.textContent = `Não foi possível identificar o estilo padrão: ${motivo} Escolha um estilo para esta geração; a preferência global não é alterada.`;
+    const tentar = document.createElement('button');
+    tentar.type = 'button';
+    tentar.className = 'botao-secundario';
+    tentar.dataset.acao = 'tentar';
+    tentar.tabIndex = -1;
+    tentar.textContent = 'Tentar de novo';
+    tentar.addEventListener('click', () => { void abrir({ forcar: true }); });
+    caixa.append(texto, tentar);
+    return caixa;
+  }
+
   /** Abre (ou relê, se já aberto) o menu. Nunca escolhe sozinho: só `aoEscolher` age. */
-  async function abrir() {
+  async function abrir({ forcar = false } = {}) {
     aberto = true;
     const atual = ++leitura;
     menu.hidden = false;
@@ -116,12 +140,12 @@ export function criarMenuEstilo({ gatilho, garantirEstilos, aoEscolher, id, rotu
     window.addEventListener('resize', reposicionar);
     window.addEventListener('scroll', reposicionar, true);
     try {
-      const { estilos, padrao } = await garantirEstilos();
+      const { estilos, padrao, motivo } = await garantirEstilos({ forcar });
       // Resposta atrasada de uma leitura que já foi substituída ou fechada.
       if (!aberto || atual !== leitura) return;
-      menu.replaceChildren(...estilos.map(estilo => item(estilo, estilo.id === padrao)));
+      menu.replaceChildren(...(padrao ? [] : [aviso(motivo)]), ...estilos.map(estilo => item(estilo, estilo.id === padrao)));
       posicionar();
-      (menu.querySelector('[data-padrao="sim"]') ?? itens()[0])?.focus({ preventScroll: true });
+      (menu.querySelector('[data-padrao="sim"]') ?? menu.querySelector('.menu-estilo-item') ?? itens()[0])?.focus({ preventScroll: true });
     } catch (erro) {
       if (!aberto || atual !== leitura) return;
       mostrarErro(erro);

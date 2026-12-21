@@ -4,7 +4,1635 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Entrega — revisão da Biblioteca e de Importações (implementada; aceite humano pendente)
+## Pedido vigente — 21/12/2026 (3): captura do `reasoning_content` (implementado; aguardando o arquivo do proprietário)
+
+Seguimento do registro das chamadas (seção abaixo). As linhas reais do
+proprietário (21/12, Windows 11, `npm run dev`, LiteLLM 1.81.10) mostraram
+três respostas HTTP 200 só com raciocínio: `finish_reason: "stop"`,
+`content` nulo, `reasoning_content` de 3 717, 7 607 e 5 581 bytes, com a
+preferência "Padrão do provedor". Ele não quer depender de desativar o
+raciocínio nem alterar o LiteLLM, e quer saber se esse campo contém o resumo
+pronto ou só o raciocínio. Pediu uma captura opcional e temporária, só para
+esta investigação. A SPEC é
+[`specs/2026-12-21-captura-do-reasoning-content.md`](specs/2026-12-21-captura-do-reasoning-content.md).
+
+**O que mudou.**
+
+1. **Variável** `CONTEXTFLOW_SALVAR_RACIOCINIO`: liga somente com o valor
+   exato `1`; ausente ou com qualquer outro valor, nada muda.
+2. **Arquivo** (`resumos/captura-raciocinio.ts`): com a variável ligada, cada
+   resposta classificada `so_raciocinio` grava um arquivo em
+   `<pasta de dados>/logs/raciocinio-<AAAAMMDD-HHMMSS UTC>-<8 hex>.txt` com o
+   texto de `choices[0].message.reasoning_content` — ou, se esse campo não
+   vier, de `message.reasoning` — sem alteração, em UTF-8 (pasta 0700,
+   arquivo 0600). Um arquivo por chamada.
+3. **Privacidade**: o arquivo recebe só esse texto — nunca prompt,
+   transcrição enviada, cabeçalhos, chaves nem corpo de erro. A chave
+   configurada, se aparecer no texto, é trocada por `[redigido]`. O arquivo
+   pode conter trechos da transcrição e fica fora do Git.
+4. **Sem mudança de comportamento**: classificação, erro
+   (`resumo_so_raciocinio`), repetições e o que vai para a Biblioteca
+   continuam iguais; `resumos.jsonl` continua sem conteúdo. Falha de escrita
+   só registra um aviso e devolve o mesmo erro de antes.
+5. **Aviso ao iniciar**: com a variável ligada, o console avisa que o
+   raciocínio será salvo e em qual pasta.
+
+**Resultados medidos** (dados descartáveis; provedor HTTP controlado que
+devolve só raciocínio).
+
+- `testes/integracao/captura-raciocinio.test.ts` 8/8: desligada → nenhum
+  `.txt`; ligada com resposta só de raciocínio → um `.txt` com o texto exato,
+  erro `resumo_so_raciocinio`, nada salvo; texto final ou resposta totalmente
+  vazia → nenhum `.txt`; chave no texto → redigida; falha de escrita → mesmo
+  erro de antes; um arquivo por chamada e `message.reasoning` como alternativa;
+  aviso ao iniciar; leitura da variável, extração do texto e nome do arquivo.
+- `npm test` 471/471; `npm run typecheck` 0; `npm run verificar` "TUDO OK";
+  `npm run build` OK; runner CDP 57/57; 23 suítes Playwright com 217
+  cenários, 0 falhas.
+- App real (`npm run dev`, pasta de dados descartável): com a variável
+  ligada, a geração terminou em `resumo_so_raciocinio` e criou um `.txt` de
+  30 400 bytes com o texto exato; sem a variável, a mesma falha não criou
+  nenhum `.txt` e não imprimiu o aviso. Em ambas, `resumos.jsonl` ficou sem
+  raciocínio e sem transcrição.
+
+**Como o proprietário usa** (PowerShell, em `platform`): `git pull`;
+`$env:CONTEXTFLOW_SALVAR_RACIOCINIO="1"`; `npm run dev`. Gerar o resumo uma
+vez e enviar o `.txt` de `%APPDATA%\ContextFlow\logs`. A variável vale só
+para o terminal em que foi definida; para voltar ao normal, feche o terminal
+ou use `Remove-Item Env:CONTEXTFLOW_SALVAR_RACIOCINIO`.
+
+**Limites.**
+
+- O provedor real do proprietário não foi executado aqui: os testes e a
+  demonstração usam provedor HTTP controlado; o `.txt` dele é a primeira
+  observação real do campo.
+- A chave só é redigida quando tem 4 caracteres ou mais; uma "chave" menor
+  seria trocada em tantos lugares que destruiria o texto.
+- Formas fora do escopo não são capturadas: `message.thinking` (Ollama) e
+  blocos de raciocínio da Anthropic.
+- Nada decide ainda o que fazer com o campo: aceitar `reasoning_content` como
+  resumo e fazer uma segunda chamada são decisões posteriores, com SPEC
+  própria. Limpar `<think>` dentro de `content` continua fora do escopo.
+- Sem PR; branch `arena/031ac07a-contextflow`.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/captura-raciocinio-2026-12-21/`
+— `evidencias/` com o `.txt` e o `resumos.jsonl` do app real, o console das
+duas execuções e o log da rodada completa.
+
+---
+
+## Pedido anterior — 21/12/2026 (2): registro das chamadas ao provedor de resumos (implementado; investigação em andamento)
+
+Seguimento no mesmo dia: captura do `reasoning_content` (seção acima).
+
+Depois da entrega da preferência "Raciocínio nos resumos", o proprietário
+gerou de novo o resumo de um vídeo de 42 min (1 065 trechos) e recebeu
+`resumo_vazio`: HTTP 200 sem texto final e sem raciocínio reconhecido — caso
+diferente do de dezembro (`resumo_so_raciocinio`). Pediu um log para saber o
+que está acontecendo e escolheu a opção **(c)**: acrescentar o formato da
+resposta e os dados do pedido, com arquivo de log, mais um modo temporário
+mais verboso, só para esta investigação. A SPEC é
+[`specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md`](specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md).
+Na entrega, ficaram sem resposta: onde o app roda e qual preferência estava
+ativa na tentativa; por isso a entrega usa arquivo (não depende do console) e
+registra a preferência de cada chamada. Depois se soube: Windows 11, terminal
+com `npm run dev`, preferência "Padrão do provedor".
+
+**O que mudou.**
+
+1. **Arquivo de registro** (`resumos/registro.ts`): uma linha JSON por chamada
+   ao provedor em `<pasta de dados>/logs/resumos.jsonl` (a mesma pasta do
+   banco), com os metadados técnicos que já iam para o console. Rotação em
+   5 MiB (`.1`); falha de escrita avisa uma vez e não interrompe a geração.
+2. **Campos permanentes novos** no diagnóstico: `pedido` (bytes do prompt,
+   limite de saída, ordem da chamada e etapa — `Gerando resumo`,
+   `Resumindo parte i/n`, `Consolidando resumo`) e `formato` (nomes das chaves
+   da resposta e da mensagem, quantidade de escolhas, modelo e id respondidos;
+   nomes fora do padrão são contados, não escritos).
+3. **Modo de investigação (temporário)**: `CONTEXTFLOW_LOG_RESUMOS`. Ausente
+   ou `verboso` — padrão nesta entrega — acrescenta `detalhe` com
+   `formatoCompleto` (caminhos com tipo e tamanho, sem valores), `usoCompleto`
+   (o `usage`, só números) e `cabecalhos` (nomes e valores, sensíveis
+   redigidos). `padrao` grava só o diagnóstico permanente.
+4. **Privacidade**: o arquivo nunca recebe transcrição, prompt, raciocínio,
+   texto da resposta, corpo de erro nem credenciais.
+5. Nenhuma mudança de comportamento de geração: classificação, repetição,
+   tempo limite, fallback, preferência e interface continuam iguais.
+
+**Resultados medidos** (dados descartáveis; provedor HTTP controlado que imita
+o proxy).
+
+- `testes/integracao/registro-chamadas.test.ts` 8/8; `npm test` 463/463;
+  `npm run typecheck` 0; `npm run verificar` "TUDO OK"; `npm run build` OK;
+  runner CDP 57/57; 23 suítes Playwright com 217 cenários, 0 falhas.
+- App real (`npm run dev`, pasta de dados descartável): as três formas
+  produziram uma linha por chamada, sem conteúdo no arquivo — 200 sem texto
+  com o conteúdo em campo desconhecido (`resumo_vazio`;
+  `$.choices[0].message.analise: texto(31000)`), 200 só com raciocínio
+  (`resumo_so_raciocinio`) e 200 com texto (22 partes e consolidação).
+
+**Como o proprietário usa.** Reproduzir a falha e enviar o arquivo
+`<pasta de dados>/logs/resumos.jsonl` (ou só as linhas da tentativa que
+falhou). A linha mostra onde o texto foi parar, se o destino gastou tokens em
+raciocínio e qual destino do proxy respondeu.
+
+**Limites.**
+
+- O destino real do proprietário foi observado pelas linhas do console de
+  21/12 (três `resumo_so_raciocinio`, LiteLLM 1.81.10, preferência
+  "Padrão do provedor"); o conteúdo do campo é o que a captura da seção
+  acima vai mostrar.
+- O modo verboso é temporário: depois da investigação, o padrão volta a
+  `padrao` ou o `detalhe` é removido. Decisão a tomar com o proprietário.
+- Nomes de chave que parecem nomes de campo são escritos como nomes (é o que
+  torna o formato útil); valor de campo nunca é escrito.
+- `formatoCompleto` mostra os dois primeiros itens de cada lista; listas com
+  muitos blocos aparecem parcialmente.
+- Sem botão de exportação na interface e sem leitura do log do proxy LiteLLM
+  do proprietário.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/diagnostico-chamadas-2026-12-21/`
+— `evidencias/app-real-2026-12-21-resumos.jsonl` (25 linhas do app real) e o
+provedor de demonstração usado.
+
+---
+
+## Pedido anterior — 21/12/2026: raciocínio nos resumos e contrato com o proxy LiteLLM (implementado; aceite humano pendente)
+
+Seguimento no mesmo dia: registro das chamadas ao provedor (seção acima).
+
+Em 21/12/2026 o proprietário pediu: preferência global **"Raciocínio nos
+resumos"** com "Padrão do provedor" e "Desativar raciocínio"; contrato
+explícito e validado com o proxy LiteLLM; classificação correta das respostas
+do provedor; implementação modular; 11 testes obrigatórios e Playwright em
+navegador real; exemplo sanitizado do proxy; e um script para ele validar a
+integração real. A SPEC é
+[`specs/2026-12-21-raciocinio-nos-resumos-litellm.md`](specs/2026-12-21-raciocinio-nos-resumos-litellm.md)
+(fatos, decisões, contrato, tabela de diagnóstico, módulos, interface, os 11
+testes, entrega, fora do escopo e limites declarados).
+
+**Estado.** As quatro fatias estão implementadas e com validação técnica. O
+aceite humano é do proprietário e está pendente. Não há PR. Branch
+`arena/031ac07a-contextflow`.
+
+| Fatia | O que entregou | Commit |
+| --- | --- | --- |
+| SPEC | investigação antes de mudar; contrato e limites | `78c7db4` |
+| 1 | motor: preferência, contrato, diagnóstico, 11 testes de integração | `9be3441` |
+| 2 | interface: seletor em Configurações, estimativa, Playwright | `3a0c32d` |
+| — | correção de corrida na suíte `resumos-f6` (só teste) | `5feb3c6` |
+| 3 | exemplo LiteLLM, script de validação, documentação e continuidade | este commit |
+
+**O que mudou.**
+
+1. **Preferência.** `raciocinio: 'padrao' | 'desativar'` em `ia/config.json`
+   (`resumos/configuracao.ts`): ausente → `padrao`; valor explícito inválido →
+   422; salva na hora (`somenteRaciocinio`); congelada no snapshot do trabalho,
+   inclusive no resumo automático aceito ao importar. A identidade de reuso só
+   ganha o campo quando `desativar`: com `padrao` a fórmula é a anterior, byte
+   a byte — os resumos já prontos continuam reutilizáveis e nenhum resumo
+   antigo muda de identidade.
+2. **Contrato com o proxy** (`resumos/raciocinio.ts`, `resumos/provedores.ts`,
+   `resumos/servico.ts`). "Desativar raciocínio" só tem suporte verificável no
+   provedor OpenAI compatível (proxy LiteLLM): a preferência vai **só no
+   cabeçalho** `X-ContextFlow-Raciocinio: desativado`, sem parâmetro no corpo.
+   Antes de qualquer chamada de geração, o motor lê `/model/info` (ou
+   `/v1/model/info`) e exige que todos os destinos do grupo declarem
+   `model_info.contextflow_raciocinio.desativar.parametros`; sem isso,
+   `raciocinio_nao_suportado` (409) com zero chamadas. A resposta precisa
+   trazer `x-contextflow-raciocinio: desativado`; sem ele,
+   `raciocinio_nao_confirmado` (502), nada é salvo e o pedido não se repete.
+   Códigos `contextflow_raciocinio_*` do proxy viram `raciocinio_nao_suportado`
+   e não são repetidos; OpenAI, Anthropic e Ollama diretos são recusados com
+   orientação.
+3. **Diagnóstico** (`resumos/diagnostico.ts`). HTTP 200 sem texto final **não
+   se repete** mais: o provedor já respondeu. Resposta só com raciocínio ganha
+   `resumo_so_raciocinio` (o caso que o proprietário observou: 200 em ~32 s,
+   `finish_reason: "stop"`, só `reasoning_content`, nenhum texto final);
+   `reasoning_content`, `thinking_blocks` e `thinking` nunca viram resumo; sem
+   troca silenciosa de modelo nem aumento de limite. Cada chamada registra
+   metadados técnicos (duração, status, `finish_reason`, presença e tamanho do
+   texto final e do raciocínio, uso, id de correlação, versão do proxy,
+   destino, retentativas e fallbacks) — nunca transcrição, prompt, raciocínio,
+   resposta completa nem credenciais. `rate_limit`, `provedor_indisponivel`,
+   `timeout_provedor` e `rede_provedor` continuam com até 3 tentativas.
+4. **Interface.** Configurações → "Resumos por IA": seletor **Raciocínio nos
+   resumos** com as duas opções, salvo na hora, com nota que explica a
+   exigência do contrato no proxy; sem provedor salvo, ou com motor anterior, o
+   seletor fica bloqueado e diz o motivo; falha ao salvar devolve o seletor ao
+   último valor confirmado. A confirmação da geração mostra a preferência que
+   será aplicada. Não existe "Forçar raciocínio ativado".
+5. **Proxy (configuração externa).** `platform/exemplos/litellm/`:
+   `contextflow_raciocinio.py` (gancho), `config.exemplo.yaml` (trecho sem
+   chaves), `validar_contrato.py` (script de validação, só biblioteca padrão)
+   e `LEIA-ME.md`. O gancho recusa antes de rotear (409) quando algum destino
+   do grupo não declara o contrato, aplica os parâmetros declarados como
+   escritos, recusa (409) quando o LiteLLM os traduziria, descartaria
+   (`drop_params`) ou recusaria, e acrescenta o cabeçalho de confirmação.
+
+**Resultados medidos** (app real, Chromium headless real, dados descartáveis;
+provedor HTTP controlado que imita o proxy; ingestão simulada).
+
+- `npm run typecheck` 0; `npm test` 455/455 (11 testes novos em
+  `testes/integracao/raciocinio-resumos.test.ts`; três cenários de
+  `resumos-f6.test.ts` atualizados para a regra nova); `npm run verificar`
+  "TUDO OK"; `npm run build` OK; runner CDP 57/57; 23 suítes Playwright com
+  217 cenários, 0 falhas.
+- `test:e2e:raciocinio` 6/6: configuração (recarga, teclado, reinício do
+  motor), geração individual, em lote e após importação, recusa de destino sem
+  declaração sem nenhuma chamada de geração, motor anterior e recusa ao salvar.
+  A preferência é conferida no que o provedor controlado recebeu (cabeçalho,
+  corpo e leituras de `/model/info`), não no rótulo da tela.
+- Laboratório com **LiteLLM 1.114.2** (proxy real em loopback, destino HTTP
+  controlado, sem modelo real): 18 de 18 verificações do gancho com
+  `drop_params: false` e com `drop_params: true`; cenários de grupo curinga e
+  de fallback sem declaração (o cliente recebe o erro do destino principal com
+  a recusa do fallback embutida; o motor reconhece o código e não repete). O
+  script `validar_contrato.py` foi exercitado contra esses proxies:
+  confirmado, recusado, sem declaração, grupo inexistente, chave ausente e
+  conexão recusada.
+- Rodada completa de 21/12/2026: a primeira passou em 22 de 23 suítes; a
+  falha (`resumos-f6`, `0 !== 2`) era uma corrida da própria suíte — ler a
+  fila antes da resposta de `/api/resumos/gerar` —, reproduzida com atraso no
+  POST e corrigida em `5feb3c6`; a segunda rodada passou em 23 de 23.
+
+**Como o proprietário valida a integração real.**
+
+1. Copiar `contextflow_raciocinio.py` para junto do `config.yaml` do proxy e
+   acrescentar o trecho de `config.exemplo.yaml` (registro do gancho e
+   declaração em cada destino do grupo). Reiniciar o proxy.
+2. Rodar `python validar_contrato.py --base-url http://127.0.0.1:4000 --model
+   meu-pool` (com `LITELLM_API_KEY` no ambiente, se o proxy exigir chave).
+   Saída `0`: contrato confirmado de ponta a ponta; `1`: não atendido; `2`:
+   erro de uso ou de conexão. O script mostra a versão do proxy.
+3. No ContextFlow, Configurações → "Resumos por IA" → **Desativar
+   raciocínio**, e gerar um resumo.
+
+**Limites.**
+
+- A integração real **não** é homologada por dublês: os testes usam provedor
+  controlado; o contrato foi validado contra o LiteLLM 1.114.2 com destino
+  controlado; o destino real do proprietário é validado pelo script entregue;
+  a versão do LiteLLM do proprietário é desconhecida.
+- Os parâmetros que desligam o raciocínio são por destino e não são
+  universais: o exemplo traz o valor observado para o Nemotron
+  (`chat_template_kwargs: {enable_thinking: false}`). O gancho entrega os
+  parâmetros como escritos e recusa quando o mapeamento do LiteLLM não
+  confirma a entrega literal.
+- O ContextFlow exige que o nome do modelo apareça em `/model/info`; grupos
+  curinga (`*`) não são verificáveis na pré-checagem e são recusados com
+  mensagem explicativa.
+- Fora do escopo: nova estratégia de fragmentação para aulas longas (evolução
+  separada; desativar raciocínio não promete resolver todo texto longo),
+  "Forçar raciocínio ativado", cadastros por modelo, alterações em
+  importações, biblioteca ou notificações.
+- Só Chromium headless em Linux; yt-dlp e provedor de IA dublês.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/raciocinio-litellm-2026-12-21/`
+— `laboratorio/` (gancho validado, destino controlado, configurações e
+verificações do LiteLLM 1.114.2) e `evidencias/` (log da rodada completa,
+verificações 18/18, saídas do script de validação e capturas do seletor, da
+estimativa e da recusa do contrato).
+
+## Pedido anterior — 20/12/2026: barra de ferramentas e ações de leitura (implementado; aceite humano pendente)
+
+Em 20/12/2026 o proprietário pediu seis grupos de mudanças na Biblioteca:
+(1) barra de ferramentas em uma linha; (2) "Copiar" ao lado de "ver resumo
+completo"; (3) marcar como lido sem piscar; (4) leitura em lote com um
+controle compacto "Leitura"; (5) remoção da frase "As ações incluem todos os
+IDs selecionados, inclusive fora do filtro atual."; (6) implementação nos
+módulos adequados, testes em navegador real com dados descartáveis, capturas
+comparáveis, resultados reais, limitações, roteiro de homologação,
+documentação e um commit por fatia. A SPEC é
+[`specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md`](specs/2026-12-20-barra-de-ferramentas-e-acoes-de-leitura.md)
+(texto do pedido, decisões de produto, contratos, fatias e critérios A1–A10).
+
+**Estado.** As cinco fatias estão implementadas e com validação técnica. O
+aceite humano é do proprietário e está pendente. Não há PR. Branch
+`arena/031ac07a-contextflow`.
+
+| Fatia | O que entregou | Commit |
+| --- | --- | --- |
+| SPEC | investigação antes de mudar; contratos e critérios | `e934389` |
+| 1 | barra em uma linha (níveis 0 a 6) e remoção da frase (grupos 1 e 5) | `7f091b3` |
+| 2 | "Copiar" na linha do resumo: texto integral da versão exibida (grupo 2) | `a573de9` |
+| 3 | marcar como lido sem piscar; falha reconciliada; aviso flutuante (grupo 3) | `4873fd1` |
+| — | correção de medição na suíte `duplicados-e-notificacoes` (só teste) | `3cbb8f7` |
+| 4 | leitura em lote: `POST /api/biblioteca/lido` e menu "Leitura" (grupo 4) | `20cddbc` |
+| 5 | esta documentação, a continuidade e o roteiro de homologação (grupo 6) | este commit |
+
+**O que mudou, por grupo.**
+
+1. **Barra em uma linha.** `barra-ferramentas.js` mede a linha e aplica o menor
+   nível que cabe (0 a 6): 1 leva as coleções para o painel do botão
+   "Coleções" (os mesmos elementos de antes); 2 encurta "Selecionar todos os
+   resultados"; 3 deixa a densidade só com ícone; 4 deixa "Visualização" só
+   com o ícone e o contador sem o total; 5 deixa as ações de vídeo só com
+   ícone; 6 é a rolagem horizontal, o limite declarado. Nenhum controle é
+   removido. "Gerar resumos" e "Reimportar" continuam diretos.
+2. **Copiar.** `copiar-texto.js` extrai o texto puro do resumo já renderizado
+   e grava na área de transferência; o botão confirma "Copiado" ou diz
+   "Falha ao copiar" com o motivo. O painel de leitura passou a usar o mesmo
+   módulo.
+3. **Marcar como lido.** `leitura.js` grava e só devolve sucesso com a
+   confirmação do motor; a grade (`biblioteca.js`) atualiza só o indicador da
+   linha. Com filtro que tira o vídeo do conjunto, a lista é relida de forma
+   silenciosa (mesma consulta, mesma âncora; as linhas que não mudaram
+   continuam os mesmos nós). Em falha, o indicador é reconciliado com o que o
+   motor tem gravado e o aviso flutuante `#aviso-leitura` aparece sobre a
+   grade, sem deslocá-la.
+4. **Leitura em lote.** Na barra, com seleção, o botão "Leitura" abre o menu
+   "Marcar como lidos" / "Marcar como não lidos". O estado pedido vale para
+   todos os selecionados, inclusive fora da área visível e das páginas
+   carregadas; seleção mista não inverte ninguém; a seleção fica congelada
+   durante a operação e é preservada inteira depois. No motor,
+   `POST /api/biblioteca/lido` usa a mesma expressão SQL e a mesma
+   idempotência da rota individual, em uma transação por requisição: ID
+   inexistente é falha daquele ID; erro inesperado desfaz o bloco inteiro e
+   responde 500; corpo inválido é 422. A interface envia blocos de 5.000 IDs,
+   aplica o confirmado e, quando algo não pôde ser confirmado, relê a lista
+   em silêncio. O menu não agrupa os demais comandos.
+5. **Frase removida.** O texto e o espaço reservado a ele não existem mais; a
+   seleção continua valendo para o conjunto inteiro.
+
+**Resultados medidos** (app real, Chromium headless real, dados descartáveis;
+vídeos, transcrições e resumos inseridos direto no banco; provedor de IA e
+yt-dlp dublês).
+
+- **Barra** (60 vídeos; `relatorio-antes.json`, `relatorio-depois-fatia1.json`,
+  `relatorio-depois-lote.json`): antes, sem seleção, a barra já media 33 px de
+  1920 a 1280 px (70 px em 1024 px); com seleção, passava a 82 px em 1920 e
+  1600 px, 118 px em 1440, 1366 e 1280 px e 193 px em 1024 px, e a frase
+  acrescentava 17 px — o espaço até a grade ia de 45 px para 135/170/245 px.
+  Depois: 33 px de 1920 a 768 px e 37 px em 390 px, com e sem seleção, uma
+  linha, sem sobreposição e sem transbordo de página; o espaço até a grade é
+  45 px com e sem seleção (49 px em 390 px). Níveis livre/com seleção, já com
+  o controle "Leitura": 1920 0/0, 1600 0/1, 1440 0/3, 1366 0/4, 1280 0/4,
+  1024 2/5, 768 2/5, 390 6/6. Em 390 px a linha rola horizontalmente (na
+  medição da fatia 1: 395 px de conteúdo sem seleção e 660 px com seleção em
+  354 px de área). O menu "Leitura" (240×84 px; 240×88 em 390 px) cabe na
+  janela em todas as larguras.
+- **Copiar** (`relatorio-copia.json`): 80 medições (Ampliado e Compacto, 1440
+  e 390 px, fonte de 11 a 20 px, alturas 64/88/136 px, resumo longo e curto),
+  0 problemas, 0 erros de página.
+- **Marcar como lido** (`relatorio-antes.json`, `relatorio-depois-lido.json`):
+  antes, sem filtro, a linha, a região de rolagem, a miniatura e o botão eram
+  substituídos e a seleção de texto e o foco se perdiam; com o filtro "Não
+  lidos", marcar o último vídeo recarregava a lista (0 de 7 linhas
+  sobreviventes). Depois: sem filtro, os mesmos nós, rolagem interna (1912),
+  seleção e foco mantidos, 0 pedidos extras; com o filtro, a linha sai, 6 de
+  7 linhas desenhadas continuam as mesmas e a lista fica no fim; em falha,
+  aviso sobre a grade, grade no mesmo lugar (topo em 110 px), indicador igual
+  ao estado persistido.
+- **Lote** (`relatorio-depois-lote.json`; suíte com 620 e 5.020 vídeos): 60
+  selecionados, sem filtro → 1 `POST /api/biblioteca/lido`, nenhuma releitura,
+  "60 vídeos marcados como lidos.", as 24 linhas desenhadas lidas e os mesmos
+  nós, seleção preservada; com filtro "Lidos" → 1 POST e 1 releitura
+  silenciosa, todas as linhas saem e a seleção fica ("60 selecionados · 0
+  resultados"); falha parcial → "59 de 60 vídeos marcados como lidos. 1 não
+  pôde ser marcado: Vídeo inexistente: inv-059."; sem resposta do motor →
+  "Não foi possível confirmar a leitura de 60 vídeos: Falha simulada." e uma
+  releitura silenciosa. Com 5.020 selecionados, dois blocos (5.000 e 20) e
+  resultado somado.
+
+**Validação** (no código de `20cddbc`, mais este commit de documentação):
+`npm run typecheck` 0; `npm test` 444/444 (11 testes novos de integração do
+lote); `npm run verificar` "TUDO OK"; `npm run build` OK; runner CDP 57/57; 22 suítes
+Playwright com 211 cenários, 0 falhas (23 suítes e 268 aprovações no total,
+somando o runner CDP), com `test:e2e:barra-e-leitura` 21/21 (barra, cópia,
+leitura individual e lote) e `test:e2e:duplicados-e-notificacoes` 14/14.
+
+**Limites e não executados.**
+
+- Só Chromium headless em Linux; Windows não executado. No nível 6, a barra
+  de rolagem clássica do Windows acrescenta a altura dela abaixo da linha
+  (limite declarado na SPEC; não medido aqui).
+- Sem serviço real: yt-dlp e provedor de IA são dublês.
+- A cópia depende de contexto seguro (`127.0.0.1`/`localhost`) e da permissão
+  do navegador; o texto copiado é texto puro, sem marcação e sem o endereço
+  dos links.
+- Com seleção, 1366 e 1280 px passaram para o nível 4 (contador sem o total e
+  "Visualização" só com o ícone) depois que o controle "Leitura" foi
+  acrescentado: antes dele, 1366 px estava no nível 2 e 1280 px no nível 3.
+- O lote é uma transação por requisição (bloco de 5.000): um bloco que falha
+  de forma inesperada é desfeito por inteiro e relatado como "não foi
+  possível confirmar". O aviso mostra o motivo da primeira falha.
+- Com filtro ativo e seleção, a releitura silenciosa pode fazer a seleção
+  buscar de novo os IDs do resultado em segundo plano (comportamento que já
+  existia quando o conjunto muda).
+- A releitura silenciosa depende de o motor devolver os mesmos dados para as
+  linhas que não mudaram; se devolver algo diferente, a linha é refeita —
+  nunca pior que o comportamento anterior.
+- O `painel-leitura.js` continua gravando por conta própria e chamando
+  `bibliotecaUI.aplicarLido`; o controle individual do painel não mudou, como
+  a SPEC pede.
+- A largura necessária por nível não é mensurável a partir do nível 1 (a
+  sonda satura na largura disponível).
+- Tab a partir do último botão do painel de coleções leva o foco ao botão
+  "Coleções" com o painel aberto; a suíte afirma essa ordem e o caso não foi
+  decidido contra a SPEC.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/barra-e-leitura-2026-12-20/`:
+`REGISTRO.txt` (investigação e fatias 1 a 4), `investigacao/` (roteiros de
+medição e relatórios JSON) e `capturas/` (barra nas oito larguras com e sem
+seleção, menu "Leitura", cópia, marcar como lido e lote).
+
+**Roteiro de homologação.**
+[`roteiro-homologacao-2026-12-20.md`](roteiro-homologacao-2026-12-20.md).
+
+## Pedido vigente — 19/12/2026
+
+> Em 20/12/2026 chegou um pedido novo (barra de ferramentas e ações de
+> leitura), implementado na seção acima. O pedido de 19/12/2026 continua
+> entregue e com aceite pendente; o vídeo de pré-homologação da F8 também.
+
+Os sete problemas relatados pelo proprietário, o texto original e as decisões
+de produto das quatro fatias estão em
+[`pedidos-2026-12-19.md`](pedidos-2026-12-19.md) — leia esse arquivo antes de
+qualquer fatia. Resumo: as quatro fatias foram entregues em 19/12/2026 — 1
+(problemas 3 e 7), 2 (2 e 6), 3 (4 e 5) e 4 (1). Sem PR; a aceitação da F7 não
+é tocada; coleções não são apagadas; sem perguntas ao proprietário. Depois das
+quatro fatias o proprietário relatou falha na geração de resumos; a
+verificação do sistema inteiro e o diagnóstico estão na seção seguinte. Em
+20/12/2026 o proprietário pediu o vídeo de pré-homologação dos 14 itens, com a
+gravação autorizada; está entregue na seção "Vídeo de pré-homologação da F8" e
+o aceite continua pendente.
+
+## Vídeo de pré-homologação da F8 (20/12/2026; nenhuma mudança de código)
+
+Em 20/12/2026 o proprietário pediu um vídeo para assistir e conferir os 14
+itens das quatro fatias da F8 e autorizou a gravação. O vídeo foi gravado e
+montado. Não é aceite: a decisão de aceitar a F8 continua sendo do
+proprietário, e nada muda no produto.
+
+- **Arquivo** (fora do Git):
+  `Continuidade de Projeto/prehomologacao-f8-2026-12-20/gravacao/prehomologacao-contextflow-f8-2026-12-20.mp4`
+  — 52.078.341 bytes, 9:20, 1440×1000, 25 fps, H.264 High yuv420p, faststart,
+  14 capítulos, sha256
+  `f3c0e8901013f208b5fd4e54c137896c28e5c4a5439117bed6f2d7ee270415d3`.
+- **Revisão demonstrada**: `efefd22` (branch `arena/031ac07a-contextflow`),
+  build de produção de 20/12/2026; nenhuma alteração local fora da pasta de
+  gravação. O código do produto é o da fatia 4 (`a5acd5b`).
+- **Placar**: 14 de 14 capítulos gravados sem falha, 290 verificações, 0 erros
+  de página, 0 diálogos nativos. A conferência automática do MP4 (decodificação,
+  capítulos, duração, resolução, fps, `moov` antes de `mdat`) passou em 12 de
+  12 testes.
+- **Índice e evidências** (na mesma pasta): `indice-capitulos.txt`,
+  `conferencia.json`, `conferencia-folha.jpg`, `conferencia-quadros/`,
+  `roteiro.md`, `LEIA-ME.txt`, `gravacao/gravacao.mjs` e
+  `gravacao/montar.py`.
+- **Ambiente**: Linux, Node v22.22.3, Playwright 1.56.1, Chromium 158 headless;
+  yt-dlp e provedor de IA são dublês; dados descartáveis. O capítulo 14 usa
+  toque emulado pelo Chrome DevTools Protocol e não prova o Chrome no Windows
+  do proprietário.
+- **Correções durante a gravação, só no gravador**: na tentativa 1 o capítulo
+  09 falhou porque os itens da playlist do dublê nasceram no mesmo milissegundo
+  e a fila do motor os processou em outra ordem; o gravador passou a espaçar os
+  itens em 3 ms. A tentativa 2 (14/14) foi substituída porque o medidor do
+  capítulo 03 estava cortado na faixa de legendas e o anel do dedo deixava
+  rastro no deslize do capítulo 14. A tentativa 3 é a entregue.
+- **Observações registradas, não alteradas**: (a) ao colar uma URL de playlist
+  na janela Adicionar link, o seletor de tipo muda para "Playlist", mas o
+  rótulo do botão continua "Adicionar" — "Adicionar playlist" só aparece quando
+  o tipo é escolhido à mão; (b) o contador do sino é sincronizado a cada 15 s
+  ou ao abrir o painel; (c) itens de playlist criados no mesmo milissegundo
+  são processados em ordem que muda a cada execução, sem mudar a ordem exibida
+  nem as contagens; (d) na suíte `duplicados-e-notificacoes.mjs` o ID
+  `vidDindisp01` tem 12 caracteres, então o item falha pela validação da URL
+  antes de o dublê ser chamado — a suíte só verifica a classificação "falhou" e
+  continua passando.
+- **Próxima ação**: o proprietário assiste ao vídeo e confere os 14 itens. No
+  Windows, repetir o item 14 com toque real e a validação com yt-dlp e provedor
+  reais.
+
+## Verificação do sistema inteiro e diagnóstico da falha de resumos (19/12/2026; nenhuma mudança de código)
+
+Depois das quatro fatias, o proprietário clonou a branch
+`arena/031ac07a-contextflow` no Windows 11 e relatou "regressão": o vídeo
+adicionado em 19/12/2026 ficou com o resumo "Falhou" e a mensagem "O provedor
+recusou o pedido. Confira modelo, contexto e limites de saída.", enquanto
+Configurações dizia "Conexão aceita pelo endpoint. Nenhum resumo foi
+solicitado. Modelos: meu-pool.". Ele enviou o log do LiteLLM
+(`C:\Users\Usuario\LiteLLM-NVIDIA\NVIDIA\nemotron-3-ultra-550b-a55b`, proxy em
+`0.0.0.0:4000`) e pediu a verificação do sistema inteiro. Nenhum código mudou
+nesta rodada: a última mudança de código é `a5acd5b` (fatia 4) e este registro
+entra em um commit só de documentação.
+
+**Conclusão.** O sistema está funcionando e a falha não é regressão do código:
+o provedor recusou o pedido. O 400 vem da NVIDIA (função em estado DEGRADED) e
+o LiteLLM o repassa sem tentar outro deployment.
+
+**Validação do sistema inteiro** (19/12/2026; Linux, Node v22.22.3, Chromium
+headless 158, provedor HTTP controlado, dados descartáveis):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| 22 suítes E2E (`test:e2e` e `test:e2e:<nome>`) | 260 cenários, 260 aprovados, 0 falhas |
+
+Por suíte: `base` 57/57, `resumos` 9/9, `resultado-importacao` 8/8,
+`ordem-colunas` 16/16, `estado-leitura` 11/11, `atualizacao-biblioteca` 9/9,
+`duplicados-e-notificacoes` 14/14, `notificacoes` 13/13, `refinamentos` 9/9,
+`estilos` 6/6, `estilo-padrao` 9/9, `estilos-recuperacao` 9/9,
+`filtro-situacao` 9/9, `ordenacao-titulo` 5/5, `revisao` 10/10, `leitura`
+12/12, `pos-f6` 13/13, `miniatura` 4/4, `capas` 3/3, `visualizacao` 4/4,
+`estabilizacao` 15/15, `selecao-resultados` 15/15.
+
+Limites desta rodada: a Arena não alcança o LiteLLM, a NVIDIA nem o banco do
+proprietário; os testes usam provedor HTTP controlado, não o modelo real. A
+instabilidade conhecida de `resultado-importacao` não apareceu. O teste de
+mouse real não foi refeito (foi feito na entrega da fatia 4, no mesmo commit,
+11/11).
+
+**O que o log do LiteLLM mostra.**
+
+- `POST /chat/completions` devolveu 400 às 19:42:50 e às 19:44:31, com
+  `{'status': 400, 'title': 'Bad Request', 'detail': "Function id
+  '948fe171-ce7a-4332-8bc0-5e14e90259f9': DEGRADED function cannot be
+  invoked"}`, `Received Model Group=meu-pool` e
+  `Available Model Group Fallbacks=None`.
+- `GET /models` devolveu 200 duas vezes. O teste de conexão do ContextFlow
+  só lista modelos; por isso "Conexão aceita".
+- O roteador do LiteLLM decidiu não repetir (`should_retry_this_error`) e não
+  há fallback. A configuração registra quatro entradas `meu-pool`.
+- Segundo o fórum de desenvolvedores da NVIDIA, cada modelo hospedado é uma
+  "função" da NVIDIA Cloud Functions com um estado; quando está DEGRADED, o
+  roteador bloqueia as novas invocações com 400. Outro usuário registrou em
+  19/12/2026 o mesmo function id e o mesmo modelo
+  (`nvidia/nemotron-3-ultra-550b-a55b`) com o mesmo erro.
+
+**Por que não é regressão.**
+
+- `platform/src/motor/src/modulos/resumos/provedores.ts`, o cliente que monta
+  o pedido, está idêntico à base da branch `be4f903`
+  (`git diff be4f903..HEAD -- platform/src/motor/src/modulos/resumos/provedores.ts`
+  é vazio). Os commits da F8 (`b5010f7..a5acd5b`) não tocaram
+  `platform/src/motor/src/modulos/resumos/`.
+- Reprodução com as respostas exatas do log, usando o código atual:
+  `/models` 200 → "Conexão aceita pelo endpoint. Nenhum resumo foi solicitado.
+  Modelos: meu-pool."; `/chat/completions` 400 → erro de domínio
+  `requisicao_provedor_invalida`, "O provedor recusou o pedido. Confira
+  modelo, contexto e limites de saída.", em uma única chamada;
+  `/chat/completions` 200 → texto do resumo. O pedido enviado é
+  `{"model":"meu-pool","messages":[{"role":"user","content":"…"}],"stream":false,"max_tokens":809600}`.
+  As duas telas do proprietário são a resposta prevista a essas duas
+  respostas.
+- Não há teste automatizado que devolva 400 do provedor (o servidor de teste
+  usa 200, 401, 429 e 503); a reprodução acima foi feita com um cliente de
+  teste nesta sessão, com o roteiro em "Como reproduzir".
+
+**Contrato com o provedor** (o que o pool precisa atender; código em
+`resumos/provedores.ts` e `resumos/configuracao.ts`):
+
+- **Geração**: `POST {baseUrl}/chat/completions`, `content-type:
+  application/json`, `authorization: Bearer <chave>`, sem redirecionamento,
+  tempo limite `timeoutSegundos` (90 s na configuração do proprietário). Corpo
+  no provedor OpenAI compatível: `{ model, messages: [{ role: 'user', content:
+  prompt }], stream: false, max_tokens: maxSaida }`; no `openai`:
+  `max_completion_tokens`; no `ollama`: `POST /api/chat` com `options.num_ctx`
+  e `options.num_predict`; no `anthropic`: `POST /messages` com `max_tokens`.
+- **Teste de conexão**: `GET {baseUrl}/models` (`ollama`: `/api/tags`), 15 s,
+  uma tentativa; não gera resumo.
+- **Configuração**: `ia/config.json` na pasta de dados
+  (`CONTEXTFLOW_DADOS`, ou `%APPDATA%/ContextFlow` no Windows); a chave fica
+  em `ia/secrets.json`, protegida por DPAPI CurrentUser no Windows. Campos:
+  `provedor`, `modelo`, `baseUrl`, `prompt`, `versaoPrompt`, `contexto` (2.048
+  a 1.000.000), `maxSaida` (128 a 1.000.000), `concorrencia` (1 a 4),
+  `timeoutSegundos` (1 a 300), `precoEntrada`, `precoSaida`, `estiloPadrao`.
+  O endpoint precisa ser HTTPS, ou HTTP em loopback, sem credenciais nem
+  parâmetros na URL.
+
+| Resposta do provedor | O que o ContextFlow faz |
+|---|---|
+| 401, 403 | `auth_invalido`; sem nova tentativa |
+| 429 | `rate_limit`; até 3 tentativas |
+| 500 ou mais | `provedor_indisponivel`; até 3 tentativas |
+| outros status (400) | `requisicao_provedor_invalida` (HTTP 422 no app); sem nova tentativa |
+| rede, tempo limite | `rede_provedor`, `timeout_provedor`; até 3 tentativas |
+
+O corpo de uma resposta não 2xx é descartado, então o `detail` do provedor
+não chega à tela. Nova tentativa: até 3 chamadas, com espera
+`max(retry-after, 250 ms × 2^(n−1))` (250 ms e 500 ms). Um trabalho que falha
+fica "Falhou" até "Repetir" (`POST /api/trabalhos/:id/repetir`).
+
+**Roteiro para o pool e para a investigação local** (o proprietário conduz,
+com um agente na própria máquina; a Arena não executou nenhum destes passos):
+
+1. Confirmar o provedor sem o ContextFlow: uma chamada direta à NVIDIA com o
+   mesmo modelo e a mesma chave do LiteLLM. Se vier o mesmo 400, está
+   confirmado que a falha é da função da NVIDIA.
+2. Ler o `config.yaml` do LiteLLM: as quatro entradas `meu-pool` apontam para
+   o mesmo modelo? para a mesma chave? Se todas forem a mesma função da
+   NVIDIA, não há para onde desviar.
+3. Fazer o pool sobreviver a uma função degradada: tirar o deployment
+   degradado do pool, ou configurar fallback para outro grupo de modelos, ou
+   fazer o roteador tratar esse erro como transitório e tentar outro
+   deployment. O LiteLLM tratou o 400 como erro do pedido e não repetiu;
+   conferir na documentação da versão instalada quais regras valem para 400.
+4. Com o pool respondendo, clicar em "Repetir" no ContextFlow: o trabalho é
+   enfileirado de novo e não é preciso salvar a configuração de novo.
+5. Observar se aparece outro 400 depois que a função voltar: a configuração
+   do proprietário envia `max_tokens: 809600` ("Saída máxima"), acima do que
+   as fontes consultadas registram para o modelo (65.536 em um guia de
+   terceiros; 235.929 no OpenRouter; a documentação da NVIDIA registra
+   262.144 de contexto nativo, com 1M apenas mediante configuração do
+   servidor). Não é a causa de agora; se o novo 400 mencionar `max_tokens`,
+   reduzir esse limite.
+6. Trazer para a Arena: o `config.yaml` sem a chave, a resposta da chamada
+   direta e o log do LiteLLM com detalhe.
+
+**Como reproduzir** (a partir de `platform/`, Node ≥ 22.5; arquivo temporário,
+fora do Git):
+
+```js
+import { ClienteProvedor } from './src/motor/src/modulos/resumos/provedores.ts';
+import { validarConfig } from './src/motor/src/modulos/resumos/configuracao.ts';
+const c = validarConfig({ provedor: 'compativel', modelo: 'meu-pool', baseUrl: 'http://127.0.0.1:4000/v1', maxSaida: 809600, contexto: 1000000, timeoutSegundos: 90 });
+const corpo400 = { status: 400, title: 'Bad Request', detail: "Function id '948fe171-ce7a-4332-8bc0-5e14e90259f9': DEGRADED function cannot be invoked" };
+const cliente = new ClienteProvedor(async () => new Response(JSON.stringify(corpo400), { status: 400 }));
+try { await cliente.completar(c, 'chave', 'prompt', AbortSignal.timeout(90000), () => {}); }
+catch (e) { console.log(e.codigo, '|', e.message); }
+// requisicao_provedor_invalida | O provedor recusou o pedido. Confira modelo, contexto e limites de saída.
+```
+
+**Melhorias possíveis no ContextFlow (não feitas; dependem de decisão do
+proprietário):** mostrar o `detail` do provedor na falha; tratar esse 400 como
+transitório, com nova tentativa; teste de conexão que faça uma geração
+mínima.
+
+**Fontes consultadas em 19/12/2026** (externas; não são documentação do
+projeto):
+
+- <https://forums.developer.nvidia.com/t/status-400-title-bad-request/375165> — estado DEGRADED de função na NVIDIA Cloud Functions.
+- <https://github.com/Alishahryar1/free-claude-code/issues/2758> — mesmo function id e mesmo modelo com o mesmo erro em 19/12/2026.
+- <https://docs.nvidia.com/nim/large-language-models/2.0.8/day-0/get-started-nemotron-3-ultra.html> — contexto nativo de 262.144 tokens; 1M exige configuração do servidor.
+- <https://asadwebs.com/blog/nvidia-nemotron-3-ultra-setup-guide> e <https://byteexplained.com/research/ai-observatory/models/nvidia-nemotron-3-ultra-550b-a55b/> — limites de saída de terceiros (65.536; 235.929 no OpenRouter).
+
+**Próxima ação:** o proprietário vai ajustar o pool do LiteLLM e investigar
+a função da NVIDIA com um agente na própria máquina, a partir desta seção.
+O aceite das quatro fatias e o da F7 continua pendente. Nenhuma mudança de
+código foi feita nesta rodada.
+
+## Entrega — F8, fatia 4: arrastar a linha inteira e o cabeçalho para reordenar colunas (19/12/2026; implementada; aceite humano pendente)
+
+Última das quatro fatias autorizadas pelo proprietário em 19/12/2026 (problema
+1). A [SPEC](specs/f8-arrastar-colunas.md) foi escrita antes de qualquer
+mudança de comportamento e implementada sobre `49812df` (fatia 3). A aceitação
+da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| este | SPEC, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Painel Visualização**: o arrasto começa em qualquer ponto da linha, exceto
+  sobre a caixa de marcar e os botões de subir/descer. A alça continua; o texto
+  do rótulo e as áreas vazias também arrastam.
+- **Cabeçalho da tabela**: o arrasto começa em qualquer ponto do cabeçalho.
+  Clique sem movimento continua ordenando; um movimento de até 6 px ainda é
+  clique; acima disso é arrasto e o clique seguinte é descartado. A borda
+  direita continua redimensionando e não inicia arrasto de coluna. A coluna de
+  seleção não se move.
+- **Durante o arrasto do cabeçalho** a nova ordem é aplicada na hora: cabeçalho,
+  linhas, lista do painel e preferência ficam de acordo. Escape,
+  `pointercancel` e perda da captura devolvem a ordem inicial.
+- **Toque**: a linha do painel e o cabeçalho têm `touch-action: none`; o dedo
+  arrasta e não rola a página por engano. A posição de soltar é reavaliada no
+  `pointerup`.
+- **Cenário E2E do toque** ("Arrastar por toque em tela estreita (390×844)"),
+  que falhava no Chrome do proprietário (11/12), foi corrigido: a expectativa
+  do teste estava errada (o toque no botão de subir de "canal" deixa
+  `titulo, duracao, canal, …`), não o arrasto.
+- Nada muda no motor, nas rotas, no formato da preferência gravada nem em
+  `redimensionamento-colunas.js`.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158 fora do repositório
+para as suítes E2E, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas (3 execuções) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run test:e2e:ordem-colunas` | 16/16 (12 antes; 4 cenários novos e 2 reescritos) |
+| `npm run test:e2e` | 57/57 cenários |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:estado-leitura` | 11/11 |
+| `npm run test:e2e:atualizacao-biblioteca` | 9/9 |
+| `npm run test:e2e:duplicados-e-notificacoes` | 14/14 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:resultado-importacao` | 8/8 (7/8 na primeira execução; ver abaixo) |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| mouse real (Xvfb `:99` + XTEST) | 11/11 (ver abaixo) |
+
+São 22 execuções de E2E (260 cenários): 259 aprovados na primeira passada. A
+falha foi `resultado-importacao` 7/8, no cenário "importação que conclui antes
+do primeiro ciclo da fila ainda mostra o resultado". A suíte não é tocada por
+esta fatia: em 10 execuções com a fatia 4 aplicada falhou 2 vezes (7/8) e em 10
+execuções na base `49812df` falhou 1 vez (7/8), sempre o mesmo cenário. É
+instabilidade preexistente, não causada por esta fatia, e não foi investigada.
+
+**Mouse real.** O critério 12 da SPEC foi cumprido: 11/11 cenários com eventos
+de ponteiro do sistema (XTEST em um display virtual X, o mesmo mecanismo do
+xdotool), em uma janela real do QtWebEngine 6.140.1 (Chromium 140) sobre Xvfb
+`:99`. Passaram: calibração, clique real abrindo o painel, arrasto pelo texto
+do rótulo, arrasto pela alça, ida e volta sem mudança, clique na caixa de
+marcar e no botão de mover, arrasto pelo cabeçalho, clique que ordena (4 px
+ainda é clique), borda direita que redimensiona, Escape que cancela e ausência
+de exceções. O Chromium do Playwright não serviu: o binário instalado é o
+"headless shell", sem X11, e com `headless: false` continuou em
+`--headless=old` — a primeira tentativa falhou na calibração porque nenhuma
+janela foi aberta. Só o mouse foi exercitado com entrada real; o toque continua
+coberto por eventos de toque via CDP na suíte E2E. Roteiro e evidências em
+`Continuidade de Projeto/Continuidade de Projeto/f8-fatia4-2026-12-19/`
+(fora do Git).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: vídeos e resumos entram direto no banco.
+- Só Linux; Windows não executado. O problema foi relatado no Chrome do
+  proprietário em Windows 11; a correção usa eventos de ponteiro padrão, mas
+  isso não foi medido lá.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Com o painel aberto em tela pequena, a rolagem do painel começa fora das
+  linhas; a rolagem horizontal da tabela começa nas linhas (consequência aceita
+  do `touch-action: none`).
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Pendências de investigação.**
+
+- A falha de `npm test` sem saída capturada, anotada na fatia 3, continua sem
+  reprodução (mais 3 execuções 433/433 nesta fatia).
+- A instabilidade de `resultado-importacao` (acima), preexistente.
+
+**Próxima ação:** as quatro fatias do pedido de 19/12/2026 estão entregues e
+enviadas ao GitHub; falta o aceite do proprietário. A verificação do sistema
+inteiro de 19/12/2026 e o diagnóstico da falha de resumos estão na seção
+acima. Nada mais foi autorizado.
+
+> A seção abaixo (F8, fatia 3) passa a ser registro. A situação vigente é a
+> desta seção.
+
+## Entrega — F8, fatia 3: vídeo que já existe e notificações separadas (19/12/2026; implementada; aceite humano pendente)
+
+Terceira das quatro fatias autorizadas pelo proprietário em 19/12/2026
+(problemas 4 e 5). A
+[SPEC](specs/f8-duplicado-e-notificacoes-separadas.md) foi escrita antes de
+qualquer mudança de comportamento e implementada sobre `92c59f3` (fatia 2). A
+aceitação da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `49812df` | SPEC, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Aviso antes de enfileirar** (janela Adicionar link, tipo "Vídeo"): a janela
+  pergunta ao motor (`POST /api/ingestao/validar`) se o vídeo já está na
+  Biblioteca. Se estiver, nada é enfileirado: aparece "Este vídeo já está na
+  Biblioteca: “Título”." e o botão passa a "Adicionar mesmo assim". Um segundo
+  envio enfileira; trocar a URL ou reabrir a janela zera o aviso; se a consulta
+  falhar, o envio segue.
+- **Aviso ao terminar** uma importação pedida pela janela, de vídeo que já
+  existia: a Biblioteca mostra "“Título” já estava na Biblioteca." com a ação
+  "Abrir na Biblioteca" (abre o painel de leitura do vídeo). Nenhuma linha
+  duplicada.
+- **Notificação** do vídeo que já existia: título "Já estava na Biblioteca" e
+  descrição "O vídeo já estava na Biblioteca. Nenhum vídeo novo foi adicionado.";
+  quando o vídeo foi completado agora, "Importação concluída" e "O vídeo já
+  estava na Biblioteca e foi atualizado.". A ação "Abrir vídeo" continua.
+- **Importações**: a linha do vídeo avulso e o formulário dizem "Já estava na
+  Biblioteca" ("Já estava na Biblioteca · Atualizado" quando foi completado); o
+  selo do item de playlist/lote diz "Já estava na Biblioteca"; a notificação e a
+  linha do lote mostram adicionados, já existiam, atualizados e falharam (só os
+  maiores que zero); a faixa de atividade mostra "N de M adicionados"; item sem
+  vídeo na Biblioteca mostra "Sem vídeo" no lugar de "null".
+- **Notificações separadas**: filtros Todas, Importações e Resumos no topo do
+  painel, com a contagem de não lidas de cada grupo (zero não mostra número); o
+  sino mostra o total e o rótulo traz a divisão por grupo; cada item tem
+  etiqueta com ícone do seu tipo (Vídeo, Playlist, Lote, Resumo); "Limpar tudo"
+  limpa todos os grupos; "Mostrar mais" pagina dentro do filtro ativo.
+- **Motor**: `notificacoes/regras.ts` (grupos e textos coletivos),
+  `repositorio.ts` (`listar({ limite, cursor, grupo })` e
+  `contarNaoLidasPorGrupo()`), `servico.ts` (grupo inválido → 422;
+  `naoLidasPorGrupo`), `ingestao/rotas.ts` (`/api/ingestao/validar`, com
+  dependência injetada em `aplicacao.ts`) e `trabalhos/classificacao.ts`
+  (`efeito`: `adicionado`, `atualizado`, `ja-existente`). Sem migração de banco.
+
+**Validação** (Linux, Node v22.22.3, SQLite 3.51.3, Chromium headless 158 fora
+do repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` | 433 testes, 433 aprovados, 0 falhas, 0 ignorados (426 antes: 4 novos em unidade/notificacoes, 2 em integração/notificacoes, 1 em integração/rotas-ingestao) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run test:e2e:duplicados-e-notificacoes` | 14/14 (nova; os treze critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:atualizacao-biblioteca` | 9/9 (8 antes; um cenário novo) |
+| `npm run test:e2e:estado-leitura` | 11/11 |
+
+São 22 execuções de E2E (256 cenários): 255 aprovados e a mesma falha
+preexistente das fatias 1 e 2, "Arrastar por toque em tela estreita (390×844)"
+em `ordem-colunas` — é o assunto da fatia 4. Evidências em
+`Continuidade de Projeto/f8-fatia3-2026-12-19/` (22 saídas e capturas das
+suítes nova, de atualização da Biblioteca e de estado de leitura), fora do Git.
+
+**Defeitos encontrados na validação e corrigidos** (os dois são da fatia 1;
+apareceram porque a fatia 3 mudou o tempo dos ciclos da fila):
+
+- **"Mostrar" levava ao vídeo errado.** O aviso de vídeo novo fora da área
+  visível guardava a posição que o vídeo tinha quando entrou; vídeos que
+  entraram depois, acima dele, a mudavam. Num lote anunciado em dois ciclos, o
+  "Mostrar" rolava até o primeiro anunciado (o último da lista) e o vídeo do
+  topo ficava escondido atrás do cabeçalho. Agora vale a posição de agora na
+  lista carregada (`posicaoNaLista`). Cenário novo e determinístico em
+  `atualizacao-biblioteca.mjs` cobre o caso.
+- **Lista em branco depois de rolar com um quadro pendente.** O fim de
+  `carregar` agenda um quadro de desenho com a posição congelada; uma rolagem
+  que chegava antes desse quadro era ignorada, o quadro pendente desenhava a
+  janela antiga e nada mais a corrigia — com a rolagem no fim, a lista parecia
+  vazia. `agendar(posicao)` passou a aceitar a posição da rolagem mesmo com
+  quadro pendente. A suíte `estado-leitura` falhou 2 de 4 vezes antes da
+  correção (e 1 de 5 sob carga de CPU) e passou 8 de 8 sob carga depois; que
+  essas falhas tenham sido causadas por este defeito é plausível, mas não foi
+  provado (SPEC da fatia 3, §7.2).
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`notificacoes` (descrição da playlist com os contadores), `resultado-importacao`
+(contadores, selo e "Sem vídeo"), `executar` e `atualizacao-biblioteca` (textos
+dos contadores), `estabilizacao-f6b` (segundo envio "Adicionar mesmo assim"
+para o vídeo que já existe), `atualizacao-biblioteca` (cenário novo dos dois
+ciclos) e `estado-leitura` (espera a janela desenhada acompanhar a rolagem e a
+linha chegar ao topo; imprime o estado da tela quando falha).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado.
+- A consulta prévia da janela Adicionar link vale para o tipo "Vídeo"; a lista
+  colada (lote) não é conferida antes de enfileirar (fora do escopo).
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Pendência de investigação.** Uma execução de `npm test` logo depois do lote
+de E2E acusou 1 falha sem a saída capturada; as execuções seguintes passaram
+433/433 (16 até o fim da fatia 3 e mais 3 na validação da fatia 4) e a falha
+não foi reproduzida nem identificada. Não muda o resultado registrado acima;
+continua aberta.
+
+**Próxima ação:** fatia 4 (problema 1: arrastar a linha inteira e o cabeçalho
+para reordenar colunas), na mesma branch e sem pausar. A fatia 4 precisa
+tentar entrada de mouse real (xdotool/Xvfb ou equivalente) e dizer com clareza
+se não for possível.
+
+> A seção abaixo (F8, fatia 2) passa a ser registro. A situação vigente é a
+> desta seção.
+
+## Entrega — F8, fatia 2: estado de leitura por vídeo e coluna "Resumo em" (19/12/2026; implementada; aceite humano pendente)
+
+Segunda das quatro fatias autorizadas pelo proprietário em 19/12/2026
+(problemas 2 e 6). A
+[SPEC](specs/f8-estado-de-leitura-e-resumo-em.md) foi escrita antes de qualquer
+mudança de comportamento e implementada sobre `b5010f7` (registro do pedido),
+sobre a fatia 1 `404343e`. A aceitação da F7 continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `92c59f3` | SPEC, migração 9, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Lido por vídeo, só manual.** `videos.lido_em` (migração 9; `NULL` = não
+  lido). Botão de alternar ao lado do título na linha da Biblioteca e botão
+  "Marcar como lido" nas ações do painel de leitura; abrir o painel não marca
+  nada. Ponto discreto antes do título quando o vídeo está lido.
+  `PATCH /api/biblioteca/:id/lido` com `{ "lido": true | false }` →
+  `{ videoId, lido, lidoEm }` (404 para vídeo inexistente, 422 para corpo
+  inválido, idempotente). Regerar o resumo, reimportar ou fixar outra versão
+  não volta o vídeo para "não lido".
+- **Filtro "Leitura"** no painel de filtros: Todos, Não lidos, Lidos; vira chip
+  removível e conta no número do botão Filtros. Com o filtro ativo, alternar
+  um vídeo que sai do conjunto recarrega a lista ancorada.
+- **Coluna "Resumo em"**: data e hora (`dd/mm/aaaa hh:mm`) em que o resumo
+  exibido na grade ficou pronto; `—` quando não há resumo pronto. O valor é
+  **gravado** em `videos.resumo_em` por gatilhos do banco (a mesma regra que
+  decide o texto de "Conteúdo do resumo": versão fixada pronta, senão a pronta
+  mais recente, texto mais longo como desempate, mais as linhas legadas sem
+  versão), então ordenar e filtrar leem uma coluna. A migração preenche o
+  acervo existente.
+- **Ordenação e filtro por período.** Ordenar por "Resumo em" põe os mais
+  recentes primeiro (o inverso no segundo clique), com os sem resumo no fim nas
+  duas direções; a posição de uma linha é calculada pelo motor também nesta
+  ordenação. Filtro "Resumo em": Qualquer data, Hoje, Última hora, Intervalo
+  (dois campos de data, dias inteiros), com limites calculados na interface no
+  fuso de quem está na tela e enviados como intervalo ISO semiaberto.
+- **Posição e preferência salva.** A coluna entra logo depois de "Conteúdo do
+  resumo" (decisão do proprietário) e no painel Visualização (ordem, ocultar,
+  redimensionar). Quem já tem ordem gravada recebe a coluna nova nesse lugar,
+  sem desmontar a ordem; as demais colunas que faltarem continuam indo para o
+  fim, como antes.
+- **Resumo concluído com a grade ordenada por "Resumo em"** move a linha pela
+  posição que o motor informa, sem recarregar a lista; com filtro de situação
+  ou de período ativo, a lista é recarregada de forma ancorada.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158.0.8127.0 fora do
+repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 426 testes, 426 aprovados, 0 falhas, 0 ignorados (412 antes; 12 novos e 2 do laço sobre `CAMPOS_ORDENACAO`) |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:estado-leitura` | 11/11 (nova; os onze critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:atualizacao-biblioteca` | 8/8 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+
+São 21 suítes E2E (241 cenários): 240 aprovados e uma falha preexistente,
+"Arrastar por toque em tela estreita (390×844)" em `ordem-colunas`. Ela também
+ocorre na base `e8e5b76` neste ambiente (11/12, mesmo erro) e na máquina do
+proprietário; é o assunto da fatia 4.
+
+**Defeitos encontrados na validação e corrigidos.**
+
+- Na ordenação `resumo_em`, a posição entre vídeos sem resumo vinha um a
+  menos: o desempate comparava com `=` um valor `NULL`. Passou a comparar com
+  `IS`.
+- `definirLido` sobrescrevia `lido_em` a cada chamada; passou a ser idempotente
+  (`COALESCE(lido_em, agora)` ao marcar, `NULL` ao desmarcar).
+- `Date.parse('2026-02-30')` vira 02/03; `instanteIso` confere ano, mês e dia
+  antes de aceitar uma data.
+- A data e hora da célula saía com vírgula em alguns ICU ("19/12/2026, 17:28");
+  `dataHora()` monta `dd/mm/aaaa hh:mm` à mão.
+- A primeira regra para ordem gravada punha toda coluna que faltava depois da
+  antecessora padrão, mudando a regra da F6 ("o que falta volta ao fim");
+  corrigida para valer só para a coluna nova. Um roteiro de depuração fora do
+  repositório mostrou em seguida a coluna nova duplicada na ordem; a lista de
+  "falta" passou a excluir `COLUNAS_NOVAS`.
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`biblioteca-revisao.test.ts` (ordem esperada de `resumo_em` no laço sobre
+`CAMPOS_ORDENACAO`), `repositorio-sqlite.test.ts` (a leitura traz `lidoEm` e
+`resumoEm`), `ordem-colunas` (ordem padrão, contagens do painel e listas
+esperadas), `painel-visualizacao` (teto de altura do painel, uma linha a mais),
+`revisao-biblioteca` (`resumo_em` na lista de cabeçalhos e no laço de
+ordenação), `filtro-situacao` (seis seletores no painel de filtros) e
+`ordenacao-titulo` (ordem do cabeçalho).
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado. A suíte nova não cobre
+  tela estreita.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- **Em janelas estreitas a coluna "Resumo em" fica fora da área visível.** Com
+  as larguras padrão, a tabela tem 1.404 px de conteúdo; em 1440×1000 a área
+  visível tem 1.146 px e a coluna fica à direita, alcançável pela rolagem
+  horizontal da tabela (que já existia: antes desta fatia, a última coluna já
+  ficava fora da tela nessa largura). Sem rolagem horizontal, tudo cabe a
+  partir de cerca de 1.700 px de largura de janela. A posição da coluna foi
+  decisão do proprietário; quem quiser vê-la antes pode ocultar ou reordenar
+  colunas no painel Visualização.
+- Sem PR. Testes são pré-homologação; o aceite humano está pendente.
+
+**Próxima ação:** fatia 3 (problemas 4 e 5: "Já estava na Biblioteca",
+contadores de playlist/lote, aviso antes de enfileirar, separação das
+notificações), depois a fatia 4 (problema 1), na mesma branch e sem pausar. A
+fatia 4 precisa tentar entrada de mouse real (xdotool/Xvfb ou equivalente) e
+dizer com clareza se não for possível.
+
+> A seção abaixo (F8, fatia 1) passa a ser registro. A situação vigente é a
+> desta seção.
+
+## Entrega — F8, fatia 1: a Biblioteca se atualiza por linha (19/12/2026; implementada; aceite humano pendente)
+
+Em 19/12/2026 o proprietário autorizou a execução autônoma, em quatro fatias,
+dos sete problemas que relatou: problemas 3 e 7 nesta fatia, 2 e 6 na fatia 2,
+4 e 5 na fatia 3, 1 na fatia 4. Cada fatia tem SPEC escrita antes de qualquer
+mudança de comportamento, implementação, testes novos, suíte completa, este
+arquivo atualizado e um commit enviado à branch `arena/031ac07a-contextflow`.
+A [SPEC](specs/f8-atualizacao-biblioteca-por-linha.md) desta fatia foi
+implementada sobre `e8e5b76` (entrega do vídeo da F7). A aceitação da F7
+continua intocada; não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `404343e` | SPEC, motor, interface, testes, validação, documentação e continuidade |
+
+**O que mudou.**
+
+- **Vídeo novo entra por linha.** `GET /api/biblioteca/posicao` informa, para
+  cada vídeo pedido, a posição dele no conjunto filtrado e ordenado que a lista
+  mostra (os mesmos filtros e ordenação da listagem) e devolve o vídeo
+  completo; `posicao` é `null` quando o filtro atual o esconde. A interface
+  insere a linha no lugar, sem recarregar a lista, sem mexer em filtro,
+  ordenação, seleção ou posição de leitura: na área visível, com destaque de
+  fundo por 2,6 s; acima da área visível, compensando a rolagem interna para o
+  conteúdo ficar parado e com o aviso "N vídeos novos entraram na Biblioteca,
+  fora da área visível." e a ação **"Mostrar"**; abaixo, só o aviso; escondido
+  pelo filtro, o aviso que já existia com "Abrir na Biblioteca".
+- **Lote aos poucos.** Cada item de playlist ou lote entra assim que termina de
+  gravar, enquanto os demais continuam processando. A faixa de atividade mostra
+  os números do lote ("3 de 6 importados, 1 já existia") e, quando o último
+  trabalho ativo termina, fica mais 6 s com os números finais e sai.
+- **Resumo concluído atualiza só a linha do vídeo**: uma leitura do vídeo e uma
+  do resumo dele; as outras linhas não são recriadas e a árvore lateral não é
+  relida. A lista só é recarregada (ancorada, sem "Carregando vídeos…") quando
+  a ordenação é por um campo que o resumo muda, quando há filtro de situação
+  ativo, ou quando um vídeo já presente sai da página carregada.
+- **Leitura do resumo mais leve.** `GET /api/biblioteca/:id/resumo` só carrega
+  a transcrição quando o cliente pede `?desatualizado=1`; a grade nunca pede, o
+  painel de leitura continua pedindo.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 158.0.8127.0 fora do
+repositório, provedor de IA HTTP controlado, ingestão simulada por dublê do
+yt-dlp, dados descartáveis; 19/12/2026):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 412 testes, 412 aprovados, 0 falhas, 0 ignorados (390 antes; 22 novos) |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:atualizacao-biblioteca` | 8/8 (nova; os oito critérios da SPEC) |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:notificacoes` | 13/13 |
+| `npm run test:e2e:selecao-resultados` | 15/15 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+| `npm run test:e2e:ordem-colunas` | 11/12 (falha preexistente; ver abaixo) |
+
+São 20 suítes E2E (230 cenários): 229 aprovados e uma falha preexistente,
+"Arrastar por toque em tela estreita (390×844)" em `ordem-colunas`. Ela
+também ocorre na base `e8e5b76` neste ambiente (11/12, mesmo erro) e na
+máquina do proprietário; é o assunto da fatia 4.
+
+**Medição antes/depois** (1.200 vídeos, dublês, build de produção; nenhuma
+tarefa longa em nenhuma fase; "opções" são as leituras de canais, playlists,
+situações, coleções e meses):
+
+| Fase | Pedidos à API | Lista | Opções | "Carregando vídeos…" |
+|---|---|---|---|---|
+| Lote de 6, lista no topo | 48 → 28 | 11 (131 ms) → 1 (2 ms) | 21 (751 ms) → 8 (23 ms) | 4× → 0 |
+| 5 resumos manuais | 73 → 28 | 10 (214 ms) → 0 | 40 (1.634 ms) → 0 | 5× → 0 |
+| Lote de 3, lista a 2.720 px | 37 → 26 | 7 (93 ms) → 1 (2 ms) | 17 (395 ms) → 8 (28 ms) | 3× → 0 |
+
+Com a lista no meio, o primeiro vídeo visível continua o mesmo e na mesma
+posição em pixels (rolagem interna 2.720 → 3.128) e o aviso oferece "Mostrar".
+
+**Defeitos encontrados na validação e corrigidos.**
+
+- "Mostrar" podia chegar à linha sem destaque quando já havia um quadro
+  agendado: a janela era desenhada na posição antiga e a linha de destino não
+  estava na tela. `irParaVideo` cancela o quadro pendente e desenha em torno da
+  posição nova; o destaque passou a ser lembrado por id, para que uma linha
+  recriada nos 2,6 s seguintes continue destacada.
+- A faixa de atividade não saía quando a fila ficava vazia: o polling de
+  trabalhos para e ninguém mais a redesenhava. A faixa ganhou um temporizador
+  próprio para a permanência de 6 s.
+
+**Testes existentes ajustados** (expectativas que a própria fatia mudou):
+`resultado-importacao` passou a esperar "1 de 3 importados" na faixa, e
+`leitura-grade` passou a interceptar também a URL do painel de leitura, que
+agora leva `?desatualizado=1`.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless em Linux; Windows não executado. A suíte nova não cobre
+  tela estreita.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- A medição mostra este ambiente, não a máquina do proprietário.
+- Sem PR. Testes e medição são pré-homologação; o aceite humano está pendente.
+- Fora do escopo desta fatia e **não** alterados: o texto "null" em item de
+  playlist/lote sem vídeo na Biblioteca (fatia 3) e o rodapé "1 vídeos
+  carregados" com um único resultado.
+
+**Próxima ação:** fatia 2 (estado por vídeo: problemas 2 e 6), depois as
+fatias 3 e 4, na mesma branch e sem pausar. A fatia 4 precisa tentar entrada
+de mouse real (xdotool/Xvfb ou equivalente) e dizer com clareza se não for
+possível.
+
+> A seção abaixo (F7) passa a ser registro. A situação vigente é a desta
+> seção.
+
+## Entrega — F7 do pedido: "Selecionar todos os resultados", subtítulo, notificações persistentes e modularização (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, sobre a entrega dos ajustes da revisão F6 (`6ce8dcb`), o
+proprietário pediu quatro itens sem perder o que estava entregue: (1) "Selecionar
+todos os resultados" sobre o conjunto inteiro da consulta; (2) remoção do
+subtítulo da Biblioteca; (3) notificações persistentes com sino logo após a
+busca; (4) organização modular. A
+[SPEC](specs/f7-selecao-resultados-notificacoes.md) foi escrita antes de
+qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`, enviada ao GitHub; não há PR. O rótulo "F7" deste
+pedido **não** é a "F7 — Leitura avançada" do plano mestre, que continua não
+iniciada. F8 e sincronização entre dispositivos continuam fora do escopo.
+
+| Commit | Conteúdo |
+|---|---|
+| `3bfbc90` | SPEC |
+| `2beb8bf` | item 2: remoção do subtítulo |
+| `3120426` | item 1: "Selecionar todos os resultados" (motor, interface, testes) |
+| `d80d151` | item 3 no motor: migração 8, regras, repositório, serviço e rotas |
+| `34fd0d7` | alinhamento de testes de notificações e da Biblioteca |
+| `9e66b0d` | item 3 na interface e item 4: sino, painel, preferência e módulos |
+| `c892de3` | testes: remoção assíncrona em `notificacoes`; cabeçalho sem subtítulo |
+| `cdb4a8f` | documentação: contratos e arquitetura da interface |
+| `1463204` | teste: `revisao-biblioteca` espera a lista nova depois de remover o vídeo |
+| `164629b` | documentação: entrada, plano, handoff e README |
+| `e8e5b76` | validação completa, vídeo, registro da entrega e continuidade |
+
+**Item 1 — "Selecionar todos os resultados".** A caixa do cabeçalho passou a
+selecionar o conjunto inteiro da consulta atual, não as linhas desenhadas. O
+motor ganhou `GET /api/biblioteca/ids`, que devolve `{ ids, total }` para os
+mesmos filtros da listagem (busca, filtros e recorte da barra lateral), sem
+ordenação, cursor nem limite, e responde 422 a filtro inválido. A seleção não
+carrega linhas, miniaturas nem resumos; contador e caixa mostram marcado,
+desmarcado e indeterminado; trocar o filtro mantém os IDs já selecionados e não
+seleciona resultados novos; as ações em lote recebem os IDs reais, em blocos
+quando passam do teto de uma requisição; a busca mostra progresso e, em falha,
+a seleção não muda e o motivo aparece; uma resposta de consulta que mudou
+durante a busca é descartada. "Limpar" continua limpando a seleção.
+
+**Item 2 — Subtítulo.** O texto "Seus vídeos, transcrições e resumos organizados
+em um só lugar." saiu do cabeçalho da Biblioteca. O cabeçalho ficou sem vão
+entre o título e as ações, conferido em navegador real (título e ações com a
+mesma altura, título centralizado).
+
+**Item 3 — Notificações persistentes.** O sino fica logo após a busca, antes
+dos demais controles, com contador de não lidas. O painel lista as
+notificações com descrição, data/hora, identificação e marca de não lida;
+clicar marca como lida e abre o destino sem excluir; "Ver trabalho" abre
+Importações com a linha destacada. A preferência "Manter após abrir" (padrão)
+ou "Remover após abrir" fica em `localStorage`; a remoção só acontece depois
+que a navegação termina com sucesso, e falha de navegação não exclui. Vídeo
+removido: a notificação explica a indisponibilidade e mantém o restante.
+Excluir uma notificação e "Limpar tudo" não apagam vídeos, resumos, coleções
+nem histórico. No motor, a migração 8 cria a tabela `notificacoes` (chave
+única, sem chaves estrangeiras; nenhuma notificação guarda chave, comando,
+transcrição ou resumo); a notificação é criada na mesma transação da transição
+terminal do trabalho, uma por trabalho raiz ou por grupo de resumos; playlist e
+lote geram uma notificação com as contagens e os itens não geram. A API é
+`GET /api/notificacoes`, `POST /api/notificacoes/:id/ler`,
+`DELETE /api/notificacoes/:id` e `DELETE /api/notificacoes`. A interface
+sincroniza após carregar a Biblioteca, ao abrir, a cada 15 s enquanto a aba
+está visível e ao voltar para a aba.
+
+**Item 4 — Modularização.** Persistência e regras
+(`notificacoes-armazenamento.js`), apresentação do painel
+(`notificacoes-painel.js`) e integração com eventos
+(`notificacoes-eventos.js`) ficaram em módulos separados; `painel-leitura.js`
+e `entradas-biblioteca.js` passaram a devolver um booleano que diz se a
+navegação terminou bem; `aplicacao.js` só coordena.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, 19:48–19:55 UTC, sobre `164629b`, árvore limpa):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 390 testes, 390 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | exit 0 (`dist/`) |
+| `npm run verificar` | exit 0 ("TUDO OK") |
+| `npm run test:e2e:selecao-resultados` | 15/15 (nova) |
+| `npm run test:e2e:notificacoes` | 13/13 (nova) |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:ordem-colunas` | 12/12 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 19 suítes E2E (222 cenários), todas aprovadas; as duas suítes novas
+conferem que não houve exceção de JavaScript na página. A validação completa foi
+executada duas vezes seguidas sobre `164629b` (19:48–19:55 e 19:55–20:02 UTC),
+com os mesmos resultados; na segunda, a única alteração local era a edição de
+`platform/README.md` em andamento. Cada critério C1–C18 tem prova automática; o mapa
+está na SPEC (§9.3).
+
+**Falhas encontradas e corrigidas.**
+
+- Produto: o painel de notificações perdia o foco ao marcar uma notificação
+  como lida (a lista era refeita e o foco ia para o `body`). Corrigido em
+  `9e66b0d`, com prova na suíte `notificacoes`.
+- Validação #1 (`9e66b0d`): `notificacoes` 7/13. O teste lia o total antes de a
+  interface excluir a notificação; não era defeito do produto (prova isolada:
+  0/25 leituras adiantadas em três baterias). Corrigido no teste em `c892de3`;
+  8/8 execuções depois.
+- Validação #2 (`cdb4a8f`): `revisao-biblioteca` 9/10. O teste lia a linha antes
+  de a lista nova chegar depois de remover o vídeo; o motor já respondia sem o
+  vídeo. Corrigido no teste em `1463204`; 6/6 execuções depois.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface; os módulos tocados passaram
+  por `node --check` e pelas suítes E2E.
+- Sem PR. Testes e vídeo são pré-homologação; o aceite humano está pendente.
+- Fora dos quatro itens, dois comportamentos anteriores a esta entrega foram
+  observados e **não** alterados: (a) em Importações, o item de playlist/lote
+  sem vídeo na Biblioteca (o caso observado é um item que falhou) mostra o
+  texto "null" ao lado do selo — causa e correção proposta na SPEC (§9.8); (b)
+  o rodapé da Biblioteca diz "1 vídeos carregados" quando há um único
+  resultado.
+
+**Evidências (fora do Git):** `Continuidade de Projeto/prehomologacao-f7-2026-12-18/`
+— `prehomologacao-contextflow-f7-2026-12-18.mp4` (13 capítulos, 5:22, sha256
+`0b503461…b08601c0`), `indice-capitulos.txt`, `conferencia.json`,
+`conferencia-folha.jpg`, `conferencia-quadros/` e `gravacao/` (placar, revisão,
+roteiro de gravação e montagem). A pasta de trabalho, com os clipes de cada
+capítulo, é `/home/user/pre-homologacao-contextflow-2026-12-18/`. O primeiro
+MP4 (5:59, sha256 `f27f852e…bde20e40`) e as pastas `validacao-final-*`,
+`repeticoes/` e `observacoes/` se perderam com a recriação do ambiente em
+18/12/2026 e não foram regenerados; o vídeo foi regravado no mesmo dia sobre
+`b80743c` (mesmo código da F7) e os resultados da validação continuam
+registrados na SPEC da F7 (§9).
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre PR; decidir sobre o texto "null"
+descrito na SPEC (§9.8).
+
+> As seções abaixo registram cada entrega na sua data. Na época dos ajustes da
+> revisão F6 a branch não estava enviada ao GitHub e F7/F8 não tinham sido
+> iniciadas; a situação vigente é a da seção acima.
+
+## Entrega — Ajustes da revisão F6: ordem das colunas, ordenação por título e filtro "Situação do resumo" (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, sobre a entrega da F6 (`1dff9fe`), o proprietário pediu três
+ajustes sem perder o que estava entregue: (1) ordem das colunas no painel
+Visualização; (2) ordenação por título no cabeçalho "Vídeo"; (3) filtro
+"Situação do resumo" no lugar do filtro "Resumo". A
+[SPEC](specs/f6-ajustes-ordem-ordenacao-situacao.md) foi escrita antes de
+qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`. F7, F8, sincronização entre dispositivos e vídeo
+de pré-homologação continuam fora do escopo. A branch **não foi enviada ao
+GitHub**: não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `1ec532c` | SPEC dos três ajustes |
+| `e9985d1` | fatia 1: ordem das colunas — o cartão sai da frente do painel; duas provas novas |
+| `54fe00f` | fatia 2: ordenação por título — o cabeçalho inteiro ordena; suíte nova |
+| `7d4d9b8` | fatia 3: filtro "Situação do resumo" no lugar do filtro "Resumo" |
+| este | fatia 4: validação completa, documentação, continuidade e relatório |
+
+**Item 1 — ordem das colunas.** A entrega da F6 já trazia arraste e botões
+"mover para cima/baixo", coluna de seleção fixa, persistência na navegação, no
+recarregamento e ao reabrir o painel, ocultar/mostrar preservando posição e
+largura e "Restaurar ordem padrão" restaurando só a ordem; tudo isso foi
+reconferido, sem alteração. O defeito encontrado: com um trabalho ativo, o
+cartão de acompanhamento flutuava por cima do painel Visualização e, em
+390×844, cobria controles do painel (25 a 27 dos 44 controles, conforme a
+execução). Correção: enquanto `#painel-filtros` ou `#painel-colunas` está
+aberto, o cartão é oculto por CSS (`:has()`, seletor já usado no arquivo) e
+volta ao mesmo estado quando o painel fecha. Sem estado novo e sem mudança no
+módulo do cartão. `ordem-colunas` passou de 10 para 12 cenários: preservação de
+seleção, posição da lista, virtualização, leitura e modos; e cartão com
+trabalho ativo em 1440×1000 e 390×844.
+
+**Item 2 — ordenação por título.** O motor já ordenava por título o conjunto
+filtrado inteiro antes de paginar e o cabeçalho já alternava A–Z/Z–A com seta e
+`aria-sort` corretos. O defeito, reproduzido em Chromium real: só os cerca de
+50 px da palavra "Vídeo" respondiam ao clique — o resto da célula mostrava
+cursor de clique e não fazia nada — e havia uma faixa morta de 6 px ao lado da
+divisória de redimensionamento. Correção (CSS): o botão de ordenação de cada
+cabeçalho ocupa a célula até onde começa a divisória; a divisória continua
+redimensionando e não ordena. O motor não mudou. Suíte nova
+`test:e2e:ordenacao-titulo` (5 cenários): qualquer ponto da célula ordena
+(mouse, Enter, Espaço e toque); clique na divisória não ordena; seta e
+`aria-sort` nas duas direções; ordem conferida de 20 em 20 linhas contra a
+ordem completa da API com o filtro de canal (520 resultados, mais de uma
+página); seleção e filtros preservados; independência entre ordenar, mover
+coluna e redimensionar, com recarregamento; 390×844 sem sobreposição nem
+rolagem horizontal.
+
+**Item 3 — filtro "Situação do resumo".** O seletor "Resumo" (Com resumo / Sem
+resumo) saiu do painel e a interface deixou de enviar `temResumo`; a API
+continua aceitando o parâmetro. O filtro oferece "Todos" mais as situações que
+a coluna usa — Pronto, Gerando, Falhou, Sem resumo — pelo catálogo do motor, o
+mesmo do selo e da ordenação. "Todos" é o estado sem situação marcada: fica
+marcado exatamente quando nenhuma situação está, marcá-lo desmarca as
+situações, marcar uma situação o desmarca, desmarcar a última devolve "Todos";
+sem situação marcada, a consulta não leva `situacoes`. O chip passou a dizer
+"Situação do resumo: …"; "Estado" (do vídeo) continua um filtro separado.
+Contador, chips e "Limpar filtros" seguem o conjunto marcado; a seleção é
+preservada. Sem catálogo (motor anterior ou falha), as situações somem,
+"Todos" permanece, o motivo fica visível e há "Tentar de novo".
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, sobre a árvore final):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 351 testes, 351 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | "TUDO OK" |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:ordem-colunas` | 12/12 |
+| `npm run test:e2e:ordenacao-titulo` | 5/5 (novo) |
+| `npm run test:e2e:filtro-situacao` | 9/9 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 (8 execuções seguidas) |
+| `npm run test:e2e:resultado-importacao` | 8/8 |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 16 suítes E2E (137 cenários) e a suíte CDP (57 cenários), todas aprovadas,
+sem exceção de JavaScript na página.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface (o `tsconfig` exclui a
+  interface); os módulos tocados passaram por `node --check` e pelas suítes E2E.
+- Branch local, sem PR. Aceite humano pendente. O vídeo de pré-homologação não
+  foi produzido: depende de autorização.
+- Fora dos três itens, dois comportamentos anteriores a esta entrega foram
+  observados e **não** alterados: (a) o virtualizador congela a posição no
+  primeiro evento que agenda o redesenho — se um redesenho já agendado é
+  ultrapassado pelo último scroll do mesmo quadro, a janela fica na posição
+  anterior até o próximo evento de scroll; (b) a linha da grade fica 1 px mais
+  alta por um quadro quando a miniatura é refeita. Os testes novos medem o
+  estado assentado. `leitura-grade.mjs` foi ajustado por isso: a medição da
+  altura passou a esperar a linha assentar e a procurar a linha a cada quadro
+  (a referência antiga ficava solta quando uma nova consulta refazia as
+  linhas).
+
+**Evidências (fora do Git):** `Continuidade de Projeto/revisao-f6-ajustes-2026-12-18/`
+— `capturas/` (113 arquivos, incluindo `ordem-colunas-06-cartao-390.png`,
+`ordenacao-titulo-01-asc.png` e `filtro-situacao-02-multipla.png`),
+`typecheck.log`, `npm-test.log`, `build.log`, `verificar.log`,
+`validacao-resumo.txt`, `e2e-resumo.txt`, `e2e-<suíte>.log` e
+`relatorio-entrega.md`.
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre envio ao GitHub e PR; autorizar ou
+não o vídeo de pré-homologação. F7 e F8 não foram iniciadas e exigem SPEC
+própria.
+
+## Entrega — SPEC F6: estilos, filtros, colunas, resultado de playlist/lote e appearance progressiva (18/12/2026; implementada; aceite humano pendente)
+
+Em 18/12/2026, o proprietário pediu a regressão das opções de estilo
+(prioridade 0) e cinco itens: filtro de situação do resumo, ordem das colunas,
+resultado de playlist/lote, appearance progressiva e organização modular. A
+[SPEC](specs/f6-regressao-estilos-filtros-colunas-importacoes.md) foi escrita
+antes de qualquer mudança de comportamento e implementada na branch
+`arena/031ac07a-contextflow`, sobre `be4f903` (`contextflow_node`, PR #3). F7,
+F8 e sincronização continuam fora do escopo. A branch **não foi enviada ao
+GitHub**: não há PR.
+
+| Commit | Conteúdo |
+|---|---|
+| `1dff9fe` | SPEC e fatias 1 a 6: prioridade 0, filtro de situação, ordem de colunas, resultado de playlist/lote, appearance progressiva, corridas da interface, organização modular, validação, documentação e continuidade |
+
+Registro corrigido em 18/12/2026: o ambiente foi recriado no meio do trabalho.
+Neste clone os commits individuais (`1a9ee48`, `1171e4e`, `bcf9780`,
+`a0449d7`) e os logs de E2E da primeira sessão não existem; as mudanças
+estavam preservadas na árvore de trabalho e foram regravadas em `1dff9fe`,
+revalidadas sem navegador (typecheck, `npm test`, build e fumaça). A validação
+em navegador real é a da árvore completa.
+
+**Prioridade 0 — as opções de estilo não podem desaparecer.** Duas causas,
+ambas reproduzidas em Chromium real: (1) a interface é lida do disco a cada
+requisição e o motor é o processo em memória — um motor iniciado antes de
+16/12 não devolve `estiloPadrao`; (2) a leitura da configuração salva valida o
+arquivo com as regras de hoje e recusa um arquivo aceito pela regra anterior, o
+que derrubava catálogo, lista de provedores e o próprio salvamento. Correção:
+`garantirEstilos()` distingue catálogo indisponível (erro recuperável com
+"Tentar de novo"; nada é gerado) de preferência indisponível (as nove opções
+continuam visíveis, nenhuma marcada como padrão, com aviso e "Tentar de novo";
+a ação que depende do padrão global fica bloqueada até escolha explícita); o
+motor injeta `<meta name="contextflow-contrato">` no HTML servido e
+`GET /api/resumos/estilos` devolve `contratoEstilos`, e a interface mostra uma
+faixa pedindo reinício quando os contratos diferem; `GET
+/api/resumos/configuracao` nunca falha por configuração salva inválida
+(`configuracaoInvalida` com motivo e `estiloPadrao` resolvido pela regra
+tolerante). Suíte nova `test:e2e:estilos-recuperacao` (9/9) e
+`estilos-recuperacao.test.ts`.
+
+**Item 1 — filtro de situação do resumo.** `GET /api/biblioteca` aceita
+`situacoes` (ids separados por vírgula); o catálogo vem de `GET
+/api/biblioteca/situacoes-resumo`; cada vídeo traz `situacaoResumo` e
+`situacaoResumoId`, e a grade exibe esse valor. A regra é única:
+`sqlSituacaoResumo` (SQLite) e seu espelho `rotuloSituacaoResumo` (memória)
+decidem o rótulo, e filtro e ordenação usam a mesma expressão. Combina com os
+demais filtros, vale para o conjunto inteiro antes da paginação, atualiza
+contador e chips e preserva a seleção. Suíte nova `test:e2e:filtro-situacao`
+(9/9) e `filtro-situacao.test.ts`.
+
+**Item 2 — ordem das colunas.** No painel Visualização, cada coluna tem alça
+de arraste e botões "mover para cima/baixo" (teclado e toque); a coluna de
+seleção fica fixa e todas as demais são reordenáveis. A ordem persiste na
+navegação, no recarregamento e ao reabrir o painel
+(`contextflow.biblioteca.visual.ordemColunas`); ocultar uma coluna preserva
+posição e largura, e "Restaurar ordem padrão" restaura só a ordem. Sem arraste
+de cabeçalho. Suíte nova `test:e2e:ordem-colunas` (10/10).
+
+**Item 3 — resultado de playlist e lote.** Cada item é classificado pelo
+resultado real (`classificarTrabalho`): `na-fila`, `executando`, `adicionado`,
+`ja-existente`, `atualizado`, `sem-legenda`, `falhou`, `cancelado`. Vídeo já
+existente nunca é falha; vídeo gravado sem legenda é `sem-legenda`, com motivo
+e "Repetir". `contadores` tem as oito categorias e `total` é a soma delas;
+`concluidos` é "itens com vídeo na Biblioteca". Enquanto a playlist está sendo
+lida, `descoberto` é falso e a interface mostra "Lendo playlist · N itens
+encontrados", sem percentual. O resumo automático tem resultado próprio
+(`resumoAutomatico`) e nunca transforma importação bem-sucedida em falha.
+`GET /api/trabalhos/:id/itens` aceita `resultado` e `ordem=finalizados` (valores
+inválidos: 422). Suíte nova `test:e2e:resultado-importacao` (8/8, desktop e
+tela estreita), `resultado-importacao.test.ts` (10) e `classificacao.test.ts` (8).
+
+**Item 4 — appearance progressiva.** Cada vídeo entra na Biblioteca assim que
+sua gravação termina; a lista é recarregada ancorada no primeiro item visível,
+sem mexer em filtro, ordenação, seleção ou posição. Vídeo sem transcrição
+aparece com estado parcial e motivo (`Video.transcricao` na consulta). Se o
+filtro atual esconde o vídeo novo, a interface avisa e oferece "Abrir na
+Biblioteca" sem limpar filtros (`GET /api/biblioteca?videoId=`, combinado aos
+demais filtros). Mesma suíte do item 3.
+
+**Item 5 — organização modular.** Só extração, sem mudança de regra: no motor,
+`trabalhos/processar-importacao.ts`, `trabalhos/rotas.ts` e
+`ingestao/rotas.ts` (`aplicacao.ts` de 684 para 547 linhas); na interface,
+`importacao-ui.js`, `entradas-biblioteca.js`, `linhas-provisorias.js` e
+`faixa-atividade.js` (`aplicacao.js` de 1268 para 877 linhas). Sem segunda
+fila nem catálogo paralelo.
+
+**Corridas da interface (em `1dff9fe`), fora do escopo da SPEC.** (1) Repetir um
+trabalho pelo cartão de acompanhamento com um ciclo da fila em andamento: a
+leitura que chegava era a de antes do clique, o acompanhamento parava e a
+conclusão passava despercebida (prévia do resumo desatualizada até recarregar).
+(2) Trabalho que termina antes de o primeiro ciclo da fila o ver em andamento
+(importação instantânea, vídeo já existente): a conclusão não era reconciliada
+e o resultado ficava em "Adicionado à fila". As duas têm cenário de E2E que
+falha sem a correção.
+
+**Validação** (Linux, Node v22.22.3, Chromium headless 141 fora do repositório,
+provedor HTTP controlado, ingestão simulada por dublê do yt-dlp, dados
+descartáveis; 18/12/2026, sobre a árvore final):
+
+| Comando | Resultado |
+|---|---|
+| `npm run typecheck` | aprovado |
+| `npm test` | 351 testes, 351 aprovados, 0 falhas, 0 ignorados |
+| `npm run build` | concluído (`dist/`) |
+| `npm run verificar` | 9/9, "TUDO OK" |
+| `npm run test:e2e` | 57/57 cenários CDP |
+| `npm run test:e2e:resultado-importacao` | 8/8 (novo) |
+| `npm run test:e2e:estilos-recuperacao` | 9/9 (novo) |
+| `npm run test:e2e:filtro-situacao` | 9/9 (novo) |
+| `npm run test:e2e:ordem-colunas` | 10/10 (novo) |
+| `npm run test:e2e:resumos` | 9/9 |
+| `npm run test:e2e:estabilizacao` | 15/15 |
+| `npm run test:e2e:revisao` | 10/10 |
+| `npm run test:e2e:leitura` | 12/12 |
+| `npm run test:e2e:pos-f6` | 13 cenários, 0 falhas |
+| `npm run test:e2e:estilo-padrao` | 9/9 |
+| `npm run test:e2e:refinamentos` | 9/9 |
+| `npm run test:e2e:estilos` | 6/6 |
+| `npm run test:e2e:miniatura` | 4/4 |
+| `npm run test:e2e:capas` | 3/3 |
+| `npm run test:e2e:visualizacao` | 4/4 |
+
+São 16 suítes E2E e 187 cenários, todos aprovados, sem exceção de JavaScript
+na página.
+
+**Limites e não executados.**
+
+- Nenhum serviço real: sem YouTube real, sem yt-dlp no ambiente, sem modelo de
+  IA. Dublês e provedor controlado não homologam serviço real.
+- Só Chromium headless 141 em Linux. Windows não executado. Tela estreita
+  testada por viewport (390×844) no mesmo navegador, não em dispositivo.
+- `typecheck` não cobre o JavaScript da interface (o `tsconfig` exclui a
+  interface); os módulos novos passaram por `node --check` e pelas suítes E2E.
+- Carga paralela não repetida depois da correção das corridas: antes dela, com
+  duas suítes `test:e2e:resumos` em paralelo em dois núcleos, 1 de 12
+  execuções falhou por tempo. Nas execuções sequenciais seguintes, 9/9.
+- Branch local, sem PR. Aceite humano pendente. O vídeo de pré-homologação
+  (item 8 do pedido) não foi produzido: depende de autorização.
+
+**Evidências (fora do Git):** a pasta `Continuidade de Projeto/revisao-f6-2026-12-18/`
+**não existe neste ambiente** (perdida na recriação; ver o registro corrigido
+acima). A validação da F6 foi repetida em 18/12/2026 sobre `1dff9fe`, antes dos
+ajustes: typecheck, 351 testes, build, fumaça, `ordem-colunas` 10/10 e
+`filtro-situacao` 9/9; depois deles, as 16 suítes e a suíte CDP passam de novo
+(evidências em `revisao-f6-ajustes-2026-12-18/`).
+
+**Próxima ação:** aceite do proprietário sobre a branch
+`arena/031ac07a-contextflow`; decidir sobre envio ao GitHub e PR; autorizar ou
+não o vídeo de pré-homologação. F7 e F8 não foram iniciadas e exigem SPEC
+própria.
+
+## Entrega anterior — revisão da Biblioteca e de Importações (17/12/2026; aceite humano pendente)
 
 Em 17/12/2026, o proprietário pediu cinco correções pontuais sobre a entrega de
 16/12/2026 (base `e4dd546`, já integrada em `contextflow_node` pelo PR #2). A

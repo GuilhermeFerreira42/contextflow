@@ -68,6 +68,17 @@ try {
     assert.equal(tela, 'biblioteca', 'confirmar resumo não pode tirar o usuário da Biblioteca');
     await page.waitForFunction(id => document.querySelector(`.acompanhamento-item[data-id="${id}"]`), idTrabalho);
   };
+  /*
+   * Clica em "Confirmar e gerar" e espera a resposta do motor. Ler a fila logo
+   * após o clique é corrida: o `GET /api/trabalhos` pode chegar antes do
+   * `POST /api/resumos/gerar` e devolver a fila sem o trabalho novo (falha
+   * observada na rodada completa de 21/12/2026 e reproduzida com atraso no POST).
+   */
+  const confirmarGeracao = async () => {
+    const gerado = page.waitForResponse(r => r.url().endsWith('/api/resumos/gerar') && r.request().method() === 'POST');
+    await page.locator('#resumos-confirmar').click();
+    await gerado;
+  };
   const teste = async (nome, fn) => {
     total++;
     try { await fn(); console.log(`PASS ${nome}`); }
@@ -101,7 +112,7 @@ try {
     assert.match(await page.locator('#resumos-itens').innerText(), /não tem transcrição/);
     assert.equal(modo.chamadas, 0, 'estimativa não chama o modelo');
     await page.screenshot({ path: join(evidencia, 'estimativa.png') });
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens.filter(j => j.tipo === 'gerar-resumo');
     assert.equal(jobs.length, 2);
     await aposConfirmar(jobs[0].id);
@@ -136,7 +147,7 @@ try {
     modo.bloquear = true;
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens;
     const novo = jobs.find(j => ['na-fila','executando'].includes(j.estado)); assert.ok(novo);
     await aposConfirmar(novo.id);
@@ -158,7 +169,7 @@ try {
     await nav('biblioteca'); modo.status = 401;
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const novo = (await req('/api/trabalhos')).itens.find(j => j.estado !== 'concluido' && j.tipo === 'gerar-resumo');
     const t = await terminal(novo.id); assert.equal(t.estado, 'falhou'); assert.equal(t.erroCodigo, 'auth_invalido');
     // A mensagem precisa estar onde o usuário está: no cartão, sem navegar.
@@ -197,7 +208,7 @@ try {
     await nav('biblioteca'); await page.locator('tr[data-id="f6-ui-1"] input').check();
     await page.locator('#gerar-resumos-selecao').click();
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
-    await page.locator('#resumos-confirmar').click();
+    await confirmarGeracao();
     const jobs = (await req('/api/trabalhos')).itens.filter(j => j.tipo === 'gerar-resumo');
     const pendente = jobs.find(j => j.estado !== 'concluido') ?? jobs[0];
     await aposConfirmar(pendente.id);
@@ -233,6 +244,49 @@ try {
     assert.equal(await page.locator('#ia-prompt').inputValue(), persistido);
     await page.unroute(rota);
     await page.screenshot({ path: join(evidencia, 'prompt-personalizado-persistido.png') });
+    assert.deepEqual(erros, []);
+  });
+  await teste('Repetir pelo cartão durante um ciclo da fila em andamento não perde a conclusão', async () => {
+    await nav('biblioteca');
+    if (await page.locator('#limpar-selecao').isEnabled()) await page.locator('#limpar-selecao').click();
+    await page.locator('tr[data-id="f6-ui-1"] input').check();
+    modo.bloquear = true; modo.texto = 'Resumo após o ciclo lento.';
+    await page.locator('#gerar-resumos-selecao').click();
+    await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
+    await confirmarGeracao();
+    const novo = (await req('/api/trabalhos')).itens.find(j => j.tipo === 'gerar-resumo' && ['na-fila', 'executando'].includes(j.estado));
+    assert.ok(novo, 'o resumo entrou na fila');
+    await aposConfirmar(novo.id);
+    const item = page.locator(`.acompanhamento-item[data-id="${novo.id}"]`);
+    await item.locator('button', { hasText: 'Cancelar' }).click();
+    assert.equal((await terminal(novo.id)).estado, 'cancelado');
+    await page.waitForFunction(id => document.querySelector(`.acompanhamento-item[data-id="${id}"]`)?.textContent.includes('cancelado'), novo.id);
+
+    // Um ciclo da fila que sai ANTES do "Repetir" demora a chegar: a leitura
+    // que a interface recebe é a de antes do clique. Sem acompanhamento, a
+    // conclusão do trabalho repetido passaria despercebida na Biblioteca.
+    const doCiclo = (url) => url.pathname === '/api/trabalhos' && url.search.includes('ativos=1');
+    let respondeu = false;
+    let ciclos = 0;
+    await page.route(doCiclo, async rota => {
+      // Só o primeiro ciclo atrasa; os seguintes seguem normalmente.
+      if (++ciclos > 1) { await rota.continue(); return; }
+      const resposta = await rota.fetch();
+      await new Promise(ok => setTimeout(ok, 3000));
+      respondeu = true;
+      await rota.fulfill({ response: resposta });
+    });
+    const ciclo = page.waitForRequest(r => doCiclo(new URL(r.url())));
+    await nav('importacoes');
+    await ciclo;
+    await nav('biblioteca');
+    modo.bloquear = false;
+    await item.locator('button', { hasText: 'Repetir' }).click();
+    assert.equal(respondeu, false, 'o ciclo ainda estava em andamento quando "Repetir" foi clicado');
+    assert.equal((await terminal(novo.id)).estado, 'concluido');
+    // A prévia na grade precisa acompanhar a conclusão, sem recarregar a página.
+    await page.waitForFunction(() => document.querySelector('tr[data-id="f6-ui-1"] .resumo-linha')?.textContent.includes('Resumo após o ciclo lento'), null, { timeout: 8000 });
+    await page.unroute(doCiclo);
     assert.deepEqual(erros, []);
   });
   console.log(`\n${total-falhas.length}/${total} cenários F6 Playwright aprovados. Provedor HTTP controlado; não é serviço/modelo real.`);

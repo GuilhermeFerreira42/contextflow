@@ -15,7 +15,12 @@
  * Não é uma fila: os trabalhos vêm do mesmo ciclo de `/api/trabalhos` que
  * alimenta a tabela de Importações. Este módulo só desenha e emite intenções
  * (cancelar, repetir, ir para Importações).
+ *
+ * Resultado (SPEC f6, item 3): enquanto a playlist está sendo lida, o cartão
+ * mostra itens encontrados e NENHUM percentual; ao terminar, um resumo por
+ * categoria. Rótulos em `resultados-importacao.js`; a classificação é do motor.
  */
+import { lendoPlaylist, resumoCategorias } from './resultados-importacao.js';
 
 const ROTULOS = {
   'na-fila': 'na fila',
@@ -113,6 +118,8 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
         && anterior.titulo === (atual.titulo ?? atual.resultado?.video?.titulo ?? anterior.titulo)
         && anterior.erro === (atual.erro ?? null)
         && anterior.aviso === (atual.resultado?.resumoAutomatico?.mensagem ?? null)
+        && anterior.descoberto === atual.descoberto
+        && JSON.stringify(anterior.contadores ?? null) === JSON.stringify(atual.contadores ?? null)
         && Boolean(anterior.cancelamentoSolicitado) === Boolean(atual.cancelamentoSolicitado);
       if (!igual) {
         estado.trabalhos.set(id, {
@@ -124,6 +131,8 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
           progresso: typeof atual.progresso === 'number' ? atual.progresso : null,
           erro: atual.erro ?? null,
           aviso: atual.resultado?.resumoAutomatico?.mensagem ?? null,
+          descoberto: atual.descoberto,
+          contadores: atual.contadores ?? null,
           tentativas: atual.tentativas,
           cancelamentoSolicitado: Boolean(atual.cancelamentoSolicitado),
         });
@@ -171,6 +180,8 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
       const partes = [ROTULOS[t.estado] ?? t.estado];
       if (t.estado === 'executando' && t.fase) partes.push(FASES[t.fase] ?? t.fase);
       if (t.estado === 'executando' && t.cancelamentoSolicitado) partes.push('encerrando…');
+      // Lendo a playlist: itens encontrados, sem percentual (o total não existe ainda).
+      if (t.descoberto === false && t.contadores) partes.push(lendoPlaylist(t.contadores).replace('Lendo playlist · ', ''));
       if (t.progresso !== null && t.progresso !== undefined) partes.push(`${Math.round(t.progresso * 100)}%`);
       if (t.estado === 'falhou' && t.tentativas > 1) partes.push(`tentativa ${t.tentativas}`);
       situacao.textContent = partes.join(' · ');
@@ -209,6 +220,14 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
         const aviso = document.createElement('p');
         aviso.textContent = t.aviso;
         caixa.append(aviso);
+      }
+      // Resumo final por categoria (playlist/lote): o que aconteceu com os itens.
+      const categorias = TERMINAIS.includes(t.estado) ? resumoCategorias(t.contadores) : '';
+      if (categorias) {
+        const resumo = document.createElement('p');
+        resumo.className = 'acompanhamento-resumo';
+        resumo.textContent = categorias;
+        caixa.append(resumo);
       }
 
       // Ações por item: cancelar (ativo) ou repetir (falhou/cancelado).
@@ -283,7 +302,9 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
       estado.trabalhos.set(id, { id, tipo: t.tipo, titulo: t.titulo, estado: 'na-fila' });
       if (id !== t.id) estado.vistos.add(id);
       guardar();
-      await aoMudar?.();
+      // O id vai junto: quem compõe a fila precisa saber que este trabalho
+      // voltou a ser acompanhado (ver `aoMudar` em `aplicacao.js`).
+      await aoMudar?.(id);
     } catch (erro) {
       estado.trabalhos.set(t.id, { ...t, erro: erro.message });
     } finally {

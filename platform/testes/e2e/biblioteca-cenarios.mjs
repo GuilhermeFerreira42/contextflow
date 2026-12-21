@@ -85,9 +85,12 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   await avaliar(`document.querySelector('tr[data-id="massa-00000"] input').click();document.querySelector('#desvincular-colecao').click()`);
   registrar('F5: remover vínculo conserva vídeo na Biblioteca',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='2'`) && (await fetch(base+'/api/biblioteca/massa-00000')).status===200);
 
+  // F7: o botão passou a ter o escopo de todos os resultados da consulta atual
+  // — aqui, as duas linhas do filtro de coleção — e os IDs vêm do servidor, de
+  // modo que o contador muda de forma assíncrona.
   await avaliar(`document.querySelector('#selecionar-visiveis').click()`);
-  const visiveis=await avaliar(`document.querySelector('#contador-selecao').textContent`);
-  registrar('F5: selecionar tudo visível usa somente as duas linhas filtradas',visiveis.startsWith('2 selecionados'));
+  const visiveis=await esperar(`document.querySelector('#contador-selecao').textContent.startsWith('2 selecionados')`);
+  registrar('F5: selecionar tudo visível usa somente as duas linhas filtradas',visiveis);
   await avaliar(`document.querySelector('#reimportar-selecao').click()`);
   assert.ok(await esperar(`document.querySelector('#resultado-biblioteca').textContent.includes('2 IDs processados')`));
   let concluiu=false;
@@ -110,12 +113,14 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   registrar('F5: remoção confirmada apaga vídeo, resumos e segmentos em cascade',removeu&&(await fetch(base+'/api/biblioteca/massa-00001')).status===404&&
     app.banco.db.prepare("SELECT COUNT(*) n FROM transcricoes WHERE video_id='massa-00001'").get().n===0&&app.banco.db.prepare("SELECT COUNT(*) n FROM resumos WHERE video_id='massa-00001'").get().n===0);
 
-  await avaliar(`document.querySelector('#filtro-resumo').value='com';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
-  registrar('F5: filtro de resumo usa badge persistido sem perdê-lo na reimportação',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='1'`) && await avaliar(`document.querySelector('#corpo-biblioteca tr[data-id] td:last-child').textContent==='Pronto'`));
+  // O filtro "Resumo" foi substituído pelo de situação do resumo: "Pronto" é o que tem resumo pronto.
+  assert.ok(await esperar(`!!document.querySelector('#filtro-situacoes-opcoes input[value="pronto"]')`));
+  await avaliar(`document.querySelector('#filtro-situacoes-opcoes input[value="pronto"]').click()`);
+  registrar('F5: filtro de situação do resumo usa badge persistido sem perdê-lo na reimportação',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='1'`) && await avaliar(`document.querySelector('#corpo-biblioteca tr[data-id] td:last-child').textContent==='Pronto'`));
   await avaliar(`document.querySelector('#limpar-filtros').click()`);
   assert.ok(await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='5003'`));
-  // limpa o estado de filtro deixado pelo cenário de resumo acima
-  await avaliar(`document.querySelector('#filtro-resumo').value='';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
+  // "Limpar filtros" devolve a situação do resumo para "Todos".
+  assert.ok(await avaliar(`document.querySelector('#filtro-situacoes-todos').checked&&!document.querySelector('#filtro-situacoes-opcoes input:not([data-todos]):checked')`));
   await avaliar(`document.querySelector('#filtro-playlist').value='PLteste';document.querySelector('#filtro-playlist').dispatchEvent(new Event('change'))`);
   registrar('F5: classificação por playlist usa os itens importados na F4',await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='2'`));
   await avaliar(`document.querySelector('#limpar-filtros').click()`);
@@ -185,9 +190,10 @@ export async function exercitarBiblioteca({ app, base, avaliar, esperar, S, regi
   // anteriores mexeram em barra, colunas e filtros.
   await avaliar(`document.querySelector('[data-aba="biblioteca"]').click()`);
   await esperar(`document.querySelector('#biblioteca-viewport').dataset.total!=='0'`);
-  // Filtra por "com resumo": só cinco vídeos, e o único com resumo longo é o
-  // que tem botão. Sem isso o teste dependeria de qual faixa a janela desenhou.
-  await avaliar(`document.querySelector('#filtro-resumo').value='com';document.querySelector('#filtro-resumo').dispatchEvent(new Event('change'))`);
+  // Filtra pela situação "Pronto": só cinco vídeos, e o único com resumo longo
+  // é o que tem botão. Sem isso o teste dependeria de qual faixa a janela desenhou.
+  assert.ok(await esperar(`!!document.querySelector('#filtro-situacoes-opcoes input[value="pronto"]')`));
+  await avaliar(`(()=>{const c=document.querySelector('#filtro-situacoes-opcoes input[value="pronto"]');if(!c.checked)c.click();})()`);
   await esperar(`document.querySelector('#biblioteca-viewport').dataset.total==='5'`);
   await dormir(900);
   const temVerResumo=await avaliar(`!![...document.querySelectorAll('.ver-mais')].find(b=>!b.hidden)`);
