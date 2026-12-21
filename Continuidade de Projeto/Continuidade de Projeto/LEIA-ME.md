@@ -1,4 +1,50 @@
-# Retomada vigente — raciocínio nos resumos e contrato com o proxy LiteLLM — 21/12/2026
+# Retomada vigente — registro das chamadas ao provedor de resumos — 21/12/2026
+
+Última mudança de código: `ad34f87` (motor: registro em arquivo das chamadas
+ao provedor, com `pedido` e `formato`; 8 testes de integração); a anterior é
+`5ac2e1d` (SPEC) e, antes dela, `a85b351` (exemplo LiteLLM, script de
+validação, documentação e continuidade do pedido de "Raciocínio nos resumos").
+Branch `arena/031ac07a-contextflow`; sem PR. A SPEC é
+[`docs/specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md`](../../docs/specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (21/12/2026, depois de a falha `resumo_vazio` se
+repetir em um vídeo de 42 min): gerar um log para saber o que está
+acontecendo. Escolheu a opção (c): formato da resposta e dados do pedido, com
+arquivo de log, mais um modo temporário mais verboso, só para esta
+investigação. Ficaram sem resposta: onde o app roda e qual preferência estava
+ativa na tentativa.
+
+O que existe: `<pasta de dados>/logs/resumos.jsonl`, uma linha JSON por
+chamada ao provedor, com os metadados técnicos do console mais `pedido`
+(bytes do prompt, limite de saída, ordem e etapa) e `formato` (nomes das
+chaves da resposta e da mensagem, modelo e id respondidos).
+`CONTEXTFLOW_LOG_RESUMOS` ausente ou `verboso` (padrão nesta entrega)
+acrescenta `detalhe` com o formato completo da resposta (caminhos com tipo e
+tamanho, sem valores), o `usage` e os cabeçalhos; `padrao` grava só o
+diagnóstico. O arquivo nunca recebe transcrição, prompt, raciocínio, texto da
+resposta, corpo de erro nem credenciais.
+
+Validação no código de `ad34f87`: `npm run typecheck` 0; `npm test` 463/463
+(8 testes novos em `testes/integracao/registro-chamadas.test.ts`); `npm run
+verificar` "TUDO OK"; `npm run build` OK; runner CDP 57/57; 23 suítes
+Playwright com 217 cenários, 0 falhas. App real (`npm run dev`, pasta de dados
+descartável, provedor HTTP controlado): uma linha por chamada nas três formas
+(200 sem texto com conteúdo em campo desconhecido, 200 só com raciocínio, 200
+com texto), sem conteúdo no arquivo.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/diagnostico-chamadas-2026-12-21/`.
+
+Pendências: (1) o proprietário reproduzir a falha e enviar
+`<pasta de dados>/logs/resumos.jsonl`; (2) decidir o que fazer com o modo
+verboso depois da investigação (padrão volta a `padrao` ou o `detalhe` é
+removido); (3) aceite humano dos dois pedidos de 21/12/2026.
+
+---
+
+# Retomada anterior — raciocínio nos resumos e contrato com o proxy LiteLLM — 21/12/2026
 
 Última mudança de código: `5feb3c6` (só teste: `resumos-f6` espera a resposta
 de `/api/resumos/gerar` antes de ler a fila); a anterior é `3a0c32d`

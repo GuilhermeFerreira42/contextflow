@@ -128,6 +128,23 @@ variável de ambiente e com padrão por sistema operacional:
 | `CONTEXTFLOW_IDIOMAS` | `pt-BR,pt,en` | ordem de preferência das legendas |
 | `CONTEXTFLOW_CONCORRENCIA` | `2` | máximo de operações de importação em paralelo (inteiro positivo) |
 | `CONTEXTFLOW_AMBIENTE` | `desenvolvimento` | `desenvolvimento`, `teste` ou `producao` |
+| `CONTEXTFLOW_LOG_RESUMOS` | `verboso` | registro das chamadas ao provedor de resumos: `padrao` grava só o diagnóstico; `verboso` acrescenta formato completo, `usage` e cabeçalhos (modo temporário de investigação) |
+
+## Registro das chamadas ao provedor de resumos
+
+Cada chamada ao provedor de IA gera uma linha JSON em
+`<pasta de dados>/logs/resumos.jsonl` (a mesma pasta do banco), com metadados
+técnicos: provedor, modelo, preferência de raciocínio, dados do pedido (bytes
+do prompt, limite de saída, ordem e etapa), duração, status, `finish_reason`,
+presença e tamanho do texto e do raciocínio, uso, formato da resposta (nomes
+das chaves), destino do proxy, retentativas, fallbacks, resultado e código.
+O arquivo nunca recebe transcrição, prompt, raciocínio, texto da resposta nem
+credenciais. Ao atingir 5 MiB, vira `resumos.jsonl.1`.
+
+`CONTEXTFLOW_LOG_RESUMOS=padrao` mantém só esse conteúdo. O padrão atual
+(`verboso`) é um modo temporário de investigação: acrescenta `detalhe` com o
+formato completo da resposta (caminhos com tipo e tamanho, sem valores), o
+`usage` e os cabeçalhos da resposta (sensíveis redigidos).
 
 ## Fila, retomada e backups
 

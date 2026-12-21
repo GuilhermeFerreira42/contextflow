@@ -4,7 +4,81 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 21/12/2026: raciocínio nos resumos e contrato com o proxy LiteLLM (implementado; aceite humano pendente)
+## Pedido vigente — 21/12/2026 (2): registro das chamadas ao provedor de resumos (implementado; investigação em andamento)
+
+Depois da entrega da preferência "Raciocínio nos resumos", o proprietário
+gerou de novo o resumo de um vídeo de 42 min (1 065 trechos) e recebeu
+`resumo_vazio`: HTTP 200 sem texto final e sem raciocínio reconhecido — caso
+diferente do de dezembro (`resumo_so_raciocinio`). Pediu um log para saber o
+que está acontecendo e escolheu a opção **(c)**: acrescentar o formato da
+resposta e os dados do pedido, com arquivo de log, mais um modo temporário
+mais verboso, só para esta investigação. A SPEC é
+[`specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md`](specs/2026-12-21-diagnostico-das-chamadas-ao-provedor.md).
+Ficaram sem resposta: onde o app roda e qual preferência estava ativa na
+tentativa; por isso a entrega usa arquivo (não depende do console) e registra
+a preferência de cada chamada.
+
+**O que mudou.**
+
+1. **Arquivo de registro** (`resumos/registro.ts`): uma linha JSON por chamada
+   ao provedor em `<pasta de dados>/logs/resumos.jsonl` (a mesma pasta do
+   banco), com os metadados técnicos que já iam para o console. Rotação em
+   5 MiB (`.1`); falha de escrita avisa uma vez e não interrompe a geração.
+2. **Campos permanentes novos** no diagnóstico: `pedido` (bytes do prompt,
+   limite de saída, ordem da chamada e etapa — `Gerando resumo`,
+   `Resumindo parte i/n`, `Consolidando resumo`) e `formato` (nomes das chaves
+   da resposta e da mensagem, quantidade de escolhas, modelo e id respondidos;
+   nomes fora do padrão são contados, não escritos).
+3. **Modo de investigação (temporário)**: `CONTEXTFLOW_LOG_RESUMOS`. Ausente
+   ou `verboso` — padrão nesta entrega — acrescenta `detalhe` com
+   `formatoCompleto` (caminhos com tipo e tamanho, sem valores), `usoCompleto`
+   (o `usage`, só números) e `cabecalhos` (nomes e valores, sensíveis
+   redigidos). `padrao` grava só o diagnóstico permanente.
+4. **Privacidade**: o arquivo nunca recebe transcrição, prompt, raciocínio,
+   texto da resposta, corpo de erro nem credenciais.
+5. Nenhuma mudança de comportamento de geração: classificação, repetição,
+   tempo limite, fallback, preferência e interface continuam iguais.
+
+**Resultados medidos** (dados descartáveis; provedor HTTP controlado que imita
+o proxy).
+
+- `testes/integracao/registro-chamadas.test.ts` 8/8; `npm test` 463/463;
+  `npm run typecheck` 0; `npm run verificar` "TUDO OK"; `npm run build` OK;
+  runner CDP 57/57; 23 suítes Playwright com 217 cenários, 0 falhas.
+- App real (`npm run dev`, pasta de dados descartável): as três formas
+  produziram uma linha por chamada, sem conteúdo no arquivo — 200 sem texto
+  com o conteúdo em campo desconhecido (`resumo_vazio`;
+  `$.choices[0].message.analise: texto(31000)`), 200 só com raciocínio
+  (`resumo_so_raciocinio`) e 200 com texto (22 partes e consolidação).
+
+**Como o proprietário usa.** Reproduzir a falha e enviar o arquivo
+`<pasta de dados>/logs/resumos.jsonl` (ou só as linhas da tentativa que
+falhou). A linha mostra onde o texto foi parar, se o destino gastou tokens em
+raciocínio e qual destino do proxy respondeu.
+
+**Limites.**
+
+- O destino real do proprietário ainda não foi observado: o registro mostra o
+  formato da resposta, mas a causa só se sabe com a linha real.
+- O modo verboso é temporário: depois da investigação, o padrão volta a
+  `padrao` ou o `detalhe` é removido. Decisão a tomar com o proprietário.
+- Nomes de chave que parecem nomes de campo são escritos como nomes (é o que
+  torna o formato útil); valor de campo nunca é escrito.
+- `formatoCompleto` mostra os dois primeiros itens de cada lista; listas com
+  muitos blocos aparecem parcialmente.
+- Sem botão de exportação na interface e sem leitura do log do proxy LiteLLM
+  do proprietário.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/diagnostico-chamadas-2026-12-21/`
+— `evidencias/app-real-2026-12-21-resumos.jsonl` (25 linhas do app real) e o
+provedor de demonstração usado.
+
+---
+
+## Pedido anterior — 21/12/2026: raciocínio nos resumos e contrato com o proxy LiteLLM (implementado; aceite humano pendente)
+
+Seguimento no mesmo dia: registro das chamadas ao provedor (seção acima).
 
 Em 21/12/2026 o proprietário pediu: preferência global **"Raciocínio nos
 resumos"** com "Padrão do provedor" e "Desativar raciocínio"; contrato

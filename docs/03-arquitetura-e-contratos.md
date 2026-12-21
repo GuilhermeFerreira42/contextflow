@@ -91,6 +91,27 @@ credenciais. A estimativa expõe `raciocinio`. No proxy, a configuração é
 externa: `platform/exemplos/litellm/` (gancho, trecho de configuração e script
 de validação).
 
+**Registro das chamadas ao provedor (SPEC
+`2026-12-21-diagnostico-das-chamadas-ao-provedor`; implementado em
+21/12/2026).** Cada chamada de geração grava uma linha JSON em
+`<pasta de dados>/logs/resumos.jsonl` (`resumos/registro.ts`), com os mesmos
+metadados técnicos da linha de console e mais dois campos permanentes:
+`pedido` (`promptBytes`, `maxSaida`, `chamada`, `etapa`) e `formato` (nomes
+das chaves da resposta e da mensagem da primeira escolha, `escolhas`,
+`modeloRespondido`, `idResposta`; nomes fora de
+`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$` são contados em `outras`, nunca escritos).
+`CONTEXTFLOW_LOG_RESUMOS` (ausente ou `verboso` — padrão temporário desta
+entrega; `padrao` desliga) acrescenta `detalhe`: `formatoCompleto` (caminhos
+com tipo e tamanho, sem valores; até 6 níveis, 2 itens por lista, 200
+entradas), `usoCompleto` (o `usage`, só números, booleanos e `null`) e
+`cabecalhos` (nomes e valores truncados em 300 caracteres; nomes que casam com
+`key|token|secret|password|senha|cookie|auth` e valores que contenham a chave
+configurada viram `[redigido]`). O arquivo nunca recebe transcrição, prompt,
+raciocínio, texto da resposta, corpo de erro nem credenciais; falha de
+escrita avisa uma vez e não interrompe a geração; ao atingir 5 MiB o arquivo
+vira `resumos.jsonl.1`. O diagnóstico continua não enumerável no erro e segue
+para `resultado.diagnostico` do trabalho.
+
 **Estilos e versões (SPEC `f6-presets-e-rolagem-resumos`).** Uma aba do painel é
 um *estilo* estável (`resumos/estilos.ts`); uma geração concluída é uma *versão*
 distinta e imutável. A migração 007 cria `resumos_versoes` (ID estável, estilo,
