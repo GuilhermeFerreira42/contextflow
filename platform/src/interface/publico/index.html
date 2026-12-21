@@ -675,6 +675,18 @@
             </label>
             <p id="ia-estilo-erro" class="ia-linha-inteira resultado-validacao" role="alert" hidden></p>
             <button type="button" class="botao-secundario ia-linha-inteira" id="ia-estilo-tentar" hidden>Tentar de novo</button>
+            <!-- Preferência global "Raciocínio nos resumos" (SPEC 2026-12-21).
+                 Salva na hora, como o estilo padrão. "Desativar raciocínio" só
+                 tem efeito com o contrato configurado no proxy LiteLLM; o motor
+                 verifica o contrato antes de qualquer chamada de geração. -->
+            <label class="ia-linha-inteira">Raciocínio nos resumos
+              <select id="ia-raciocinio">
+                <option value="padrao">Padrão do provedor</option>
+                <option value="desativar">Desativar raciocínio</option>
+              </select>
+              <small id="ia-raciocinio-nota"></small>
+            </label>
+            <p id="ia-raciocinio-erro" class="ia-linha-inteira resultado-validacao" role="alert" hidden></p>
             <label>Versão do prompt<input id="ia-versao" value="v1" required maxlength="40" /></label>
             <label>Contexto (tokens)<input id="ia-contexto" type="number" min="2048" max="1000000" value="16384" required /></label>
             <label class="ia-linha-inteira">Prompt<textarea id="ia-prompt" rows="5" required maxlength="20000" placeholder="Escreva suas instruções personalizadas para o resumo."></textarea><small>Comando do estilo Personalizado: os outros estilos usam as instruções próprias do catálogo. A transcrição é incluída automaticamente. Use {transcricao} para escolher sua posição. Após configurar o provedor, o comando é salvo automaticamente.</small></label>
@@ -924,6 +936,7 @@
     <dialog id="dialogo-resumos" class="dialogo-resumos" aria-labelledby="resumos-titulo">
       <h2 id="resumos-titulo">Gerar resumos</h2>
       <p id="resumos-estilo" class="painel-nota"></p>
+      <p id="resumos-raciocinio" class="painel-nota"></p>
       <p id="resumos-resumo" class="painel-nota"></p>
       <p id="resumos-custo" role="status" aria-live="polite"></p>
       <ul id="resumos-itens"></ul>

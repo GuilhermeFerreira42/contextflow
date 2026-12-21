@@ -25,6 +25,14 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
   let configurada = false, timerPrompt, revisao = 0, outrosAlterados = false;
   let gravacaoPrompt = Promise.resolve();
   let gravacaoEstilo = Promise.resolve();
+  // Preferência "Raciocínio nos resumos" (SPEC 2026-12-21): `null` = ainda
+  // desconhecida (sem provedor salvo, ou motor em execução anterior a esta
+  // interface, que não devolve o campo).
+  let preferenciaRaciocinio = null;
+  let gravacaoRaciocinio = Promise.resolve();
+  const ROTULOS_RACIOCINIO = { padrao: 'Padrão do provedor', desativar: 'Desativar raciocínio' };
+  const preferenciaConhecida = valor => valor === 'padrao' || valor === 'desativar';
+  const NOTA_RACIOCINIO = '"Padrão do provedor" deixa o modelo decidir se raciocina. "Desativar raciocínio" exige o contrato configurado no proxy LiteLLM (provedor OpenAI compatível); sem ele a geração é recusada antes de qualquer chamada.';
 
   /*
    * Catálogo e preferência de estilo padrão: UMA leitura, compartilhada por
@@ -183,14 +191,63 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       .finally(() => aplicarEstadoEstilos());
   }
 
+  /* --------------------------------- raciocínio nos resumos (Configurações) */
+
+  function aplicarEstadoRaciocinio() {
+    const seletor = $('#ia-raciocinio');
+    if (!seletor) return;
+    const desconhecida = !preferenciaConhecida(preferenciaRaciocinio);
+    seletor.value = preferenciaRaciocinio ?? 'padrao';
+    seletor.disabled = !configurada || desconhecida;
+    $('#ia-raciocinio-nota').textContent = !configurada
+      ? 'Salve o provedor e o modelo para escolher a preferência de raciocínio.'
+      : desconhecida ? 'O motor em execução é anterior a esta interface. Reinicie o aplicativo para escolher a preferência de raciocínio.'
+        : NOTA_RACIOCINIO;
+  }
+
+  /**
+   * Só Configurações altera a preferência global. A troca é salva na hora; o
+   * valor confirmado pelo motor já vale para o formulário inteiro. Recusado ou
+   * sem resposta: o seletor volta ao último valor confirmado e o motivo fica
+   * visível — escolher de novo é a nova tentativa.
+   */
+  function salvarRaciocinio() {
+    const seletor = $('#ia-raciocinio');
+    const escolhido = seletor.value;
+    if (!preferenciaConhecida(escolhido)) return;
+    const anterior = preferenciaRaciocinio;
+    preferenciaRaciocinio = escolhido;
+    seletor.disabled = true;
+    avisoConfig('Salvando preferência de raciocínio…');
+    gravacaoRaciocinio = api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify({ somenteRaciocinio: true, raciocinio: escolhido }) })
+      .then(salva => {
+        // O motor confirma o que gravou; um valor fora do vocabulário não entra no cache.
+        preferenciaRaciocinio = preferenciaConhecida(salva.configuracao?.raciocinio) ? salva.configuracao.raciocinio : escolhido;
+        $('#ia-raciocinio-erro').hidden = true;
+        avisoConfig(`Raciocínio nos resumos salvo: ${ROTULOS_RACIOCINIO[preferenciaRaciocinio]}.`);
+        aoSalvar?.();
+      })
+      .catch(erro => {
+        preferenciaRaciocinio = anterior;
+        const alvo = $('#ia-raciocinio-erro');
+        alvo.textContent = `Não foi possível salvar a preferência de raciocínio: ${erro.message}`;
+        alvo.hidden = false;
+        avisoConfig('Preferência de raciocínio não salva.', 'erro');
+      })
+      .finally(() => aplicarEstadoRaciocinio());
+  }
+
   const bloquearFormulario = bloqueado => {
     $('#formulario-ia').setAttribute('aria-busy', String(bloqueado));
     $('#formulario-ia').querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = bloqueado; });
-    if (!bloqueado) aplicarEstadoEstilos();
+    if (!bloqueado) { aplicarEstadoEstilos(); aplicarEstadoRaciocinio(); }
   };
   function preencherConfiguracao(atual) {
     configurada = Boolean(atual.configuracao);
     outrosAlterados = false;
+    const raciocinio = atual.configuracao?.raciocinio;
+    preferenciaRaciocinio = preferenciaConhecida(raciocinio) ? raciocinio : null;
+    $('#ia-raciocinio-erro').hidden = true;
     const c = atual.configuracao ?? { provedor: 'openai', modelo: '', baseUrl: provedores[0].baseUrl, prompt: atual.promptPadrao,
       versaoPrompt: 'v1', contexto: 16384, maxSaida: 1024, concorrencia: 2, timeoutSegundos: 90, precoEntrada: '', precoSaida: '' };
     for (const [nome, id] of Object.entries(campos)) $('#' + id).value = c[nome] ?? '';
@@ -227,6 +284,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     const entrada = { videoIds: ids, ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}) };
     $('#resumos-custo').textContent = 'Calculando estimativa…';
     $('#resumos-estilo').textContent = '';
+    $('#resumos-raciocinio').textContent = '';
     $('#resumos-resumo').textContent = '';
     $('#resumos-itens').replaceChildren(); $('#resumos-aviso').textContent = ''; $('#resumos-erro').textContent = '';
     $('#resumos-confirmar').disabled = true;
@@ -238,6 +296,10 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       // Estilo e vídeo explícitos na confirmação: o que foi estimado é o que será gerado.
       $('#resumos-estilo').textContent = `Estilo: ${resposta.rotuloEstilo ?? resposta.estilo ?? 'Personalizado'}${resposta.novaVersao ? ' · outra versão' : ''}`
         + (ids.length === 1 ? ' · 1 vídeo' : ` · ${ids.length} vídeos`);
+      // A preferência que será aplicada é a do motor, não a do rótulo da tela.
+      // Motor anterior (sem o campo) não afirma nada.
+      $('#resumos-raciocinio').textContent = preferenciaConhecida(resposta.raciocinio)
+        ? `Raciocínio nos resumos: ${ROTULOS_RACIOCINIO[resposta.raciocinio]}.` : '';
       // Contagem conferível: selecionados, elegíveis, reaproveitados e inelegíveis.
       const elegiveis = resposta.itens.filter(i => i.elegivel).length;
       const prontos = resposta.itens.filter(i => i.elegivel && i.existente).length;
@@ -334,11 +396,13 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
       // Preferência efetiva EXPLÍCITA quando conhecida. Sem leitura do
       // catálogo, o campo é omitido: o motor mantém o que está salvo.
       if (catalogo && estiloPadrao) dados.estiloPadrao = estiloPadrao;
+      if (preferenciaConhecida(preferenciaRaciocinio)) dados.raciocinio = preferenciaRaciocinio;
       // Compatível também com motores anteriores, que exigem o marcador.
       if (dados.prompt.trim() && !dados.prompt.includes('{transcricao}')) dados.prompt = dados.prompt.trim() + '\n\nTranscrição:\n{transcricao}';
       try {
         await gravacaoPrompt;
         await gravacaoEstilo;
+        await gravacaoRaciocinio;
         const salva = await api('/api/resumos/configuracao', { method: 'POST', body: JSON.stringify(dados) });
         preencherConfiguracao(salva);
         avisoConfig('Configuração de IA salva.');
@@ -353,7 +417,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     bloquearFormulario(true);
     $('#formulario-ia').addEventListener('input', e => {
       // O seletor de estilo é salvo na hora, no próprio `change`.
-      if (e.target.id === 'ia-estilo-padrao') return;
+      if (e.target.id === 'ia-estilo-padrao' || e.target.id === 'ia-raciocinio') return;
       if (e.target.id === 'ia-prompt' && configurada) {
         revisao++; clearTimeout(timerPrompt);
         avisoConfig('Comando alterado. Salvamento automático em andamento…');
@@ -365,6 +429,7 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
     });
     $('#ia-prompt').addEventListener('blur', () => { if (timerPrompt) salvarPrompt(); });
     $('#ia-estilo-padrao').addEventListener('change', salvarEstiloPadrao);
+    $('#ia-raciocinio').addEventListener('change', salvarRaciocinio);
     $('#ia-estilo-tentar').addEventListener('click', () => void carregarEstilos());
     $('#formulario-ia').addEventListener('submit', async e => {
       e.preventDefault(); await salvarConfiguracao();
