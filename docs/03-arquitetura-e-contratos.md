@@ -38,7 +38,7 @@ Configuração não secreta em `ia/config.json`; credenciais separadas em
 `ia/secrets.json`, sob a pasta de dados, protegidas por DPAPI CurrentUser no
 Windows ou permissões POSIX. API nunca devolve a chave salva.
 
-**Contrato com o provedor de resumos (implementado; registrado em 19/12/2026).**
+**Contrato com o provedor de resumos (implementado; registrado em 19/12/2026, revisado em 21/12/2026).**
 A geração usa `POST {baseUrl}/chat/completions` com `authorization: Bearer` e
 corpo `{ model, messages: [{ role: 'user', content: prompt }], stream: false,
 max_tokens: maxSaida }` no provedor OpenAI compatível (`openai`:
@@ -50,13 +50,46 @@ resumo. Resposta não 2xx: 401/403 → `auth_invalido`; 429 → `rate_limit`; 50
 ou mais → `provedor_indisponivel`; demais status (400) →
 `requisicao_provedor_invalida` (HTTP 422), "O provedor recusou o pedido.
 Confira modelo, contexto e limites de saída."; o corpo da resposta é
-descartado. Rede e tempo limite viram `rede_provedor` e `timeout_provedor`.
-Há até 3 tentativas para `rate_limit`, `provedor_indisponivel`,
-`timeout_provedor`, `rede_provedor` e `resumo_vazio`, com espera
-`max(retry-after, 250 ms × 2^(n−1))`; 400, 401 e 403 não são repetidos. Um
-trabalho falho fica "Falhou" até `POST /api/trabalhos/:id/repetir`. O pedido é
-o mesmo desde a base `be4f903`; a verificação de 19/12/2026 está em
+descartado — com a preferência de raciocínio ativa (abaixo), ele é lido só
+para reconhecer o código do contrato. Rede e tempo limite viram
+`rede_provedor` e `timeout_provedor`. Há até 3 tentativas para `rate_limit`,
+`provedor_indisponivel`, `timeout_provedor` e `rede_provedor`, com espera
+`max(retry-after, 250 ms × 2^(n−1))`; 400, 401 e 403 não são repetidos.
+**HTTP 200 sem texto final não se repete** (21/12/2026): o provedor já
+respondeu, e a falha vira `resumo_vazio`, `resumo_so_raciocinio`,
+`saida_incompleta` (`length`), `resumo_recusado` ou `resposta_invalida`, sem
+nova chamada. `reasoning_content`, `thinking_blocks` e `thinking` nunca viram
+resumo. Um trabalho falho fica "Falhou" até `POST /api/trabalhos/:id/repetir`
+e carrega `resultado.diagnostico` (metadados técnicos das chamadas). O pedido
+é o mesmo desde a base `be4f903`; a verificação de 19/12/2026 está em
 `estado-atual.md`.
+
+**Raciocínio nos resumos (SPEC `2026-12-21-raciocinio-nos-resumos-litellm`;
+implementado em 21/12/2026).** Preferência global `raciocinio: 'padrao' |
+'desativar'` em `ia/config.json` (ausente → `padrao`; valor explícito inválido
+→ 422; salva na hora por `somenteRaciocinio`; congelada no snapshot do
+trabalho, inclusive no resumo automático aceito ao importar). A identidade de
+reuso só ganha o campo quando `desativar`: com `padrao` a fórmula é a
+anterior, byte a byte, e nenhum resumo antigo muda. "Desativar raciocínio" só
+tem suporte verificável no provedor OpenAI compatível (proxy LiteLLM) e
+expressa a preferência **só no cabeçalho** `X-ContextFlow-Raciocinio:
+desativado` — nenhum parâmetro no corpo. Antes de qualquer chamada de geração
+(e no aceite da importação), o motor lê `GET {baseUrl}/model/info` (ou
+`/v1/model/info`) e exige que **todos** os destinos do grupo declarem
+`model_info.contextflow_raciocinio.desativar.parametros` (nomes reservados do
+transporte do LiteLLM são recusados); sem isso, `raciocinio_nao_suportado`
+(409) com zero chamadas de geração. A resposta precisa trazer
+`x-contextflow-raciocinio: desativado`; sem o cabeçalho,
+`raciocinio_nao_confirmado` (502), nada é salvo e o pedido não se repete.
+Códigos `contextflow_raciocinio_*` devolvidos pelo proxy viram
+`raciocinio_nao_suportado` e não são repetidos; OpenAI, Anthropic e Ollama
+diretos são recusados com orientação. Cada chamada registra metadados técnicos
+(duração, status, `finish_reason`, presença e tamanho do texto final e do
+raciocínio, uso, id de correlação, versão do proxy, destino, retentativas e
+fallbacks) — nunca transcrição, prompt, raciocínio, resposta completa nem
+credenciais. A estimativa expõe `raciocinio`. No proxy, a configuração é
+externa: `platform/exemplos/litellm/` (gancho, trecho de configuração e script
+de validação).
 
 **Estilos e versões (SPEC `f6-presets-e-rolagem-resumos`).** Uma aba do painel é
 um *estilo* estável (`resumos/estilos.ts`); uma geração concluída é uma *versão*

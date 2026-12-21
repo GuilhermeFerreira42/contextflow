@@ -1,4 +1,47 @@
-# Retomada vigente — barra de ferramentas e ações de leitura — 20/12/2026
+# Retomada vigente — raciocínio nos resumos e contrato com o proxy LiteLLM — 21/12/2026
+
+Última mudança de código: `5feb3c6` (só teste: `resumos-f6` espera a resposta
+de `/api/resumos/gerar` antes de ler a fila); a anterior é `3a0c32d`
+(interface e Playwright) e `9be3441` (motor). Branch
+`arena/031ac07a-contextflow`; sem PR; aceite humano pendente. A SPEC é
+[`docs/specs/2026-12-21-raciocinio-nos-resumos-litellm.md`](../../docs/specs/2026-12-21-raciocinio-nos-resumos-litellm.md);
+a seção canônica, com resultados medidos e limites, é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (21/12/2026): preferência global "Raciocínio nos
+resumos" com "Padrão do provedor" e "Desativar raciocínio"; contrato
+explícito e validado com o proxy LiteLLM; classificação correta das respostas
+do provedor; implementação modular; 11 testes obrigatórios e Playwright em
+navegador real; exemplo sanitizado do proxy; script para o proprietário
+validar a integração real.
+
+Fatias (um commit cada): SPEC `78c7db4`; motor `9be3441`; interface e
+Playwright `3a0c32d`; `5feb3c6` (só teste); este commit (exemplo LiteLLM,
+script de validação, documentação e continuidade).
+
+Validação no código de `5feb3c6`: `npm run typecheck` 0; `npm test` 455/455
+(11 testes novos de integração); `npm run verificar` "TUDO OK"; `npm run
+build` OK; runner CDP 57/57; 23 suítes Playwright com 217 cenários, 0
+falhas. `test:e2e:raciocinio` 6/6. Laboratório com LiteLLM 1.114.2 e destino
+HTTP controlado: 18/18 verificações do gancho com `drop_params: false` e
+`true`.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/raciocinio-litellm-2026-12-21/`
+— `laboratorio/` (gancho validado, destino controlado, configurações e
+verificações) e `evidencias/` (log da rodada completa, verificações 18/18,
+saídas do script de validação e capturas).
+
+Limites: os testes usam provedor controlado; o contrato foi validado contra o
+LiteLLM 1.114.2 com destino controlado; o destino real do proprietário é
+validado pelo script entregue (`platform/exemplos/litellm/validar_contrato.py`);
+a versão do LiteLLM do proprietário é desconhecida; os parâmetros que desligam
+o raciocínio são por destino e não são universais; grupos curinga (`*`) não
+são verificáveis na pré-checagem. A lista completa está na seção canônica.
+
+---
+
+# Retomada anterior — barra de ferramentas e ações de leitura — 20/12/2026
 
 Última mudança de código: `20cddbc` (leitura em lote, fatia 4 do pedido de
 20/12/2026); esta atualização é só de documentação (fatia 5). Branch

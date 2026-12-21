@@ -1,0 +1,36 @@
+# Trecho a ACRESCENTAR ao config.yaml do proxy LiteLLM (não substitua o arquivo).
+# Contrato "Raciocínio nos resumos" do ContextFlow — SPEC 2026-12-21.
+#
+# Nenhuma chave real: os segredos continuam onde já estão no seu config.yaml
+# (variáveis de ambiente, `os.environ/NOME` ou o que você já usa).
+
+model_list:
+  # Um grupo é o conjunto de destinos que podem atender o nome configurado no
+  # ContextFlow. TODOS os destinos do grupo precisam declarar o contrato: um
+  # único destino sem declaração faz o proxy recusar o pedido (HTTP 409), sem
+  # aplicação parcial nem troca de destino.
+  - model_name: meu-pool
+    litellm_params:
+      model: nvidia_nim/nemotron-3-ultra-550b-a55b
+      api_base: os.environ/DESTINO_API_BASE
+      api_key: os.environ/DESTINO_API_KEY
+    model_info:
+      # Parâmetros que DESLIGAM o raciocínio deste destino, exatamente como o
+      # destino os recebe. O gancho aplica como escrito e recusa o pedido se o
+      # LiteLLM os traduzisse, descartasse em silêncio (drop_params) ou recusasse.
+      #
+      # O valor abaixo é o que foi observado para o Nemotron neste projeto; NÃO
+      # é universal. Confira na documentação do seu provedor/modelo qual
+      # parâmetro desliga o raciocínio de cada destino.
+      contextflow_raciocinio:
+        desativar:
+          parametros:
+            chat_template_kwargs:
+              enable_thinking: false
+
+litellm_settings:
+  # Registra o gancho. O arquivo `contextflow_raciocinio.py` precisa estar no
+  # caminho de importação do processo do proxy (por exemplo, na mesma pasta
+  # deste config.yaml, iniciando o proxy a partir dela).
+  # Se o seu config.yaml já tiver `callbacks`, acrescente o item à lista.
+  callbacks: contextflow_raciocinio.instancia

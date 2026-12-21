@@ -4,7 +4,143 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 20/12/2026: barra de ferramentas e ações de leitura (implementado; aceite humano pendente)
+## Pedido vigente — 21/12/2026: raciocínio nos resumos e contrato com o proxy LiteLLM (implementado; aceite humano pendente)
+
+Em 21/12/2026 o proprietário pediu: preferência global **"Raciocínio nos
+resumos"** com "Padrão do provedor" e "Desativar raciocínio"; contrato
+explícito e validado com o proxy LiteLLM; classificação correta das respostas
+do provedor; implementação modular; 11 testes obrigatórios e Playwright em
+navegador real; exemplo sanitizado do proxy; e um script para ele validar a
+integração real. A SPEC é
+[`specs/2026-12-21-raciocinio-nos-resumos-litellm.md`](specs/2026-12-21-raciocinio-nos-resumos-litellm.md)
+(fatos, decisões, contrato, tabela de diagnóstico, módulos, interface, os 11
+testes, entrega, fora do escopo e limites declarados).
+
+**Estado.** As quatro fatias estão implementadas e com validação técnica. O
+aceite humano é do proprietário e está pendente. Não há PR. Branch
+`arena/031ac07a-contextflow`.
+
+| Fatia | O que entregou | Commit |
+| --- | --- | --- |
+| SPEC | investigação antes de mudar; contrato e limites | `78c7db4` |
+| 1 | motor: preferência, contrato, diagnóstico, 11 testes de integração | `9be3441` |
+| 2 | interface: seletor em Configurações, estimativa, Playwright | `3a0c32d` |
+| — | correção de corrida na suíte `resumos-f6` (só teste) | `5feb3c6` |
+| 3 | exemplo LiteLLM, script de validação, documentação e continuidade | este commit |
+
+**O que mudou.**
+
+1. **Preferência.** `raciocinio: 'padrao' | 'desativar'` em `ia/config.json`
+   (`resumos/configuracao.ts`): ausente → `padrao`; valor explícito inválido →
+   422; salva na hora (`somenteRaciocinio`); congelada no snapshot do trabalho,
+   inclusive no resumo automático aceito ao importar. A identidade de reuso só
+   ganha o campo quando `desativar`: com `padrao` a fórmula é a anterior, byte
+   a byte — os resumos já prontos continuam reutilizáveis e nenhum resumo
+   antigo muda de identidade.
+2. **Contrato com o proxy** (`resumos/raciocinio.ts`, `resumos/provedores.ts`,
+   `resumos/servico.ts`). "Desativar raciocínio" só tem suporte verificável no
+   provedor OpenAI compatível (proxy LiteLLM): a preferência vai **só no
+   cabeçalho** `X-ContextFlow-Raciocinio: desativado`, sem parâmetro no corpo.
+   Antes de qualquer chamada de geração, o motor lê `/model/info` (ou
+   `/v1/model/info`) e exige que todos os destinos do grupo declarem
+   `model_info.contextflow_raciocinio.desativar.parametros`; sem isso,
+   `raciocinio_nao_suportado` (409) com zero chamadas. A resposta precisa
+   trazer `x-contextflow-raciocinio: desativado`; sem ele,
+   `raciocinio_nao_confirmado` (502), nada é salvo e o pedido não se repete.
+   Códigos `contextflow_raciocinio_*` do proxy viram `raciocinio_nao_suportado`
+   e não são repetidos; OpenAI, Anthropic e Ollama diretos são recusados com
+   orientação.
+3. **Diagnóstico** (`resumos/diagnostico.ts`). HTTP 200 sem texto final **não
+   se repete** mais: o provedor já respondeu. Resposta só com raciocínio ganha
+   `resumo_so_raciocinio` (o caso que o proprietário observou: 200 em ~32 s,
+   `finish_reason: "stop"`, só `reasoning_content`, nenhum texto final);
+   `reasoning_content`, `thinking_blocks` e `thinking` nunca viram resumo; sem
+   troca silenciosa de modelo nem aumento de limite. Cada chamada registra
+   metadados técnicos (duração, status, `finish_reason`, presença e tamanho do
+   texto final e do raciocínio, uso, id de correlação, versão do proxy,
+   destino, retentativas e fallbacks) — nunca transcrição, prompt, raciocínio,
+   resposta completa nem credenciais. `rate_limit`, `provedor_indisponivel`,
+   `timeout_provedor` e `rede_provedor` continuam com até 3 tentativas.
+4. **Interface.** Configurações → "Resumos por IA": seletor **Raciocínio nos
+   resumos** com as duas opções, salvo na hora, com nota que explica a
+   exigência do contrato no proxy; sem provedor salvo, ou com motor anterior, o
+   seletor fica bloqueado e diz o motivo; falha ao salvar devolve o seletor ao
+   último valor confirmado. A confirmação da geração mostra a preferência que
+   será aplicada. Não existe "Forçar raciocínio ativado".
+5. **Proxy (configuração externa).** `platform/exemplos/litellm/`:
+   `contextflow_raciocinio.py` (gancho), `config.exemplo.yaml` (trecho sem
+   chaves), `validar_contrato.py` (script de validação, só biblioteca padrão)
+   e `LEIA-ME.md`. O gancho recusa antes de rotear (409) quando algum destino
+   do grupo não declara o contrato, aplica os parâmetros declarados como
+   escritos, recusa (409) quando o LiteLLM os traduziria, descartaria
+   (`drop_params`) ou recusaria, e acrescenta o cabeçalho de confirmação.
+
+**Resultados medidos** (app real, Chromium headless real, dados descartáveis;
+provedor HTTP controlado que imita o proxy; ingestão simulada).
+
+- `npm run typecheck` 0; `npm test` 455/455 (11 testes novos em
+  `testes/integracao/raciocinio-resumos.test.ts`; três cenários de
+  `resumos-f6.test.ts` atualizados para a regra nova); `npm run verificar`
+  "TUDO OK"; `npm run build` OK; runner CDP 57/57; 23 suítes Playwright com
+  217 cenários, 0 falhas.
+- `test:e2e:raciocinio` 6/6: configuração (recarga, teclado, reinício do
+  motor), geração individual, em lote e após importação, recusa de destino sem
+  declaração sem nenhuma chamada de geração, motor anterior e recusa ao salvar.
+  A preferência é conferida no que o provedor controlado recebeu (cabeçalho,
+  corpo e leituras de `/model/info`), não no rótulo da tela.
+- Laboratório com **LiteLLM 1.114.2** (proxy real em loopback, destino HTTP
+  controlado, sem modelo real): 18 de 18 verificações do gancho com
+  `drop_params: false` e com `drop_params: true`; cenários de grupo curinga e
+  de fallback sem declaração (o cliente recebe o erro do destino principal com
+  a recusa do fallback embutida; o motor reconhece o código e não repete). O
+  script `validar_contrato.py` foi exercitado contra esses proxies:
+  confirmado, recusado, sem declaração, grupo inexistente, chave ausente e
+  conexão recusada.
+- Rodada completa de 21/12/2026: a primeira passou em 22 de 23 suítes; a
+  falha (`resumos-f6`, `0 !== 2`) era uma corrida da própria suíte — ler a
+  fila antes da resposta de `/api/resumos/gerar` —, reproduzida com atraso no
+  POST e corrigida em `5feb3c6`; a segunda rodada passou em 23 de 23.
+
+**Como o proprietário valida a integração real.**
+
+1. Copiar `contextflow_raciocinio.py` para junto do `config.yaml` do proxy e
+   acrescentar o trecho de `config.exemplo.yaml` (registro do gancho e
+   declaração em cada destino do grupo). Reiniciar o proxy.
+2. Rodar `python validar_contrato.py --base-url http://127.0.0.1:4000 --model
+   meu-pool` (com `LITELLM_API_KEY` no ambiente, se o proxy exigir chave).
+   Saída `0`: contrato confirmado de ponta a ponta; `1`: não atendido; `2`:
+   erro de uso ou de conexão. O script mostra a versão do proxy.
+3. No ContextFlow, Configurações → "Resumos por IA" → **Desativar
+   raciocínio**, e gerar um resumo.
+
+**Limites.**
+
+- A integração real **não** é homologada por dublês: os testes usam provedor
+  controlado; o contrato foi validado contra o LiteLLM 1.114.2 com destino
+  controlado; o destino real do proprietário é validado pelo script entregue;
+  a versão do LiteLLM do proprietário é desconhecida.
+- Os parâmetros que desligam o raciocínio são por destino e não são
+  universais: o exemplo traz o valor observado para o Nemotron
+  (`chat_template_kwargs: {enable_thinking: false}`). O gancho entrega os
+  parâmetros como escritos e recusa quando o mapeamento do LiteLLM não
+  confirma a entrega literal.
+- O ContextFlow exige que o nome do modelo apareça em `/model/info`; grupos
+  curinga (`*`) não são verificáveis na pré-checagem e são recusados com
+  mensagem explicativa.
+- Fora do escopo: nova estratégia de fragmentação para aulas longas (evolução
+  separada; desativar raciocínio não promete resolver todo texto longo),
+  "Forçar raciocínio ativado", cadastros por modelo, alterações em
+  importações, biblioteca ou notificações.
+- Só Chromium headless em Linux; yt-dlp e provedor de IA dublês.
+
+**Evidências (fora do Git).**
+`Continuidade de Projeto/Continuidade de Projeto/raciocinio-litellm-2026-12-21/`
+— `laboratorio/` (gancho validado, destino controlado, configurações e
+verificações do LiteLLM 1.114.2) e `evidencias/` (log da rodada completa,
+verificações 18/18, saídas do script de validação e capturas do seletor, da
+estimativa e da recusa do contrato).
+
+## Pedido anterior — 20/12/2026: barra de ferramentas e ações de leitura (implementado; aceite humano pendente)
 
 Em 20/12/2026 o proprietário pediu seis grupos de mudanças na Biblioteca:
 (1) barra de ferramentas em uma linha; (2) "Copiar" ao lado de "ver resumo
