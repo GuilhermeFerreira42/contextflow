@@ -369,13 +369,16 @@ try {
     // com ele aberto, os filtros ficam atrás dele).
     const alvo = (await selosNaTela()).find(([id]) => porId(id).situacao === 'pronto')[0];
     await page.locator(`#corpo-biblioteca tr[data-id="${alvo}"] input[type="checkbox"]`).check();
-    assert.match(await page.locator('#contador-selecao').innerText(), /^1 selecionado/);
+    // `textContent`, não `innerText`: a barra compacta por medição e, com os
+    // botões "Copiar" e "Exportar" (SPEC 2026-12-22), pode chegar ao nível 4,
+    // que esconde "· N resultados" — o valor continua no texto do contador.
+    assert.match(await page.locator('#contador-selecao').textContent(), /^1 selecionado/);
 
     await aplicar(() => page.locator('#chips-filtros .chip-remover').first().click(), esperado({ situacoes: ['gerando'], busca: 'vídeo 0' }).length);
     assert.deepEqual(await marcadas(), ['gerando'], 'só a situação do chip saiu');
     assert.equal(await page.locator('#busca').inputValue(), 'Vídeo 0', 'a busca ficou');
     assert.deepEqual(await chips(), ['Situação do resumo: Gerando']);
-    assert.match(await page.locator('#contador-selecao').innerText(), /^1 selecionado/, 'a seleção ficou');
+    assert.match(await page.locator('#contador-selecao').textContent(), /^1 selecionado/, 'a seleção ficou');
 
     await aplicar(() => page.locator('#limpar-filtros').click(), TOTAL);
     assert.deepEqual(await marcadas(), []);
@@ -383,7 +386,7 @@ try {
     assert.equal(await page.locator('#busca').inputValue(), '');
     assert.equal(await page.locator('#limpar-filtros').isHidden(), true);
     assert.equal(await page.locator('#filtros-ativos').isHidden(), true);
-    assert.match(await page.locator('#contador-selecao').innerText(), /^1 selecionados? · 620 resultados/, 'a seleção de vídeos tem o próprio Limpar');
+    assert.match(await page.locator('#contador-selecao').textContent(), /^1 selecionados? · 620 resultados/, 'a seleção de vídeos tem o próprio Limpar');
     assert.equal(ultimaConsulta().has('situacoes'), false);
 
     // Leitura: o painel do vídeo marcado abre com o resumo, e fechar não mexe na lista.
@@ -400,7 +403,7 @@ try {
     await page.waitForFunction(t => document.querySelector('#painel-resumo').textContent.includes(t), `Resumo do vídeo ${Number(alvo.slice(-3))}.`);
     await page.locator('#fechar-painel').click();
     await page.locator('#painel-leitura').waitFor({ state: 'hidden' });
-    assert.match(await page.locator('#contador-selecao').innerText(), /^1 selecionados? · 620 resultados/);
+    assert.match(await page.locator('#contador-selecao').textContent(), /^1 selecionados? · 620 resultados/);
     assert.equal(await page.locator(`#corpo-biblioteca tr[data-id="${alvo}"]`).evaluate(tr => tr.classList.contains('selecionada')), true, 'a linha continua marcada');
     await page.locator('#limpar-selecao').click();
   });

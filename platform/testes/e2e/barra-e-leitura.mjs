@@ -226,7 +226,7 @@ try {
         assert.ok(m.transbordoPagina <= 0, `${largura}px ${estado}: página transbordando ${m.transbordoPagina}px`);
       }
       assert.ok(Math.abs(livre.espacoAteGrade - selecao.espacoAteGrade) <= 1, `${largura}px: a seleção deslocou a grade (${livre.espacoAteGrade} → ${selecao.espacoAteGrade})`);
-      for (const id of ['contador-selecao', 'selecionar-visiveis', 'limpar-selecao', 'reimportar-selecao', 'gerar-resumos-selecao', 'gerar-resumos-estilo', 'abrir-leitura', 'remover-selecao', 'abrir-colunas']) {
+      for (const id of ['contador-selecao', 'selecionar-visiveis', 'limpar-selecao', 'reimportar-selecao', 'gerar-resumos-selecao', 'gerar-resumos-estilo', 'abrir-leitura', 'copiar-selecao', 'copiar-selecao-seta', 'exportar-selecao', 'exportar-selecao-seta', 'remover-selecao', 'abrir-colunas']) {
         assert.ok(selecao.visiveis.includes(id), `${largura}px: ${id} não está na linha`);
       }
       assert.ok(selecao.visiveis.includes('colecao-destino') || selecao.visiveis.includes('abrir-colecoes'), `${largura}px: coleções inacessíveis`);

@@ -109,3 +109,18 @@ export function lerFonteResumo() {
 export function salvarFonteResumo(px) {
   return mesclarVisual({ fonteResumo: px });
 }
+
+/**
+ * Formato padrão da exportação da seleção (SPEC 2026-12-22): `txt` ou `md`.
+ * Quem nunca escolheu começa em TXT; valor gravado inválido volta ao padrão.
+ */
+export const FORMATO_EXPORTACAO_PADRAO = 'txt';
+
+export function lerFormatoExportacao() {
+  const bruto = lerVisual().formatoExportacao;
+  return bruto === 'md' || bruto === 'txt' ? bruto : FORMATO_EXPORTACAO_PADRAO;
+}
+
+export function salvarFormatoExportacao(formato) {
+  return mesclarVisual({ formatoExportacao: formato === 'md' ? 'md' : 'txt' });
+}

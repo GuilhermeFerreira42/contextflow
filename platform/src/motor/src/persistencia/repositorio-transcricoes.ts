@@ -41,6 +41,12 @@ export interface RepositorioTranscricoes {
   /** Grava transcrição + segmentos substituindo o que houver para o mesmo vídeo/idioma. */
   salvar(transcricao: TranscricaoGravavel): Promise<void>;
   porVideo(videoId: string, idioma?: string): Promise<Transcricao | null>;
+  /**
+   * SPEC 2026-12-22: a MESMA transcrição que `porVideo` escolheria (sem
+   * idioma: estado, depois origem), para vários vídeos, em uma leitura.
+   * Vídeo sem transcrição não volta no mapa.
+   */
+  porVideos(videoIds: string[]): Promise<Map<string, Transcricao>>;
   removerDoVideo(videoId: string): Promise<void>;
 }
 
@@ -104,6 +110,71 @@ export class RepositorioTranscricoesSqlite implements RepositorioTranscricoes {
 
   async porVideo(videoId: string, idioma?: string): Promise<Transcricao | null> {
     return this.porVideoSincrono(videoId, idioma);
+  }
+
+  /**
+   * SPEC 2026-12-22 — leitura em lote. A escolha é a de `porVideoSincrono`
+   * (estado, depois origem); quando duas transcrições do mesmo vídeo empatam
+   * nessa ordem (dois idiomas de mesma origem), a resposta é a da leitura por
+   * vídeo, para que lote e painel nunca divirjam.
+   */
+  async porVideos(videoIds: string[]): Promise<Map<string, Transcricao>> {
+    const mapa = new Map<string, Transcricao>();
+    if (videoIds.length === 0) return mapa;
+
+    const marcadores = videoIds.map(() => '?').join(',');
+    const linhas = this.#db
+      .prepare(
+        `SELECT id, video_id, idioma, origem, estado, motivo, atualizado_em, codigo_motivo,
+                COUNT(*) OVER (PARTITION BY video_id, estado, origem) AS empatados
+           FROM transcricoes WHERE video_id IN (${marcadores})
+          ORDER BY CASE estado WHEN 'pronta' THEN 0 ELSE 1 END,
+                   CASE origem WHEN 'manual' THEN 0 WHEN 'auto' THEN 1 ELSE 2 END`,
+      )
+      .all(...videoIds) as unknown as (LinhaTranscricao & { empatados: number })[];
+
+    const escolhidas = new Map<string, LinhaTranscricao & { empatados: number }>();
+    for (const linha of linhas) if (!escolhidas.has(linha.video_id)) escolhidas.set(linha.video_id, linha);
+
+    const paraLote: LinhaTranscricao[] = [];
+    for (const linha of escolhidas.values()) {
+      if (linha.empatados > 1) {
+        const porVideo = this.porVideoSincrono(linha.video_id);
+        if (porVideo) mapa.set(linha.video_id, porVideo);
+      } else paraLote.push(linha);
+    }
+    if (paraLote.length === 0) return mapa;
+
+    const segmentos = new Map<string, Transcricao['segmentos']>();
+    const prontas = paraLote.filter((linha) => linha.estado === 'pronta');
+    if (prontas.length) {
+      const marcadoresProntas = prontas.map(() => '?').join(',');
+      const linhasSegmentos = this.#db
+        .prepare(
+          `SELECT transcricao_id, ordem, inicio_ms, fim_ms, texto FROM segmentos
+            WHERE transcricao_id IN (${marcadoresProntas}) ORDER BY transcricao_id, ordem ASC`,
+        )
+        .all(...prontas.map((linha) => linha.id)) as unknown as (LinhaSegmento & { transcricao_id: string })[];
+      for (const segmento of linhasSegmentos) {
+        const lista = segmentos.get(segmento.transcricao_id) ?? [];
+        lista.push({ inicioMs: segmento.inicio_ms, fimMs: segmento.fim_ms, texto: segmento.texto });
+        segmentos.set(segmento.transcricao_id, lista);
+      }
+    }
+
+    for (const linha of paraLote) {
+      mapa.set(linha.video_id, {
+        videoId: linha.video_id,
+        idioma: linha.idioma,
+        origem: linha.origem,
+        estado: linha.estado,
+        segmentos: linha.estado === 'pronta' ? (segmentos.get(linha.id) ?? []) : [],
+        motivo: linha.motivo,
+        ...(linha.codigo_motivo ? { codigoMotivo: linha.codigo_motivo } : {}),
+        atualizadoEm: linha.atualizado_em,
+      });
+    }
+    return mapa;
   }
 
   porVideoSincrono(videoId: string, idioma?: string): Transcricao | null {
@@ -186,6 +257,18 @@ export class RepositorioTranscricoesMemoria implements RepositorioTranscricoes {
       return { ...transcricao, segmentos: transcricao.segmentos.map((s) => ({ ...s })) };
     }
     return null;
+  }
+
+  /** SPEC 2026-12-22: espelho do SQLite — a primeira transcrição do vídeo, como em `porVideo`. */
+  async porVideos(videoIds: string[]): Promise<Map<string, Transcricao>> {
+    const mapa = new Map<string, Transcricao>();
+    const ids = new Set(videoIds);
+    for (const [chave, transcricao] of this.#mapa) {
+      const videoId = chave.slice(0, chave.indexOf('::'));
+      if (!ids.has(videoId) || mapa.has(videoId)) continue;
+      mapa.set(videoId, { ...transcricao, segmentos: transcricao.segmentos.map((s) => ({ ...s })) });
+    }
+    return mapa;
   }
 
   async removerDoVideo(videoId: string): Promise<void> {

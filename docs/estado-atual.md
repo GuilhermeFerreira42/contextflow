@@ -4,6 +4,135 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Pedido vigente — 22/12/2026: copiar e exportar a seleção da Biblioteca (implementado; aguardando aceite do proprietário)
+
+Pedido do proprietário (22/12/2026): dois botões ao lado das ações da seleção,
+no mesmo padrão do botão dividido "Gerar resumos". **Copiar**: texto puro do
+resumo (padrão, marcado) ou da transcrição de todos os vídeos selecionados,
+cada bloco começando com o título e separado por uma linha em branco, sem
+Markdown. **Exportar**: menu com Resumo (padrão) / Transcrição e um rádio
+TXT / MD; o formato marcado vira o padrão persistido (TXT inicial); escolher
+o conteúdo exporta, marcar o rádio não. 1 selecionado → arquivo único; mais
+de 1 → ZIP com um arquivo por vídeo. Vale a seleção inteira (inclusive o que
+está fora da tela e do filtro), na ordem dos IDs enviados; quem não tem o
+conteúdo é pulado e o resultado diz quantos entraram, quantos foram pulados
+e por quê. A SPEC é
+[`specs/2026-12-22-copiar-exportar-selecao.md`](specs/2026-12-22-copiar-exportar-selecao.md).
+
+O texto do proprietário nomeia `arena/031ac07a-contextflow`; essa branch já
+foi unida em `contextflow_node` pelo commit `c90f8ad`. O trabalho foi feito
+na branch da sessão `arena/149091ac-contextflow`, criada a partir de
+`c90f8ad`. Sem PR, sem merge.
+
+**O que mudou no motor.**
+
+1. **Rota nova** `POST /api/biblioteca/conteudo` (`{ids, tipo}` →
+   `{tipo, total, incluidos, pulados, itens}`), só leitura: nenhuma escrita,
+   nenhum trabalho, nenhuma chamada ao provedor, nenhuma linha de registro.
+   Teto de 5.000 IDs por requisição (422 "Selecione no máximo 5.000 vídeos
+   por vez."); a interface envia blocos de 5.000. `motivo` de quem ficou de
+   fora: `sem_resumo`, `sem_transcricao` ou `nao_encontrado`.
+2. **Versão exibida em lote** (`repositorio-resumos-leitura.ts`,
+   `porVideos`): a fixada pronta; senão a primeira da união de versões e
+   linhas legadas, na mesma ordem de `porVideo`. Empate (mesmo estado, data
+   e comprimento) cai na leitura por vídeo, para lote e grade nunca
+   divergirem.
+3. **Transcrição em lote** (`repositorio-transcricoes.ts`, `porVideos`): a
+   mesma escolha de `porVideoSincrono`, com os segmentos em uma consulta.
+4. **Títulos em lote** (`titulosPorIds`, nos repositórios da Biblioteca):
+   uma consulta, sem filtro; IDs desconhecidos ficam de fora.
+5. **Contrato** (`compartilhado/src/contratos.ts`): `ConteudoSelecao`,
+   `MotivoSemConteudo`, `ItemConteudoSelecao`, `ConteudoDaSelecao`.
+
+**O que mudou na interface.**
+
+1. **Botões**: "Copiar" e "Exportar", botões divididos depois de "Leitura" e
+   antes de "Remover". Clique principal = resumo; seta = menu. Sem seleção o
+   grupo some; durante uma operação tudo fica desativado e nenhum menu fica
+   órfão.
+2. **Menus** (`js/menu-selecao.js`, novo): "Resumo (padrão)", "Transcrição"
+   e, no Exportar, "Formato" com TXT e MD (`menuitemradio`, `aria-checked`).
+   Setas, `Home`/`End`, `Tab` fecha, `Escape` fecha e devolve o foco à seta,
+   clique fora fecha. Marcar o formato grava `formatoExportacao` em
+   `contextflow.biblioteca.visual` e não exporta.
+3. **Texto puro sem DOM** (`js/texto-puro.js`, novo): espelho de
+   `markdown.js`; o teste de equivalência compara com o caminho real
+   (`textoPlano`) em 97 casos fixos e 1 200 documentos gerados.
+4. **Montagem** (`js/exportar-selecao.js`, novo): blocos, tempo legível
+   (`[12:34]`, `[1:12:34]` acima de uma hora), nomes seguros para Windows
+   com colisão ` (2)`, nome do ZIP (`contextflow-resumos-AAAAMMDD-HHMM.zip`,
+   `contextflow-transcricoes-…`) e as frases da linha de status.
+5. **ZIP** (`js/zip.js`, novo): armazenado (método 0), nomes em UTF-8,
+   CRC-32, data/hora em formato DOS, sem dependência. O download é do
+   navegador (Blob + link); nenhum arquivo no servidor, sem pedir pasta.
+6. **Resultado** em `#resultado-biblioteca`: "Copiados 3 de 5 vídeos. 2 sem
+   resumo foram pulados."; sem ninguém com conteúdo, "Nenhum dos 5 vídeos
+   selecionados tem resumo. Nada foi copiado." — e nada é copiado nem
+   baixado. A seleção não é alterada. Falha da área de transferência ou do
+   motor nunca é mostrada como sucesso.
+
+**Resultados medidos** (dados descartáveis; nenhum serviço, modelo ou chave
+real).
+
+- `npm run typecheck` 0; `npm test` 546/546 (33 testes novos:
+  `integracao/biblioteca-conteudo-selecao.test.ts` 9,
+  `unidade/texto-puro.test.ts` 4, `unidade/exportar-selecao.test.ts` 13,
+  `unidade/zip.test.ts` 4, `unidade/preferencias-leitura.test.ts` 3);
+  `npm run verificar` "TUDO OK"; `npm run build` OK.
+- `npm run test:e2e:exportar-selecao` 16/16 em duas execuções seguidas
+  (Chromium real); `npm run test:e2e:barra-e-leitura` 21/21.
+- No motor, 133 vídeos em uma requisição: resumos 6,0 ms (103 incluídos),
+  transcrições 7,5 ms (129 incluídos). Na interface, 5.067 selecionados em
+  dois blocos (5.000 + 67), sem criar nenhum nó para o texto.
+- ZIP conferido por leitura própria, por `python -m zipfile` e por
+  `unzip -t`, com nomes com acento e emoji e CRC de cada entrada.
+- Rodada completa de regressão: 25 suítes Playwright (252 cenários) e o runner
+  CDP (57), 0 falhas, com `TZ=America/Sao_Paulo`.
+- **Observações da rodada.** Na primeira rodada, três suítes falharam
+  (`filtro-situacao` 8/9, `ordenacao-titulo` 4/5, `revisao` 8/10): liam o
+  contador por `innerText` e, com os dois botões, a barra chegou ao nível 4,
+  que esconde "· N resultados". As três passaram a ler `textContent` e a
+  rodada final teve 0 falhas. `estado-leitura` (11 cenários) passou com
+  `TZ=America/Sao_Paulo`, fora da janela de meia-noite local; `resumos-f6`
+  passou 9/9 (a corrida conhecida no cenário "Repetir pelo cartão" não
+  apareceu).
+
+**Como o proprietário usa** (Prompt de Comando, em `platform`): `git pull`;
+`npm run dev`; na Biblioteca, marcar vídeos e usar "Copiar" ou "Exportar".
+
+**Limites.**
+
+- A abertura do ZIP no Explorador de Arquivos do Windows não foi feita aqui:
+  o arquivo é conferido por leitura própria e por ferramenta independente; a
+  abertura no Windows é do aceite.
+- A barra ganhou dois controles e compacta antes. Com seleção, a medição
+  mudou de 1920 → 0, 1600 → 1, 1440 → 3, 1366 → 4, 1280 → 4, 1024 → 5,
+  768 → 5, 390 → 6 para 1920 → 1, 1600 → 3, 1440 → 4, 1366 → 5, 1280 → 5,
+  1024 → 6, 768 → 6, 390 → 6. No nível 4 o contador fica sem
+  "· N resultados" e "Visualização" só com o ícone; no nível 6 a linha rola.
+  Nenhuma ação some e Coleções continua alcançável. Três suítes E2E que
+  liam o contador por `innerText` passaram a ler `textContent` (o valor
+  continua no texto).
+- O conteúdo inteiro fica em memória no navegador; acima de 5.000
+  selecionados são duas ou mais requisições.
+- A área de transferência depende de permissão do navegador; a falha é dita
+  como falha.
+- `texto-puro.js` é um espelho de `markdown.js`: se o renderizador mudar, o
+  espelho precisa acompanhar — é o que o teste de equivalência denuncia.
+- A linha de resultado ocupa espaço quando tem texto, como nas outras ações
+  de lote: a grade desce 28 px quando a mensagem aparece.
+- Nome de arquivo com acento depende do locale do navegador: no Linux sem
+  locale UTF-8 o Chromium troca o nome por "download" (o E2E sobe o Chromium
+  com `LANG=C.utf8`). No Windows o nome é o do título.
+
+**Pendências.**
+
+1. Aceite do proprietário no Windows (roteiro em
+   `Continuidade de Projeto/Continuidade de Projeto/copiar-exportar-selecao-2026-12-22/LEIA-ME.md`).
+2. Continuam as pendências anteriores: `reasoning_content`, modo verboso do
+   registro de chamadas, `estado-leitura` dependente da hora local e a
+   corrida conhecida de `resumos-f6`.
+
 ## Pedido vigente — 21/12/2026 (4): streaming visual da geração de resumo (implementado; aguardando aceite do proprietário)
 
 Pedido do proprietário (21/12/2026): mostrar a geração do resumo acontecendo

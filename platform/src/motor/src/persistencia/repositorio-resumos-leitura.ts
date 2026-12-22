@@ -44,6 +44,11 @@ export interface ResumoExibido extends Resumo {
 export interface RepositorioResumosLeitura {
   /** Resumo exibido do vídeo: o fixado; senão o pronto mais recente. */
   porVideo(videoId: string): Promise<ResumoExibido | null>;
+  /**
+   * SPEC 2026-12-22: o MESMO resumo exibido de vários vídeos, em uma leitura.
+   * Vídeo sem nenhuma versão/linha não volta no mapa.
+   */
+  porVideos(videoIds: string[]): Promise<Map<string, ResumoExibido>>;
   /** Texto curto para a linha da Biblioteca, sem carregar o texto inteiro. */
   previaPorVideo(videoIds: string[]): Promise<Map<string, string>>;
 }
@@ -69,15 +74,22 @@ export const CLAUSULA_LEGADO_SEM_VERSAO = `NOT EXISTS (
           AND v.estado = 'pronto' AND v.texto IS r.texto
      )`;
 
-const UNIAO = `
+/**
+ * A união de versões + linhas legadas, restrita pela condição de vídeo
+ * informada — a MESMA fonte para a leitura por vídeo (`video_id = ?`) e para
+ * a leitura em lote (`video_id IN (…)`, SPEC 2026-12-22).
+ */
+const uniao = (condicao: string) => `
   SELECT id, video_id, estilo, revisao_instrucoes, revisao_transcricao,
          provedor, modelo, texto, estado, erro, criado_em, atualizado_em
-    FROM resumos_versoes WHERE video_id = ?
+    FROM resumos_versoes WHERE ${condicao}
   UNION ALL
   SELECT NULL, r.video_id, 'custom', r.versao_prompt, r.revisao_transcricao,
          r.provedor, r.modelo, r.texto, r.estado, r.erro, r.criado_em, r.atualizado_em
     FROM resumos r
-   WHERE r.video_id = ? AND ${CLAUSULA_LEGADO_SEM_VERSAO}`;
+   WHERE ${condicao} AND ${CLAUSULA_LEGADO_SEM_VERSAO}`;
+
+const UNIAO = uniao('video_id = ?');
 
 function paraResumo(linha: LinhaResumo, fixada: boolean): ResumoExibido {
   return {
@@ -119,6 +131,52 @@ export class RepositorioResumosLeituraSqlite implements RepositorioResumosLeitur
       .prepare(`SELECT * FROM (${UNIAO}) ORDER BY ${ORDEM} LIMIT 1`)
       .get(videoId, videoId) as unknown as LinhaResumo | undefined;
     return linha ? paraResumo(linha, false) : null;
+  }
+
+  /**
+   * SPEC 2026-12-22 — leitura em lote da versão exibida.
+   *
+   * Duas consultas para N vídeos: as fixadas e a união ordenada por `ORDEM`
+   * (a mesma expressão de `porVideo`), com `ROW_NUMBER()` por vídeo. Quando o
+   * primeiro colocado empata com outro (mesmo estado, data e comprimento), a
+   * ordem entre eles é indefinida nas duas leituras; para que lote e grade
+   * nunca divirjam, a resposta daquele vídeo é a de `porVideo`.
+   */
+  async porVideos(videoIds: string[]): Promise<Map<string, ResumoExibido>> {
+    const mapa = new Map<string, ResumoExibido>();
+    if (videoIds.length === 0) return mapa;
+
+    const marcadores = videoIds.map(() => '?').join(',');
+    const fixadas = this.#db
+      .prepare(
+        `SELECT v.id, v.video_id, v.estilo, v.revisao_instrucoes, v.revisao_transcricao,
+                v.provedor, v.modelo, v.texto, v.estado, v.erro, v.criado_em, v.atualizado_em
+           FROM resumos_selecoes s JOIN resumos_versoes v ON v.id = s.versao_id
+          WHERE v.estado = 'pronto' AND s.video_id IN (${marcadores})`,
+      )
+      .all(...videoIds) as unknown as LinhaResumo[];
+    // `resumos_selecoes.video_id` é chave primária; a guarda mantém o
+    // comportamento de `.get()` (o primeiro) se a base violar isso.
+    for (const linha of fixadas) if (!mapa.has(linha.video_id)) mapa.set(linha.video_id, paraResumo(linha, true));
+
+    const restantes = videoIds.filter((id) => !mapa.has(id));
+    if (restantes.length === 0) return mapa;
+    const marcadoresRestantes = restantes.map(() => '?').join(',');
+    const linhas = this.#db
+      .prepare(
+        `SELECT * FROM (
+           SELECT u.*,
+                  ROW_NUMBER() OVER (PARTITION BY u.video_id ORDER BY ${ORDEM}) AS posicao,
+                  COUNT(*) OVER (PARTITION BY u.video_id, u.estado, u.atualizado_em, length(COALESCE(u.texto, ''))) AS empatados
+             FROM (${uniao(`video_id IN (${marcadoresRestantes})`)}) u
+         ) WHERE posicao = 1`,
+      )
+      .all(...restantes, ...restantes) as unknown as (LinhaResumo & { empatados: number })[];
+    for (const linha of linhas) {
+      const resumo = linha.empatados > 1 ? await this.porVideo(linha.video_id) : paraResumo(linha, false);
+      if (resumo) mapa.set(linha.video_id, resumo);
+    }
+    return mapa;
   }
 
   /**

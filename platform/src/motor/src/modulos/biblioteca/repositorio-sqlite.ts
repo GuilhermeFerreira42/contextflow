@@ -278,6 +278,21 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   }
 
   /**
+   * SPEC 2026-12-22: títulos dos vídeos pedidos, em UMA consulta. Sem filtro:
+   * a seleção pode conter IDs fora da consulta atual. ID inexistente não volta.
+   */
+  async titulosPorIds(ids: string[]): Promise<Map<string, string>> {
+    const mapa = new Map<string, string>();
+    if (ids.length === 0) return mapa;
+    const marcadores = ids.map(() => '?').join(',');
+    const linhas = this.db
+      .prepare(`SELECT id, titulo FROM videos WHERE id IN (${marcadores})`)
+      .all(...ids as never[]) as unknown as { id: string; titulo: string }[];
+    for (const linha of linhas) mapa.set(linha.id, linha.titulo);
+    return mapa;
+  }
+
+  /**
    * Posição de cada vídeo no conjunto filtrado e ordenado (SPEC f8, fatia 1).
    *
    * A posição é a quantidade de vídeos do conjunto que vêm ANTES do vídeo na

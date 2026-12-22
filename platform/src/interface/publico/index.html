@@ -299,6 +299,18 @@
                          invertido. A escolha é devolvida à grade, que pede a
                          gravação ao motor. -->
                     <button id="abrir-leitura" type="button" class="botao-secundario botao-menu" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="menu-leitura-biblioteca" aria-label="Leitura" data-dica="Leitura" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/><path d="m9 8 2 2 4-4"/></svg><span class="rotulo-acao">Leitura</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    <!-- Copiar e exportar a seleção (SPEC 2026-12-22): botões
+                         divididos como "Gerar resumos". O clique principal
+                         executa o padrão (resumo); a seta abre o menu de
+                         conteúdo e, no Exportar, o formato TXT/MD. -->
+                    <div class="botao-dividido" role="group" aria-label="Copiar o conteúdo dos vídeos selecionados">
+                      <button id="copiar-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled aria-label="Copiar" data-dica="Copiar" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span class="rotulo-acao">Copiar</span></button>
+                      <button id="copiar-selecao-seta" type="button" class="botao-secundario botao-dividido-seta" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="menu-copiar-biblioteca"><span class="visualmente-oculto">Escolher o que copiar</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    </div>
+                    <div class="botao-dividido" role="group" aria-label="Exportar o conteúdo dos vídeos selecionados">
+                      <button id="exportar-selecao" type="button" class="botao-secundario botao-dividido-principal" disabled aria-label="Exportar" data-dica="Exportar" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19h14"/></svg><span class="rotulo-acao">Exportar</span></button>
+                      <button id="exportar-selecao-seta" type="button" class="botao-secundario botao-dividido-seta" disabled aria-haspopup="menu" aria-expanded="false" aria-controls="menu-exportar-biblioteca"><span class="visualmente-oculto">Escolher o que exportar e o formato</span><span class="seta-para-baixo" aria-hidden="true"></span></button>
+                    </div>
                     <button id="remover-selecao" type="button" class="botao-secundario botao-perigo-suave" disabled aria-label="Remover" data-dica="Remover" data-dica-nivel="5"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg><span class="rotulo-acao">Remover</span></button>
                   </div>
 
@@ -340,6 +352,26 @@
             <div id="menu-leitura-biblioteca" class="menu-leitura" role="menu" aria-label="Leitura dos vídeos selecionados" hidden>
               <button type="button" role="menuitem" class="menu-leitura-item" data-lido="true" tabindex="-1">Marcar como lidos</button>
               <button type="button" role="menuitem" class="menu-leitura-item" data-lido="false" tabindex="-1">Marcar como não lidos</button>
+            </div>
+            <!--
+              Menus "Copiar" e "Exportar" (SPEC 2026-12-22). Fora da linha,
+              como o menu "Leitura", para não entrar na medição da barra; a
+              posição é calculada em JS (`menu-selecao.js`). No Exportar, o
+              grupo "Formato" é `menuitemradio`: marcar grava a preferência e
+              não exporta.
+            -->
+            <div id="menu-copiar-biblioteca" class="menu-selecao" role="menu" aria-label="Copiar o conteúdo dos vídeos selecionados" hidden>
+              <button type="button" role="menuitem" class="menu-selecao-item" data-conteudo="resumo" tabindex="-1"><span class="menu-selecao-nome">Resumo</span><span class="menu-selecao-padrao">(padrão)</span></button>
+              <button type="button" role="menuitem" class="menu-selecao-item" data-conteudo="transcricao" tabindex="-1"><span class="menu-selecao-nome">Transcrição</span></button>
+            </div>
+            <div id="menu-exportar-biblioteca" class="menu-selecao" role="menu" aria-label="Exportar o conteúdo dos vídeos selecionados" hidden>
+              <button type="button" role="menuitem" class="menu-selecao-item" data-conteudo="resumo" tabindex="-1"><span class="menu-selecao-nome">Resumo</span><span class="menu-selecao-padrao">(padrão)</span></button>
+              <button type="button" role="menuitem" class="menu-selecao-item" data-conteudo="transcricao" tabindex="-1"><span class="menu-selecao-nome">Transcrição</span></button>
+              <div class="menu-selecao-formato" role="group" aria-label="Formato do arquivo">
+                <span class="menu-selecao-rotulo" aria-hidden="true">Formato</span>
+                <button type="button" role="menuitemradio" class="menu-selecao-item" data-formato="txt" aria-checked="true" tabindex="-1">TXT</button>
+                <button type="button" role="menuitemradio" class="menu-selecao-item" data-formato="md" aria-checked="false" tabindex="-1">MD</button>
+              </div>
             </div>
           </div>
 

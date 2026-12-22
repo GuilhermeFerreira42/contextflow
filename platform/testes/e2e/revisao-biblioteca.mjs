@@ -546,16 +546,19 @@ try {
 
     // A seleção de vídeos é preservada.
     await selecionar('ep-2');
-    assert.match(await page.locator('#contador-selecao').innerText(), /^1 selecionados/);
+    // `textContent`, não `innerText`: a barra compacta por medição e, com os
+    // botões "Copiar" e "Exportar" (SPEC 2026-12-22), pode chegar ao nível 4,
+    // que esconde "· N resultados" — o valor continua no texto do contador.
+    assert.match(await page.locator('#contador-selecao').textContent(), /^1 selecionados/);
     await page.locator('#limpar-filtros').click();
     await esperarTotal(TOTAL);
     assert.equal(await page.locator('#filtro-canal').inputValue(), '');
     assert.equal(await page.locator('#arvore-grupos .no-arvore.ativo').count(), 0, 'a barra lateral perde a marcação');
-    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^1 selecionados · ${TOTAL} resultados`));
+    assert.match(await page.locator('#contador-selecao').textContent(), new RegExp(`^1 selecionados · ${TOTAL} resultados`));
     assert.equal(await page.locator('#corpo-biblioteca tr[data-id="ep-2"]').evaluate(tr => tr.classList.contains('selecionada')), true);
     assert.equal(await page.locator('#limpar-filtros').isHidden(), true, 'sem filtro, o botão some');
     await page.locator('#limpar-selecao').click();
-    assert.match(await page.locator('#contador-selecao').innerText(), /^0 selecionados/);
+    assert.match(await page.locator('#contador-selecao').textContent(), /^0 selecionados/);
 
     // Busca preenchida também conta como filtro ativo.
     await page.locator('#busca').fill('Vídeo 010');
@@ -597,7 +600,7 @@ try {
     await page.locator('th.col-selecao').click({ position: { x: 40, y: 32 } });
     await page.waitForTimeout(300);
     assert.deepEqual(await cabecalhos(), antes, 'clicar no cabeçalho de seleção não muda a ordenação');
-    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^0 selecionados · ${TOTAL} resultados`));
+    assert.match(await page.locator('#contador-selecao').textContent(), new RegExp(`^0 selecionados · ${TOTAL} resultados`));
     // A caixa do cabeçalho tem o mesmo escopo do botão "Selecionar todos os
     // resultados" (F7): os IDs vêm do servidor, então o estado muda de forma
     // assíncrona — não dá para usar `check()`, que confere o estado no clique.
@@ -606,7 +609,7 @@ try {
       const c = document.querySelector('#selecao-visivel');
       return c.checked && !c.indeterminate;
     });
-    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^${TOTAL} selecionados · ${TOTAL} resultados`));
+    assert.match(await page.locator('#contador-selecao').textContent(), new RegExp(`^${TOTAL} selecionados · ${TOTAL} resultados`));
     const marcadas = await page.evaluate(() => ({
       selecionadas: document.querySelectorAll('#corpo-biblioteca tr[data-id].selecionada').length,
       desenhadas: document.querySelectorAll('#corpo-biblioteca tr[data-id]').length,

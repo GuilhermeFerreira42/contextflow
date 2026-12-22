@@ -16,6 +16,7 @@ import { injetarMetaContrato, lerArquivoPublico, servirEstatico } from './nucleo
 import { RepositorioColecoes } from './persistencia/repositorio-colecoes.ts';
 import { RepositorioResumosLeituraSqlite } from './persistencia/repositorio-resumos-leitura.ts';
 import { ServicoBiblioteca } from './modulos/biblioteca/servico.ts';
+import { lerConteudoDaSelecao } from './modulos/biblioteca/conteudo-selecao.ts';
 import { RepositorioBibliotecaSqlite } from './modulos/biblioteca/repositorio-sqlite.ts';
 import { Banco } from './persistencia/banco.ts';
 import { ServicoIngestaoReal } from './modulos/ingestao/servico.ts';
@@ -297,6 +298,14 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       }
       return biblioteca.acaoLote(corpo.acao, corpo.ids, corpo.colecaoId, corpo.chaveRequisicao);
     })
+    /*
+     * SPEC 2026-12-22: leitura em lote do conteúdo da seleção — resumo
+     * exibido ou transcrição, na ordem dos IDs recebidos. Somente leitura.
+     */
+    .postar('/api/biblioteca/conteudo', ({ requisicao }) => lerConteudoDaSelecao(
+      { videos: repositorioBiblioteca, resumos: repositorioResumosLeitura, transcricoes: repositorioTranscricoes },
+      requisicao.corpo,
+    ))
     .obter('/api/colecoes', async () => {
       return biblioteca.listarColecoes();
     })

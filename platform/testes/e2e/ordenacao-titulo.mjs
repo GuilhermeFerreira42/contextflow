@@ -328,7 +328,10 @@ try {
     // Duas linhas marcadas antes de ordenar.
     const ids = await page.evaluate(() => [...document.querySelectorAll('#corpo-biblioteca tr[data-id]')].slice(0, 2).map(tr => tr.dataset.id));
     for (const id of ids) await page.locator(`#corpo-biblioteca tr[data-id="${id}"] input[type="checkbox"]`).check();
-    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^2 selecionados · ${DO_CANAL} resultados`));
+    // `textContent`, não `innerText`: a barra compacta por medição e, com os
+    // botões "Copiar" e "Exportar" (SPEC 2026-12-22), pode chegar ao nível 4,
+    // que esconde "· N resultados" — o valor continua no texto do contador.
+    assert.match(await page.locator('#contador-selecao').textContent(), new RegExp(`^2 selecionados · ${DO_CANAL} resultados`));
 
     const ascCanal = ordemTitulo(doCanal, 'asc');
     const descCanal = ordemTitulo(doCanal, 'desc');
@@ -355,7 +358,7 @@ try {
     // Filtros e seleção continuam como estavam.
     assert.equal(await page.locator('#filtro-canal').inputValue(), 'canal-alfa');
     assert.deepEqual(await page.locator('#chips-filtros .chip-texto').allInnerTexts(), ['Canal: Canal Alfa']);
-    assert.match(await page.locator('#contador-selecao').innerText(), new RegExp(`^2 selecionados · ${DO_CANAL} resultados`));
+    assert.match(await page.locator('#contador-selecao').textContent(), new RegExp(`^2 selecionados · ${DO_CANAL} resultados`));
     // As linhas marcadas mudaram de lugar na ordem; em cada uma delas a marca continua.
     for (const id of ids) {
       await irPara(descCanal.indexOf(id), descCanal);

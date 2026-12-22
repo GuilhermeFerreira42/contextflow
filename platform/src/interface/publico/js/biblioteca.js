@@ -10,14 +10,19 @@
  */
 import { criarRedimensionamentoColunas } from './redimensionamento-colunas.js';
 import {
-  FONTE_RESUMO, lerFonteResumo, mesclarVisual, salvarFonteResumo,
+  FONTE_RESUMO, lerFonteResumo, lerFormatoExportacao, mesclarVisual, salvarFonteResumo, salvarFormatoExportacao,
 } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
 import { criarMenuEstilo } from './menu-estilo.js';
 import { criarSelecao } from './selecao-resultados.js';
 import { criarBarraFerramentas, criarMenuLeitura } from './barra-ferramentas.js';
-import { copiarComRetorno, textoPuroDe } from './copiar-texto.js';
+import { copiarComRetorno, copiarTexto, textoPuroDe } from './copiar-texto.js';
 import { criarLeitura } from './leitura.js';
+import { criarMenuSelecao } from './menu-selecao.js';
+import {
+  contarMotivos, itensComConteudo, mensagemDeResultado, montarArquivos, montarTextoDeCopia, nomeDoZip,
+} from './exportar-selecao.js';
+import { criarZip } from './zip.js';
 
 export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
   const $ = seletor => document.querySelector(seletor);
@@ -25,6 +30,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   let menuEstilos = null;
   // Menu "Leitura" da barra (SPEC 2026-12-20, grupo 4); criado em `ligar`.
   let menuLeitura = null;
+  // Menus das setas de "Copiar" e "Exportar" (SPEC 2026-12-22); criados em `ligar`.
+  let menuCopiar = null;
+  let menuExportar = null;
   // Barra de ferramentas: mede a linha e compacta o que for preciso; cuida do
   // painel de coleções. Não conhece vídeos (SPEC 2026-12-20).
   const barraFerramentas = criarBarraFerramentas({
@@ -440,6 +448,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     // o botão fica desativado e o menu não fica órfão. Quem cuida disso é o
     // próprio menu (a barra não conhece vídeos; recebe o estado de ocupação).
     menuLeitura?.definirOcupado(!n || ocupado);
+    // "Copiar" e "Exportar" (SPEC 2026-12-22): mesmo ciclo de vida das outras
+    // ações de lote — sem seleção o grupo some; com operação em andamento,
+    // tudo desativado e nenhum menu fica órfão.
+    menuCopiar?.definirOcupado(!n || ocupado);
+    menuExportar?.definirOcupado(!n || ocupado);
+    $('#copiar-selecao').disabled = !n || ocupado;
+    $('#exportar-selecao').disabled = !n || ocupado;
     for (const id of ['limpar-selecao', 'reimportar-selecao', 'remover-selecao']) $('#' + id).disabled = !n || ocupado;
     $('#adicionar-colecao').disabled = !n || ocupado || !$('#colecao-destino').value;
     $('#desvincular-colecao').disabled = !n || ocupado || !$('#filtro-colecao').value;
@@ -2280,6 +2295,134 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
+  /** Motivo legível de uma falha: erro de rede não chega em português. */
+  const motivoDoErro = erro => (erro?.name === 'TypeError' ? 'o motor não respondeu' : erro?.message || 'erro desconhecido');
+
+  /**
+   * SPEC 2026-12-22: leitura em lote do conteúdo da seleção. Os IDs são os da
+   * seleção inteira, na ordem em que ela foi feita (inclusive o que está fora
+   * da tela e do filtro), em blocos de 5.000 — o teto do motor. Até 5.000
+   * selecionados, uma única requisição.
+   */
+  async function lerConteudoDaSelecao(tipo) {
+    const ids = [...selecionados];
+    const itens = [];
+    for (let inicio = 0; inicio < ids.length; inicio += BLOCO_LOTE) {
+      const resposta = await api('/api/biblioteca/conteudo', {
+        method: 'POST',
+        body: JSON.stringify({ ids: ids.slice(inicio, inicio + BLOCO_LOTE), tipo }),
+      });
+      if (!resposta || !Array.isArray(resposta.itens)) throw new Error('resposta inesperada do motor');
+      itens.push(...resposta.itens);
+    }
+    return itens;
+  }
+
+  /** Download pelo navegador: Blob + link, sem arquivo no servidor e sem pedir pasta. */
+  function baixar(nome, dados, tipo) {
+    const endereco = URL.createObjectURL(new Blob([dados], { type: tipo }));
+    const link = document.createElement('a');
+    link.href = endereco;
+    link.download = nome;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    // O endereço só pode ser liberado depois de o navegador começar o download.
+    setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+  }
+
+  /**
+   * Copia o texto puro do resumo (padrão) ou da transcrição de toda a
+   * seleção. Sem Markdown; cada bloco começa com o título e os blocos são
+   * separados por uma linha em branco. A seleção não é alterada; a falha da
+   * área de transferência nunca é mostrada como sucesso.
+   */
+  async function copiarSelecao(tipo) {
+    const ids = [...selecionados];
+    if (ocupado || !ids.length) return;
+    // O menu devolve o foco à seta antes de agir; se a operação desativar o
+    // botão, o foco é devolvido a ele quando ela terminar.
+    const foco = document.activeElement;
+    const devolverFoco = foco === $('#copiar-selecao') || foco === $('#copiar-selecao-seta');
+    ocupado = true;
+    atualizarSelecao();
+    const linha = $('#resultado-biblioteca');
+    linha.textContent = 'Copiando…';
+    try {
+      const itens = await lerConteudoDaSelecao(tipo);
+      const incluidos = itensComConteudo(itens, tipo);
+      if (!incluidos.length) {
+        linha.textContent = mensagemDeResultado({ acao: 'copiar', tipo, total: ids.length, incluidos: 0 });
+        return;
+      }
+      try {
+        await copiarTexto(montarTextoDeCopia(itens, tipo));
+      } catch (erro) {
+        const motivo = erro?.message ? String(erro.message) : 'o navegador não autorizou a área de transferência';
+        linha.textContent = `Não foi possível copiar: ${motivo}.`;
+        return;
+      }
+      linha.textContent = mensagemDeResultado({
+        acao: 'copiar', tipo, total: ids.length, incluidos: incluidos.length, motivos: contarMotivos(itens),
+      });
+    } catch (erro) {
+      linha.textContent = motivoDoErro(erro);
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+      if (devolverFoco && !foco.disabled) foco.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * Exporta o resumo (padrão) ou a transcrição da seleção, no formato
+   * marcado no menu (TXT ou MD). Com 1 vídeo selecionado, um arquivo único;
+   * com mais de 1, um ZIP com um arquivo por vídeo que tem conteúdo.
+   */
+  async function exportarSelecao(tipo) {
+    const ids = [...selecionados];
+    if (ocupado || !ids.length) return;
+    const foco = document.activeElement;
+    const devolverFoco = foco === $('#exportar-selecao') || foco === $('#exportar-selecao-seta');
+    ocupado = true;
+    atualizarSelecao();
+    const linha = $('#resultado-biblioteca');
+    linha.textContent = 'Exportando…';
+    try {
+      const itens = await lerConteudoDaSelecao(tipo);
+      const incluidos = itensComConteudo(itens, tipo);
+      if (!incluidos.length) {
+        linha.textContent = mensagemDeResultado({ acao: 'exportar', tipo, total: ids.length, incluidos: 0 });
+        return;
+      }
+      const formato = lerFormatoExportacao();
+      const arquivos = montarArquivos(itens, tipo, formato);
+      // Arquivo único ou ZIP é decidido pela quantidade SELECIONADA.
+      const unico = ids.length === 1;
+      const nome = unico ? arquivos[0].nome : nomeDoZip(tipo);
+      const dados = unico ? arquivos[0].conteudo : criarZip(arquivos.map(arquivo => ({ nome: arquivo.nome, dados: arquivo.conteudo })));
+      const tipoMime = unico
+        ? (formato === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8')
+        : 'application/zip';
+      try {
+        baixar(nome, dados, tipoMime);
+      } catch (erro) {
+        linha.textContent = `Não foi possível iniciar o download: ${motivoDoErro(erro)}.`;
+        return;
+      }
+      linha.textContent = mensagemDeResultado({
+        acao: 'exportar', tipo, total: ids.length, incluidos: incluidos.length, motivos: contarMotivos(itens), arquivo: nome,
+      });
+    } catch (erro) {
+      linha.textContent = motivoDoErro(erro);
+    } finally {
+      ocupado = false;
+      atualizarSelecao();
+      if (devolverFoco && !foco.disabled) foco.focus({ preventScroll: true });
+    }
+  }
+
   /**
    * "Selecionar todos os resultados" — botão e caixa do cabeçalho. A falha e
    * a troca de consulta durante a busca são ditas na linha de resultado; a
@@ -2794,6 +2937,23 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       menu: $('#menu-leitura-biblioteca'),
       aoEscolher: lido => { void marcarLeituraDaSelecao(lido); },
     });
+    // Copiar e exportar a seleção (SPEC 2026-12-22): o clique principal
+    // executa o padrão (resumo); a seta abre o menu de conteúdo e, no
+    // Exportar, o formato — marcar o formato só grava a preferência.
+    menuCopiar = criarMenuSelecao({
+      gatilho: $('#copiar-selecao-seta'),
+      menu: $('#menu-copiar-biblioteca'),
+      aoEscolherConteudo: tipo => { void copiarSelecao(tipo); },
+    });
+    menuExportar = criarMenuSelecao({
+      gatilho: $('#exportar-selecao-seta'),
+      menu: $('#menu-exportar-biblioteca'),
+      aoEscolherConteudo: tipo => { void exportarSelecao(tipo); },
+      aoMudarFormato: formato => { salvarFormatoExportacao(formato); },
+      lerFormato: () => lerFormatoExportacao(),
+    });
+    $('#copiar-selecao').addEventListener('click', () => { void copiarSelecao('resumo'); });
+    $('#exportar-selecao').addEventListener('click', () => { void exportarSelecao('resumo'); });
     lerPreferencias();
     // Aplica a ordem salva ao cabeçalho antes de montar a lista do painel.
     for (const nome of ordemColunas) tabela.tHead.rows[0].append(tabela.querySelector(`th[data-coluna="${nome}"]`));

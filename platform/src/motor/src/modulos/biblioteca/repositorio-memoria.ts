@@ -65,6 +65,16 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
     return this.#filtrados(filtro).map((v) => v.id);
   }
 
+  /** SPEC 2026-12-22: espelho do SQLite — sem filtro; ID inexistente não volta. */
+  async titulosPorIds(ids: string[]): Promise<Map<string, string>> {
+    const mapa = new Map<string, string>();
+    for (const id of ids) {
+      const video = this.porIdMapa.get(id);
+      if (video) mapa.set(id, video.titulo);
+    }
+    return mapa;
+  }
+
   /** Espelho do SQLite: a posição é o índice na mesma ordem de `consultar`. */
   async posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca> {
     const { campo } = ordemBiblioteca(filtro);

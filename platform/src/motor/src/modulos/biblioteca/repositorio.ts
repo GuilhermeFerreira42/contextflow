@@ -123,6 +123,12 @@ export interface RepositorioBiblioteca {
    */
   posicoes(filtro: FiltroBiblioteca, ids: string[]): Promise<PosicoesBiblioteca>;
   /**
+   * SPEC 2026-12-22: título de cada vídeo pedido, sem carregar o vídeo e sem
+   * filtro — a seleção pode conter IDs fora da consulta atual. ID inexistente
+   * simplesmente não volta no mapa.
+   */
+  titulosPorIds(ids: string[]): Promise<Map<string, string>>;
+  /**
    * F8, fatia 2: marca o vídeo como lido (grava a data/hora atual) ou não
    * lido (zera). Informa o estado desejado — não alterna. Vídeo inexistente
    * é erro de domínio `nao_encontrado` (404).

@@ -1,3 +1,64 @@
+# Retomada vigente — copiar e exportar a seleção da Biblioteca — 22/12/2026
+
+Última mudança de código: este commit (motor: leitura em lote do conteúdo da
+seleção; interface: botões "Copiar" e "Exportar", menus, texto puro sem DOM,
+ZIP próprio; 33 testes). Branch `arena/149091ac-contextflow`, criada a partir
+de `c90f8ad` (merge da PR #4); sem PR. A SPEC é
+[`docs/specs/2026-12-22-copiar-exportar-selecao.md`](../../docs/specs/2026-12-22-copiar-exportar-selecao.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (22/12/2026): dois botões divididos ao lado das ações
+da seleção, no padrão de "Gerar resumos". "Copiar" copia o texto puro do
+resumo (padrão) ou da transcrição de todos os selecionados, cada bloco com o
+título e separado por uma linha em branco. "Exportar" oferece Resumo /
+Transcrição e um rádio TXT / MD (o marcado vira o padrão persistido; marcar
+não exporta); 1 selecionado gera um arquivo, mais de 1 geram um ZIP com um
+arquivo por vídeo. Vale a seleção inteira, na ordem dos IDs; quem não tem o
+conteúdo é pulado e o resultado diz quantos entraram, quantos foram pulados e
+por quê.
+
+O que existe: `POST /api/biblioteca/conteudo` (só leitura, teto de 5.000 IDs
+por requisição); `porVideos` nos repositórios de resumos e de transcrições e
+`titulosPorIds` no da Biblioteca; na interface, `texto-puro.js`,
+`exportar-selecao.js`, `zip.js` e `menu-selecao.js`, ligados em
+`biblioteca.js`; `formatoExportacao` em `contextflow.biblioteca.visual`.
+
+Validação no código deste commit: `npm run typecheck` 0; `npm test` 546/546
+(33 testes novos); `npm run verificar` "TUDO OK"; `npm run build` OK; `npm run
+test:e2e:exportar-selecao` 16/16 em duas execuções; `npm run
+test:e2e:barra-e-leitura` 21/21. Rodada completa de regressão: 25 suítes Playwright (252 cenários) e o runner CDP (57), 0 falhas, com `TZ=America/Sao_Paulo`.
+
+Pendências: (1) aceite do proprietário no Windows, com o roteiro abaixo; (2)
+as pendências anteriores continuam — `reasoning_content`, modo verboso do
+registro de chamadas, `estado-leitura` dependente da hora local e a corrida
+conhecida de `resumos-f6` no cenário "Repetir pelo cartão".
+
+Roteiro de homologação no Windows (Prompt de Comando, em `platform`):
+
+1. `git pull` e `npm run dev`.
+2. Na Biblioteca, marcar 1 vídeo com resumo e clicar em **Copiar**: a linha
+   de status diz "Copiado 1 vídeo."; colar em um editor de texto mostra o
+   título, uma linha em branco e o resumo em texto puro, sem marcação.
+3. Clicar na seta de **Copiar** e escolher **Transcrição**: o texto colado
+   tem uma linha por trecho, com `[mm:ss]` (ou `[h:mm:ss]` acima de uma
+   hora).
+4. Marcar 3 vídeos, sendo 1 sem resumo, e clicar em **Exportar**: baixa
+   `contextflow-resumos-AAAAMMDD-HHMM.zip`; a linha diz "Exportados 2 de 3
+   vídeos. 1 sem resumo foi pulado."; abrir o ZIP no Explorador de Arquivos
+   e conferir um arquivo por vídeo, com o título no começo.
+5. Com 1 vídeo marcado, abrir a seta de **Exportar**, marcar **MD** (o menu
+   não fecha e nada baixa) e clicar em **Exportar**: baixa
+   `Titulo do video - resumo.md`, com `# Título` e o Markdown original.
+   Recarregar a página: MD continua marcado.
+6. Marcar só vídeos sem resumo e clicar em **Copiar** ou **Exportar**: nada
+   é copiado nem baixado e a linha explica o motivo.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/copiar-exportar-selecao-2026-12-22/`.
+
+---
+
 # Retomada vigente — streaming visual da geração de resumo — 21/12/2026
 
 Última mudança de código: este commit (motor: leitura em fluxo e prévia

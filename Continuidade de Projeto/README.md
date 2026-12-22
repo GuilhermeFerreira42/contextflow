@@ -20,6 +20,18 @@ humano continua pendente.
 
 ## Histórico de entregas
 
+Em 22/12/2026, o proprietário pediu dois botões ao lado das ações da seleção
+da Biblioteca: "Copiar" (texto puro do resumo ou da transcrição dos vídeos
+selecionados) e "Exportar" (TXT ou MD; um arquivo com 1 vídeo, ZIP com
+vários). A
+[SPEC](../docs/specs/2026-12-22-copiar-exportar-selecao.md) foi implementada e
+validada tecnicamente em 22/12/2026 (UTC) na branch
+`arena/149091ac-contextflow`, criada a partir de `c90f8ad` (merge da PR #4);
+o aceite do proprietário está pendente. Capturas, logs e um ZIP de exemplo
+ficam em `Continuidade de Projeto/copiar-exportar-selecao-2026-12-22/`, fora
+do Git, e o registro de leitura no topo de
+`Continuidade de Projeto/LEIA-ME.md`.
+
 Em 21/12/2026, o proprietário pediu o streaming visual da geração de resumo:
 a geração acontecendo ao vivo na área RESUMO do painel de leitura e no cartão
 de Acompanhamento, sem barra de progresso nem porcentagem para o resumo, sem

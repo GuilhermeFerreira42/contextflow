@@ -4689,7 +4689,8 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
    calculada em JS (cabe na área visível, também em janela estreita) e acima do
    painel e dos diálogos. */
 .menu-estilo,
-.menu-leitura {
+.menu-leitura,
+.menu-selecao {
   position: fixed;
   z-index: 90;
   width: min(300px, calc(100vw - 16px));
@@ -4709,10 +4710,13 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
   transition: none;
 }
 .menu-estilo[hidden],
-.menu-leitura[hidden] { display: none; }
-.menu-leitura { width: min(240px, calc(100vw - 16px)); }
+.menu-leitura[hidden],
+.menu-selecao[hidden] { display: none; }
+.menu-leitura,
+.menu-selecao { width: min(240px, calc(100vw - 16px)); }
 .menu-estilo-item,
-.menu-leitura-item {
+.menu-leitura-item,
+.menu-selecao-item {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -4729,11 +4733,41 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
   cursor: pointer;
 }
 .menu-estilo-item:hover,
-.menu-leitura-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
+.menu-leitura-item:hover,
+.menu-selecao-item:hover { background: var(--grafite-800); color: var(--texto-forte); }
 .menu-estilo-item:focus-visible,
-.menu-leitura-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
-.menu-estilo-nome { font-weight: 600; }
-.menu-estilo-padrao { font-size: 11px; color: var(--texto-fraco); }
+.menu-leitura-item:focus-visible,
+.menu-selecao-item:focus-visible { outline: 2px solid var(--azul-forte); outline-offset: -2px; }
+.menu-estilo-nome,
+.menu-selecao-nome { font-weight: 600; }
+.menu-estilo-padrao,
+.menu-selecao-padrao { font-size: 11px; color: var(--texto-fraco); }
+
+/* Menus "Copiar" e "Exportar" (SPEC 2026-12-22): o grupo "Formato" é um
+   rádio (`menuitemradio`); o marcado mostra o ponto cheio. */
+.menu-selecao-formato {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--borda);
+}
+.menu-selecao-rotulo {
+  display: block;
+  padding: 4px 10px 2px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--texto-fraco);
+}
+.menu-selecao-item[role='menuitemradio'] { align-items: center; gap: 8px; }
+.menu-selecao-item[role='menuitemradio']::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.menu-selecao-item[role='menuitemradio'][aria-checked='true']::before { background: currentColor; }
 .menu-estilo-descricao {
   flex-basis: 100%;
   font-size: 11.5px;
@@ -4804,7 +4838,8 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
 @media (max-width: 650px) {
   .botao-dividido-seta { min-width: 34px; }
   .menu-estilo-item,
-  .menu-leitura-item { padding: 9px 10px; }
+  .menu-leitura-item,
+  .menu-selecao-item { padding: 9px 10px; }
 }
 
 /* Faixa de versão: motor em execução anterior à interface carregada. */

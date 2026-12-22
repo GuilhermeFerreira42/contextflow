@@ -52,7 +52,11 @@ platform/src/interface/publico/
     ├── trabalhos.js            tabela de Importações e itens de trabalho
     ├── acompanhamento.js       cartão de acompanhamento da fila
     ├── markdown.js             renderizador seguro de Markdown
-    ├── preferencias-leitura.js preferências de fonte e leitura
+    ├── preferencias-leitura.js preferências de fonte, leitura e formato da exportação
+    ├── texto-puro.js           texto puro de Markdown sem DOM (espelho de markdown.js)
+    ├── exportar-selecao.js     blocos, nomes de arquivo e mensagens da cópia e da exportação
+    ├── zip.js                  ZIP armazenado (método 0), UTF-8 e CRC-32, sem dependência
+    ├── menu-selecao.js         menu da seta de "Copiar" e "Exportar" (conteúdo e formato)
     └── redimensionamento-colunas.js  divisórias de largura das colunas
 ```
 
@@ -466,6 +470,33 @@ não — quem depende dela mostra erro recuperável e só age depois de nova lei
   arrasta e não rola. Com o painel aberto em tela pequena, a rolagem do painel
   começa fora das linhas; a rolagem horizontal da tabela começa nas linhas.
 
+### Copiar e exportar a seleção (SPEC `2026-12-22-copiar-exportar-selecao`)
+
+Dois botões divididos em `.grupo-videos`, depois de "Leitura" e antes de
+"Remover", com o mesmo ciclo de vida das outras ações de lote (o grupo some
+sem seleção; tudo desativado durante uma operação; nenhum menu órfão).
+
+- **Clique principal** copia ou exporta o **resumo** (padrão). **A seta** abre
+  `menu-selecao.js`: "Resumo (padrão)" e "Transcrição"; no Exportar há também o
+  grupo "Formato" com `menuitemradio` TXT e MD. Escolher conteúdo age; marcar
+  o formato só grava a preferência (`formatoExportacao` em
+  `contextflow.biblioteca.visual`, TXT inicial) e não fecha o menu.
+- **Conteúdo**: uma leitura em lote (`POST /api/biblioteca/conteudo`, blocos de
+  5.000 IDs) da seleção inteira, na ordem dos IDs. Resumo = a versão exibida
+  (fixada, senão a pronta mais recente); transcrição = segmentos na ordem, com
+  o tempo legível (`[12:34]`, `[1:12:34]` acima de uma hora). Quem não tem o
+  conteúdo é pulado e a linha de status diz quantos entraram, quantos foram
+  pulados e por quê; sem ninguém com conteúdo, nada é copiado nem baixado.
+- **Formato**: cada bloco começa com o título. TXT e cópia são texto puro
+  (`texto-puro.js`, sem DOM, equivalente ao "Copiar" da linha); MD mantém o
+  Markdown original com `# Título` e a transcrição com `**[12:34]**`.
+- **Arquivos**: 1 selecionado → arquivo único; mais de 1 → ZIP (`zip.js`) com
+  um arquivo por vídeo, nomes seguros para Windows e colisão ` (2)`, ` (3)`.
+  O download é do navegador (Blob + link); nenhum arquivo no servidor.
+- Nada é gerado, nenhum provedor é chamado, nenhuma versão muda; a seleção
+  não é alterada; a falha da área de transferência nunca é mostrada como
+  sucesso.
+
 ## Árvore lateral
 
 Quatro grupos, cada um alimentado por uma rota própria:
@@ -500,7 +531,7 @@ ordenação vão para o motor (a consulta muda); coluna é só aparência e fica
 | Chave | Onde | Por quê |
 |---|---|---|
 | `contextflow.biblioteca.ordem` | `sessionStorage` | ordem é da sessão, como antes da F5-UI |
-| `contextflow.biblioteca.visual` | `localStorage` | colunas e modo sobrevivem ao fechar |
+| `contextflow.biblioteca.visual` | `localStorage` | colunas, modo, fonte, leitura e `formatoExportacao` (TXT/MD da exportação) sobrevivem ao fechar |
 | `contextflow.biblioteca.barra` | `localStorage` | barra recolhida é preferência de espaço |
 | `contextflow.arvore.aberto` | `localStorage` | grupos expandidos |
 
@@ -531,3 +562,7 @@ Playwright que usam os mesmos controles, em especial
   menu aberto, `Escape` fecha só o menu e devolve o foco à seta.
 - `prefers-reduced-motion` desliga animações; o menu de estilos não tem transição
   de posição.
+- Os menus de "Copiar" e "Exportar" seguem o mesmo padrão do menu de estilos:
+  `aria-haspopup`, `aria-expanded`, `aria-controls`, `role="menu"`, setas,
+  `Home`/`End`, `Tab` fecha, `Escape` fecha só o menu e devolve o foco à seta,
+  clique fora fecha. O formato usa `role="menuitemradio"` com `aria-checked`.

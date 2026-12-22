@@ -282,6 +282,43 @@ export interface Preferencias {
 }
 
 // ---------------------------------------------------------------------------
+// Leitura em lote do conteúdo da seleção (SPEC 2026-12-22)
+// ---------------------------------------------------------------------------
+
+/** O que a seleção pede para ler: o resumo exibido ou a transcrição. */
+export type ConteudoSelecao = 'resumo' | 'transcricao';
+
+/**
+ * Por que um vídeo pedido não entrou no resultado. Ausência é declarada, não
+ * é erro: o vídeo existe, mas não tem o conteúdo pedido.
+ */
+export type MotivoSemConteudo = 'sem_resumo' | 'sem_transcricao' | 'nao_encontrado';
+
+/** Um vídeo pedido na leitura em lote. `motivo: null` = tem conteúdo. */
+export interface ItemConteudoSelecao {
+  id: IdVideo;
+  /** Título do vídeo; `null` quando o vídeo não existe mais. */
+  titulo: string | null;
+  motivo: MotivoSemConteudo | null;
+  /** Resumo: Markdown da versão exibida (a fixada pronta; senão a última pronta). */
+  texto?: string;
+  /** Transcrição: segmentos na ordem gravada. */
+  segmentos?: SegmentoTranscricao[];
+}
+
+/**
+ * Resposta de `POST /api/biblioteca/conteudo`. `itens` segue a ordem dos IDs
+ * recebidos; `total = incluidos + pulados`.
+ */
+export interface ConteudoDaSelecao {
+  tipo: ConteudoSelecao;
+  total: number;
+  incluidos: number;
+  pulados: number;
+  itens: ItemConteudoSelecao[];
+}
+
+// ---------------------------------------------------------------------------
 // Protocolo HTTP — envelope único de resposta
 // ---------------------------------------------------------------------------
 

@@ -22,8 +22,8 @@ const armazenamento = new ArmazenamentoFalso();
 (globalThis as Record<string, unknown>).localStorage = armazenamento;
 
 const {
-  CHAVE_VISUAL, FONTE_RESUMO, LEITURA_PADRAO, lerFonteResumo, lerLeitura, lerVisual,
-  mesclarVisual, salvarFonteResumo, salvarLeitura,
+  CHAVE_VISUAL, FONTE_RESUMO, FORMATO_EXPORTACAO_PADRAO, LEITURA_PADRAO, lerFonteResumo, lerFormatoExportacao,
+  lerLeitura, lerVisual, mesclarVisual, salvarFonteResumo, salvarFormatoExportacao, salvarLeitura,
 } = await import('../../src/interface/publico/js/preferencias-leitura.js');
 
 const gravar = (valor: unknown) => armazenamento.setItem(CHAVE_VISUAL, JSON.stringify(valor));
@@ -111,6 +111,54 @@ test('armazenamento indisponível devolve padrão em vez de lançar', () => {
     assert.deepEqual(lerLeitura(), LEITURA_PADRAO);
     assert.equal(lerFonteResumo(), 13);
     assert.equal(salvarFonteResumo(14), false, 'deve sinalizar que não persistiu');
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = original;
+  }
+});
+
+test('formato da exportação (SPEC 2026-12-22): começa em TXT, grava, relê e não apaga o resto', () => {
+  assert.equal(FORMATO_EXPORTACAO_PADRAO, 'txt');
+  assert.equal(lerFormatoExportacao(), 'txt', 'quem nunca escolheu começa em TXT');
+
+  salvarLeitura({ mostrarTempos: false, textoCorrido: true });
+  salvarFonteResumo(17);
+  assert.equal(salvarFormatoExportacao('md'), true);
+  assert.equal(lerFormatoExportacao(), 'md');
+  const salvo = bruto();
+  assert.equal(salvo.formatoExportacao, 'md');
+  assert.equal(salvo.fonteResumo, 17, 'não apaga a fonte');
+  assert.deepEqual(salvo.leitura, { mostrarTempos: false, textoCorrido: true }, 'não apaga a leitura');
+
+  salvarFormatoExportacao('txt');
+  assert.equal(lerFormatoExportacao(), 'txt');
+  assert.equal(bruto().fonteResumo, 17);
+});
+
+test('formato da exportação: valor gravado inválido volta ao padrão', () => {
+  for (const entrada of ['pdf', 'TXT', 'Md', '', 1, true, null, {}, ['md']]) {
+    gravar({ formatoExportacao: entrada });
+    assert.equal(lerFormatoExportacao(), 'txt', `entrada ${JSON.stringify(entrada)}`);
+  }
+  // Só `md` é aceito como diferente do padrão.
+  gravar({ formatoExportacao: 'md' });
+  assert.equal(lerFormatoExportacao(), 'md');
+  // Salvar algo inválido também não inventa um terceiro formato.
+  salvarFormatoExportacao('docx');
+  assert.equal(lerFormatoExportacao(), 'txt');
+});
+
+test('formato da exportação: objeto antigo e armazenamento indisponível', () => {
+  gravar({ modo: 'compacto', colunas: { canal: false } });
+  assert.equal(lerFormatoExportacao(), 'txt', 'objeto de versão anterior continua válido');
+
+  const original = globalThis.localStorage;
+  (globalThis as Record<string, unknown>).localStorage = {
+    getItem() { throw new Error('bloqueado'); },
+    setItem() { throw new Error('bloqueado'); },
+  };
+  try {
+    assert.equal(lerFormatoExportacao(), 'txt');
+    assert.equal(salvarFormatoExportacao('md'), false, 'deve sinalizar que não persistiu');
   } finally {
     (globalThis as Record<string, unknown>).localStorage = original;
   }
