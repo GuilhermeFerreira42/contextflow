@@ -89,30 +89,47 @@ function raciocinioOllama(resposta: Record<string, any>): { presente: boolean; t
  * e nunca escritos.
  */
 const NOME_CAMPO = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
-const nomesDosCampos = (valor: unknown): { nomes: string[]; outras: number } => {
-  if (!objeto(valor)) return { nomes: [], outras: 0 };
+const nomesDosCampos = (chaves: readonly string[]): { nomes: string[]; outras: number } => {
   const nomes: string[] = [];
+  const vistos = new Set<string>();
   let outras = 0;
-  for (const chave of Object.keys(valor)) {
-    if (NOME_CAMPO.test(chave)) nomes.push(chave); else outras++;
+  for (const chave of chaves) {
+    if (!NOME_CAMPO.test(chave)) { outras++; continue; }
+    // No fluxo a mesma chave chega em vários eventos: entra uma vez só.
+    if (vistos.has(chave)) continue;
+    vistos.add(chave); nomes.push(chave);
   }
   return { nomes, outras };
 };
 const identificador = (valor: unknown): string | null =>
   typeof valor === 'string' ? valor.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || null : null;
 
-/** Nomes das chaves da resposta e da mensagem da primeira escolha. Sem valores. */
-export function descreverFormato(resposta: unknown): FormatoResposta {
-  const topo = nomesDosCampos(resposta);
-  const escolha = objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices[0] : undefined;
-  const mensagem = objeto(escolha) ? escolha.message : objeto(resposta) ? resposta.message : undefined;
-  const daMensagem = nomesDosCampos(mensagem);
+/**
+ * Formato a partir de listas de nomes de chaves (sem valores). Serve tanto à
+ * resposta única quanto ao fluxo, onde as chaves chegam evento a evento.
+ */
+export function formatoDeNomes(chaves: readonly string[], chavesMensagem: readonly string[], escolhas: number, modelo: unknown, id: unknown): FormatoResposta {
+  const topo = nomesDosCampos(chaves);
+  const daMensagem = nomesDosCampos(chavesMensagem);
   return {
     chaves: topo.nomes, outras: topo.outras, mensagem: daMensagem.nomes, mensagemOutras: daMensagem.outras,
-    escolhas: objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices.length : 0,
-    modeloRespondido: identificador(objeto(resposta) ? resposta.model : undefined),
-    idResposta: identificador(objeto(resposta) ? resposta.id : undefined),
+    escolhas,
+    modeloRespondido: identificador(modelo),
+    idResposta: identificador(id),
   };
+}
+
+/** Nomes das chaves da resposta e da mensagem da primeira escolha. Sem valores. */
+export function descreverFormato(resposta: unknown): FormatoResposta {
+  const escolha = objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices[0] : undefined;
+  const mensagem = objeto(escolha) ? escolha.message : objeto(resposta) ? resposta.message : undefined;
+  return formatoDeNomes(
+    objeto(resposta) ? Object.keys(resposta) : [],
+    objeto(mensagem) ? Object.keys(mensagem) : [],
+    objeto(resposta) && Array.isArray(resposta.choices) ? resposta.choices.length : 0,
+    objeto(resposta) ? resposta.model : undefined,
+    objeto(resposta) ? resposta.id : undefined,
+  );
 }
 
 /**

@@ -23,6 +23,69 @@ declare module '*/interface/publico/js/markdown.js' {
   }
 }
 
+declare module '*/interface/publico/js/previa-resumo.js' {
+  /** Intervalo entre duas leituras da prévia enquanto o trabalho está ativo. */
+  export const INTERVALO_PREVIA_MS: number;
+
+  /** Retrato de `GET /api/trabalhos/:id/previa` — só o que a interface usa. */
+  export interface RetratoPrevia {
+    ativa: boolean;
+    /** Só existe quando `ativa` (o motor responde `{ ativa: false }` no fim). */
+    versao?: number;
+    semMudanca?: boolean;
+    etapa?: string;
+    parte?: number | null;
+    total?: number | null;
+    final?: boolean;
+    modo?: 'aguardando' | 'gerando' | 'pensando' | 'escrevendo';
+    inicioEtapa?: number;
+    trecho?: string;
+    texto?: string | null;
+    fluxo?: boolean | null;
+  }
+
+  /** Só o que os blocos de prévia usam do elemento — não é o DOM completo. */
+  export interface ElementoPrevia {
+    className: string;
+    hidden: boolean;
+    dataset: Record<string, string>;
+    textContent: string;
+    setAttribute(nome: string, valor: string): void;
+    removeAttribute(nome: string): void;
+    append(...nos: unknown[]): void;
+    remove(): void;
+  }
+
+  /** Etapa em linguagem simples (`Pensando… · Parte 2 de 5`). */
+  export function rotuloPrevia(previa: RetratoPrevia | null | undefined): string;
+  /** Tempo desde o começo da etapa (`há 12s`, `há 1min 5s`). */
+  export function tempoDecorrido(ms: number): string;
+
+  export interface ClientePrevia {
+    /** `ouvinte(retrato)` recebe o retrato atual, cada mudança e `null` no fim. */
+    acompanhar(id: string, ouvinte: (retrato: RetratoPrevia | null) => void): () => void;
+    obter(id: string): RetratoPrevia | null;
+    pararTodos(): void;
+    readonly ids: string[];
+  }
+  export function criarClientePrevia(opcoes: {
+    api: (caminho: string) => Promise<RetratoPrevia>;
+    intervaloMs?: number;
+  }): ClientePrevia;
+
+  export interface BlocoPrevia {
+    elemento: ElementoPrevia;
+    atualizar(retrato: RetratoPrevia | null): void;
+    destruir(): void;
+  }
+  export interface FaixaPrevia {
+    elemento: ElementoPrevia;
+    atualizar(retrato: RetratoPrevia | null): void;
+  }
+  export function criarBlocoPrevia(): BlocoPrevia;
+  export function criarFaixaPrevia(): FaixaPrevia;
+}
+
 declare module '*/interface/publico/js/preferencias-leitura.js' {
   export const CHAVE_VISUAL: string;
   export const LEITURA_PADRAO: Readonly<{ mostrarTempos: boolean; textoCorrido: boolean }>;

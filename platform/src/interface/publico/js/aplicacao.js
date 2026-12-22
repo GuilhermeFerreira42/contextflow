@@ -6,6 +6,7 @@ import { lembrarExpansao, mensagemLote } from './importar-lote.js';
 import { criarResumosUI, motorDesatualizado } from './resumos.js';
 import { criarTrabalhos } from './trabalhos.js';
 import { criarAcompanhamento } from './acompanhamento.js';
+import { criarClientePrevia } from './previa-resumo.js';
 import { desenharAtividadeBiblioteca } from './faixa-atividade.js';
 import { criarImportacaoUI } from './importacao-ui.js';
 import { criarEntradasBiblioteca } from './entradas-biblioteca.js';
@@ -172,9 +173,17 @@ async function carregarBiblioteca() {
  * da fila depois de cancelar/repetir — sem isso, o botão só refletiria o novo
  * estado no próximo segundo do polling.
  */
+/*
+ * Prévia ao vivo da geração de resumo (SPEC 2026-12-21): um cliente de
+ * polling, dois consumidores — a área RESUMO do painel e o cartão de
+ * Acompanhamento. Mais ninguém consulta a prévia.
+ */
+const previaUI = criarClientePrevia({ api });
+
 const acompanhamentoUI = criarAcompanhamento({
   api,
   $,
+  previa: previaUI,
   aoIrParaImportacoes: () => mostrarTela('importacoes'),
   aoMudar: (id) => {
     /*
@@ -199,6 +208,7 @@ const painelUIReal = criarPainel({
   // Leitura marcada no painel: a linha da Biblioteca acompanha (SPEC f8, fatia 2).
   aoMudarLido: (videoId, lidoEm) => bibliotecaUI.aplicarLido(videoId, lidoEm),
   estilos: estilosUI,
+  previa: previaUI,
 });
 painelUI = painelUIReal;
 
@@ -309,7 +319,7 @@ const adicionarLinkUI = criarAdicionarLink({
     await carregarBiblioteca();
   },
 });
-const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguracoes(), aoEnfileirar: async resultado => {
+const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguracoes(), aoEnfileirar: async (resultado, contexto) => {
   /*
    * Antes: `mostrarTela('importacoes')` — o usuário era ARRANCADO da leitura
    * só por ter pedido um resumo. Agora:
@@ -321,10 +331,10 @@ const resumosUI = criarResumosUI({ api, aoSalvar: () => void carregarConfiguraco
   for (const t of resultado.trabalhos) acompanharPendente(t.id);
   // Pedido feito pelo painel: o painel continua aberto e a aba mostra
   // "na fila"/"em execução" até terminar. Pedido pela grade: nada a fechar.
-  if (painelUI?.aberto) painelUI.acompanharResumos(resultado);
+  if (painelUI?.aberto) painelUI.acompanharResumos(resultado, contexto);
   $('#resultado-biblioteca').textContent = `${resultado.trabalhos.length} trabalho(s) de resumo; ${resultado.reutilizados.length} já pronto(s); ${resultado.ignorados.length} ignorado(s).`;
   if (resultado.trabalhos.length) {
-    acompanhamentoUI.acompanhar(resultado.trabalhos.map(t => t.id));
+    acompanhamentoUI.acompanhar(resultado.trabalhos.map(t => ({ id: t.id, tipo: 'gerar-resumo' })));
     await carregarTrabalhos();
   } else {
     await carregarBiblioteca();

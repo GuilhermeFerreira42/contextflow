@@ -4,6 +4,118 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
+## Pedido vigente — 21/12/2026 (4): streaming visual da geração de resumo (implementado; aguardando aceite do proprietário)
+
+Pedido do proprietário (21/12/2026): mostrar a geração do resumo acontecendo
+ao vivo em **exatamente dois lugares** — a área RESUMO do painel de leitura do
+vídeo e o cartão de Acompanhamento já existente. Sem barra de progresso e sem
+porcentagem para o resumo; sem congelar a Biblioteca; sem tela nova, sem
+cartão genérico novo e sem streaming dentro da grade da Biblioteca. A SPEC é
+[`specs/2026-12-21-streaming-visual-do-resumo.md`](specs/2026-12-21-streaming-visual-do-resumo.md).
+
+O texto do proprietário nomeia `arena/031ac07a-contextflow`; essa branch já
+foi unida em `contextflow_node` pelo commit `c90f8ad` (PR #4, 21/12/2026). O
+trabalho foi feito na branch da sessão `arena/149091ac-contextflow`, criada a
+partir de `c90f8ad`. Sem PR, sem merge.
+
+**O que mudou no motor.**
+
+1. **Pedido ao provedor**: `stream: true` somente nos formatos OpenAI e
+   OpenAI compatível. Nenhum parâmetro novo no corpo: as chaves continuam
+   `model`, `messages`, `stream` e `max_tokens`/`max_completion_tokens`.
+   Anthropic e Ollama nativo continuam sem streaming (a interface mostra a
+   etapa e o tempo; o resumo só aparece quando fica pronto).
+2. **Leitura do fluxo** (`resumos/fluxo.ts`, novo): eventos SSE `data:` em
+   pedaços, com cortes no meio da linha, do evento e de caractere UTF-8;
+   raciocínio e texto final acumulados separadamente. A resposta acumulada
+   passa pela mesma classificação e pelos mesmos erros de hoje; HTTP 200 sem
+   texto final continua sem repetição; cancelar interrompe a leitura.
+3. **Prévia efêmera** (`resumos/previa.ts`, novo): só em memória, por
+   trabalho; etapa, parte, modo (`aguardando`, `gerando`, `pensando`,
+   `escrevendo`), tempo da etapa, cauda de 600 caracteres e — só na chamada
+   final — o texto parcial. É removida quando o trabalho termina, falha ou é
+   cancelado. Nunca vai para banco, histórico, Biblioteca, log ou área de
+   transferência.
+4. **Transporte**: `GET /api/trabalhos/:id/previa?desde=<versao>`, lido a
+   cada 200 ms enquanto o trabalho está em execução e o lugar está visível;
+   `{ ativa: false }`, `semMudanca` ou o retrato completo; 404 para trabalho
+   inexistente. A Biblioteca nunca consulta esta rota.
+5. **Sem progresso para resumo**: o motor deixa de gravar `progresso`
+   estimado para `gerar-resumo`; ele fica nulo mesmo quando o trabalho
+   termina.
+
+**O que mudou na interface.**
+
+1. **Painel de leitura**: com geração em andamento no estilo da aba aberta,
+   um bloco de prévia aparece acima do resumo já pronto, que continua na
+   tela. O bloco mostra a etapa e o tempo, uma faixa fixa de duas linhas com
+   o texto mais recente e — só na consolidação ou na chamada única — o resumo
+   sendo escrito em texto puro; o Markdown é renderizado uma única vez,
+   quando fica pronto. Pedir uma nova geração para o estilo da aba faz a aba
+   acompanhar a nova versão. Quando a prévia acaba, o bloco some e o seu
+   texto é apagado.
+2. **Cartão de Acompanhamento**: para resumo, sem barra e sem porcentagem;
+   a situação mostra a etapa e o tempo e a faixa mostra o trecho mais
+   recente. Leitor de tela recebe só a mudança de etapa e o fim.
+3. **Tabela de Importações e faixa de atividade da Biblioteca**: sem barra e
+   sem `%` para resumo. Os demais tipos de trabalho continuam como estão.
+4. **Nada é redesenhado por pedaço**: grade, abas, transcrição e resumo
+   anterior ficam intactos, inclusive na passagem "na fila → em execução".
+
+**Resultados medidos** (dados descartáveis; provedor HTTP controlado que
+envia SSE em pedaços de 5 bytes; nenhum serviço, modelo ou chave real).
+
+- `npm run typecheck` 0; `npm test` 513/513 (42 testes novos:
+  `unidade/fluxo.test.ts` 10, `unidade/previa.test.ts` 9,
+  `unidade/previa-resumo.test.ts` 14, `integracao/fluxo-resumos.test.ts` 9);
+  `npm run verificar` "TUDO OK"; `npm run build` OK.
+- `npm run test:e2e:fluxo` 6/6 em quatro execuções seguidas; `npm run
+  test:e2e:estilos` 6/6; runner CDP 57/57.
+- Rodada completa de regressão: 24 suítes Playwright (236 cenários) e o
+  runner CDP (57), 0 falhas, com `TZ=America/Sao_Paulo` — fora da janela de
+  meia-noite local em que `estado-leitura` falha pelo próprio desenho do
+  teste.
+- **Observações da rodada** (não são desta fatia e não foram corrigidas
+  aqui): (a) `estado-leitura` (11 cenários) falha quando roda entre 00:00 e
+  ~01:00 do fuso local — os grupos "hoje" (00:01) e "última hora" (dez
+  minutos atrás) se sobrepõem; na primeira rodada, em UTC, ela falhou por
+  isso e passou 11/11 com `TZ=America/Sao_Paulo`; (b) `resumos-f6`, cenário
+  "Repetir pelo cartão durante um ciclo da fila em andamento", falhou uma
+  vez em cinco execuções — o teste lê o trabalho logo após clicar em
+  "Repetir" e pode lê-lo antes de o motor processar o pedido; passou 9/9 nas
+  outras quatro.
+
+**Como o proprietário usa** (Prompt de Comando, em `platform`): `git pull`;
+`npm run dev`; gerar um resumo e acompanhar no painel e no cartão. O resumo
+pronto anterior continua na tela e só é trocado quando o novo fica pronto.
+
+**Limites.**
+
+- O LiteLLM e os modelos reais do proprietário não foram executados aqui: o
+  comportamento de `stream: true` no proxy real ainda não foi observado.
+- `stream_options` não é enviado: provedores que só informam uso quando
+  perguntam deixam de informar tokens de saída, e o motor estima.
+- Anthropic e Ollama nativo seguem sem streaming.
+- A prévia é perdida se o processo do motor reiniciar.
+- Sem `[DONE]` nem `finish_reason`, o fim limpo do fluxo é aceito como
+  resposta completa; corte de conexão durante o fluxo é erro de rede e se
+  repete.
+
+**Pendências.**
+
+1. Aceite do proprietário no Windows.
+2. Decidir, com SPEC própria, o que fazer com `reasoning_content` (seção
+   anterior).
+3. Decidir o que fazer com o modo verboso do registro de chamadas.
+4. A suíte `estado-leitura` depende da hora local (ver acima); não foi
+   corrigida nesta fatia.
+
+**Correção de registro** (seção anterior, captura do `reasoning_content`): o
+proprietário usa o Prompt de Comando (cmd). A variável se define com `set
+CONTEXTFLOW_SALVAR_RACIOCINIO=1` antes de `npm run dev` e vale para aquela
+janela; para voltar ao normal, feche a janela ou use `set
+CONTEXTFLOW_SALVAR_RACIOCINIO=`.
+
 ## Pedido vigente — 21/12/2026 (3): captura do `reasoning_content` (implementado; aguardando o arquivo do proprietário)
 
 Seguimento do registro das chamadas (seção abaixo). As linhas reais do

@@ -119,10 +119,13 @@ function desenharItem(trabalho, ativo) {
   // "Na fila" e "executando" são estados diferentes e o usuário precisa
   // saber qual é: um trabalho na fila não começou, um executando já está
   // consumindo rede.
+  // Resumo: sem barra e sem porcentagem em lugar nenhum (SPEC 2026-12-21);
+  // a faixa da Biblioteca só diz que há uma geração em andamento.
+  const resumo = trabalho.tipo === 'gerar-resumo';
   situacao.textContent = ativo
     ? (trabalho.estado === 'na-fila'
       ? 'aguardando na fila'
-      : (FASES[trabalho.fase] ?? 'processando').toLowerCase())
+      : resumo ? 'gerando resumo' : (FASES[trabalho.fase] ?? 'processando').toLowerCase())
     : (SITUACAO_FINAL[trabalho.estado] ?? 'finalizado');
 
   // Progresso real: `progresso` (0–1) quando existe, senão contadores de
@@ -136,6 +139,11 @@ function desenharItem(trabalho, ativo) {
     : typeof trabalho.progresso === 'number'
       ? Math.min(1, Math.max(0, trabalho.progresso))
       : totalItens > 0 ? Math.min(1, feitos / totalItens) : null;
+
+  if (resumo) {
+    item.append(nome, situacao);
+    return item;
+  }
 
   const barra = document.createElement('span');
   barra.className = 'faixa-atividade-barra';

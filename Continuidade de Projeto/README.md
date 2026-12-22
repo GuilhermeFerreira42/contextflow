@@ -20,6 +20,18 @@ humano continua pendente.
 
 ## Histórico de entregas
 
+Em 21/12/2026, o proprietário pediu o streaming visual da geração de resumo:
+a geração acontecendo ao vivo na área RESUMO do painel de leitura e no cartão
+de Acompanhamento, sem barra de progresso nem porcentagem para o resumo, sem
+congelar a Biblioteca e sem streaming na grade. A
+[SPEC](../docs/specs/2026-12-21-streaming-visual-do-resumo.md) foi
+implementada e validada tecnicamente em 21–22/12/2026 (UTC) na branch
+`arena/149091ac-contextflow`, criada a partir de `c90f8ad` (merge da PR #4);
+o aceite do proprietário está pendente. Capturas e logs ficam em
+`Continuidade de Projeto/streaming-visual-resumo-2026-12-21/`, fora do Git, e
+o registro de leitura no topo de
+`Continuidade de Projeto/LEIA-ME.md`.
+
 Em 19/12/2026, o proprietário autorizou a execução autônoma, em quatro fatias,
 dos sete problemas que relatou (problemas 3 e 7 na fatia 1; 2 e 6 na fatia 2;
 4 e 5 na fatia 3; 1 na fatia 4). A fatia 1, "a Biblioteca se atualiza por

@@ -4817,3 +4817,68 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
   line-height: 1.5;
 }
 .aviso-versao[hidden] { display: none; }
+
+/* ================================== prévia da geração (SPEC 2026-12-21) */
+
+/*
+ * Bloco da área RESUMO: etapa e tempo, faixa fixa de duas linhas e — só na
+ * chamada final — o resumo sendo escrito em texto puro. Tudo entra por
+ * `textContent`; nada aqui é interpretado como Markdown.
+ */
+.previa-resumo {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  background: var(--grafite-800);
+}
+.previa-resumo[hidden] { display: none; }
+.previa-resumo-cabecalho {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--texto-fraco);
+}
+.previa-resumo-etapa {
+  font-weight: 600;
+  color: var(--texto-forte);
+}
+.previa-resumo-tempo {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Altura fixa: duas linhas. O texto mais recente fica embaixo; o antigo sai
+   por cima, sem mudar a altura do bloco. */
+.previa-resumo-faixa {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(2 * 1.45em);
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fonte-resumo, 13px);
+  line-height: 1.45;
+  color: var(--texto-fraco);
+}
+.previa-resumo-faixa[hidden] { display: none; }
+.previa-resumo-faixa > span {
+  flex: 0 0 auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.previa-resumo[data-modo='escrevendo'] .previa-resumo-faixa { color: var(--texto); }
+.previa-resumo-texto {
+  margin-top: 6px;
+  font-size: var(--fonte-resumo, 13px);
+  line-height: 1.55;
+  color: var(--texto);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.previa-resumo-texto[hidden] { display: none; }
+/* No cartão de Acompanhamento a faixa é a única coisa ao vivo: etapa e tempo
+   ficam na linha de situação. */
+.acompanhamento-faixa { font-size: 11px; }

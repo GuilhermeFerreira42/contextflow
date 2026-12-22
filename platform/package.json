@@ -24,6 +24,7 @@
     "test:e2e:resumos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/resumos-f6.mjs",
     "test:e2e:estilos": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-resumo.mjs",
     "test:e2e:raciocinio": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/raciocinio-resumos.mjs",
+    "test:e2e:fluxo": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/fluxo-resumos.mjs",
     "test:e2e:estilo-padrao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilo-padrao-selecao.mjs",
     "test:e2e:estilos-recuperacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/estilos-recuperacao.mjs",
     "test:e2e:filtro-situacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/filtro-situacao.mjs",

@@ -12,15 +12,18 @@ import { ResultadoHttp, type Roteador } from '../../nucleo/http.ts';
 import type { Registrador } from '../../nucleo/registro.ts';
 import type { RepositorioTrabalhos } from '../../persistencia/repositorio-trabalhos.ts';
 import type { FilaTrabalhos } from './servico.ts';
+import type { PreviaResumos } from '../resumos/previa.ts';
 
 export interface DependenciasRotasTrabalhos {
   trabalhos: FilaTrabalhos;
   repositorio: RepositorioTrabalhos;
   registrador: Registrador;
+  /** Prévia efêmera da geração de resumo (SPEC 2026-12-21, streaming visual). */
+  previa: PreviaResumos;
 }
 
 export function registrarRotasTrabalhos(roteador: Roteador, deps: DependenciasRotasTrabalhos): void {
-  const { trabalhos, repositorio, registrador } = deps;
+  const { trabalhos, repositorio, registrador, previa } = deps;
 
   roteador
     .postar('/api/trabalhos', async ({ requisicao }) => {
@@ -70,6 +73,20 @@ export function registrarRotasTrabalhos(roteador: Roteador, deps: DependenciasRo
       limite: Number(requisicao.consulta.get('limite') ?? 50),
     }))
     .obter('/api/trabalhos/:id', ({ requisicao }) => repositorio.detalhe(requisicao.caminho.split('/')[3]!))
+    /*
+     * Prévia da geração (SPEC 2026-12-21, streaming visual): só o que está em
+     * memória, e só enquanto o trabalho de resumo está em execução. `desde`
+     * é a versão que quem pergunta já tem: versão igual responde
+     * `semMudanca`, sem repetir o texto. Trabalho que não existe → 404; que
+     * não é de resumo → `{ ativa: false }`.
+     */
+    .obter('/api/trabalhos/:id/previa', ({ requisicao }) => {
+      const id = requisicao.caminho.split('/')[3]!;
+      const trabalho = repositorio.registro(id);
+      if (trabalho.tipo !== 'gerar-resumo') return { ativa: false };
+      const desde = Number(requisicao.consulta.get('desde') ?? Number.NaN);
+      return previa.obter(id, Number.isInteger(desde) && desde >= 0 ? desde : null) ?? { ativa: false };
+    })
     .obter('/api/trabalhos/:id/itens', ({ requisicao }) => repositorio.pagina({
       paiId: requisicao.caminho.split('/')[3]!, cursor: requisicao.consulta.get('cursor') ?? undefined,
       estado: requisicao.consulta.get('estado') ?? undefined,

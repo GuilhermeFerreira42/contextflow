@@ -36,6 +36,7 @@ import { ConfiguracaoYoutube } from './modulos/configuracao/youtube.ts';
 import { ClienteProvedor } from './modulos/resumos/provedores.ts';
 import { criarRegistroChamadas } from './modulos/resumos/registro.ts';
 import { criarCapturaRaciocinio } from './modulos/resumos/captura-raciocinio.ts';
+import { criarPreviaResumos } from './modulos/resumos/previa.ts';
 import { limparCacheSuporteRaciocinio } from './modulos/resumos/raciocinio.ts';
 import type { ServicoConfiguracao } from './modulos/configuracao/servico.ts';
 import { RepositorioMiniaturas } from './persistencia/repositorio-miniaturas.ts';
@@ -165,8 +166,11 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
   if (capturaRaciocinio) {
     registrador.aviso('Captura de raciocínio ligada: o texto de raciocínio das respostas sem texto final será salvo em disco.', { pasta: capturaRaciocinio.pasta });
   }
+  // Prévia efêmera da geração (SPEC 2026-12-21, streaming visual): só memória,
+  // lida pelas rotas de trabalhos enquanto o resumo está sendo gerado.
+  const previaResumos = criarPreviaResumos();
   const resumos = new ServicoResumos({ banco, trabalhos: repositorioTrabalhos, configuracao: configuracaoResumos,
-    videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes,
+    videos: repositorioBiblioteca, transcricoes: repositorioTranscricoes, previa: previaResumos,
     cliente: new ClienteProvedor(opcoes.httpIA, registrador, registroChamadas, capturaRaciocinio) });
   const trabalhos = new FilaTrabalhos({
     repositorio: repositorioTrabalhos, executor: executorYtdlp,
@@ -448,7 +452,7 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
       return video ? { id: video.id, titulo: video.titulo } : null;
     },
   });
-  registrarRotasTrabalhos(roteador, { trabalhos, repositorio: repositorioTrabalhos, registrador });
+  registrarRotasTrabalhos(roteador, { trabalhos, repositorio: repositorioTrabalhos, registrador, previa: previaResumos });
   registrarRotasNotificacoes(roteador, { notificacoes });
 
   roteador

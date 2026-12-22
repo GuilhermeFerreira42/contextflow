@@ -352,8 +352,15 @@ export function criarTrabalhos({ api, $, aoConcluir, aoMudarAtivos, idsAcompanha
   }
 
   function celulaProgresso(trabalho) {
-    const info = leituraProgresso(trabalho);
     const td = el('td', { dataset: { coluna: 'progresso' } });
+    if (trabalho.tipo === 'gerar-resumo') {
+      // Resumo não tem barra nem porcentagem (SPEC 2026-12-21): a célula
+      // mostra só a situação. O texto ao vivo fica no painel e no cartão.
+      const situacao = { 'na-fila': 'na fila', executando: 'em andamento' }[trabalho.estado] ?? ESTADOS[trabalho.estado] ?? '—';
+      td.append(el('span', { classe: 'progresso-indefinido', texto: situacao }));
+      return td;
+    }
+    const info = leituraProgresso(trabalho);
     const caixa = el('div', { classe: 'celula-progresso' });
     const trilho = el('div', {
       classe: 'trilho-progresso',

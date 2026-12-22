@@ -2,7 +2,8 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { ErroDominio } from '../../nucleo/erros.ts';
 import type { Registrador } from '../../nucleo/registro.ts';
 import type { ConfigResumo } from './configuracao.ts';
-import { analisarResposta, anexarDiagnostico, descreverFormato, montarDiagnostico, type AnaliseResposta, type ClasseResposta, type DiagnosticoChamada } from './diagnostico.ts';
+import { analisarResposta, anexarDiagnostico, descreverFormato, montarDiagnostico, type AnaliseResposta, type ClasseResposta, type DiagnosticoChamada, type FormatoResposta } from './diagnostico.ts';
+import { AcumuladorFluxo, LIMITE_FLUXO_BYTES, pareceFluxo, type DeltaFluxo } from './fluxo.ts';
 import { textoRaciocinio, type CapturaRaciocinio } from './captura-raciocinio.ts';
 import type { BrutoChamada, RegistroChamadas } from './registro.ts';
 import { CABECALHO_RACIOCINIO, VALOR_DESATIVADO, codigoContrato, lerConfirmacao, mensagemDoContrato, verificarSuporte, type PreferenciaRaciocinio, type SuporteRaciocinio } from './raciocinio.ts';
@@ -10,20 +11,50 @@ import { CABECALHO_RACIOCINIO, VALOR_DESATIVADO, codigoContrato, lerConfirmacao,
 export interface UsoIA { entrada: number; saida: number; chamadas: number; aproximado: boolean }
 export const tokensConservadores = (texto: string) => Buffer.byteLength(texto, 'utf8');
 
-async function lerJson(resposta: Response): Promise<any> {
+interface CorpoLido { json: any; formato: FormatoResposta | null; fluxo: boolean }
+
+/**
+ * Lê o corpo de uma resposta 200. Fluxo SSE quando o provedor o envia; JSON
+ * quando responde sem fluxo (pedido com `stream: true` ignorado). O limite de
+ * bytes vale para os dois, e o tempo limite/cancelamento da requisição
+ * interrompe a leitura nos dois.
+ */
+async function lerCorpo(resposta: Response, aoDelta?: (delta: DeltaFluxo) => void): Promise<CorpoLido> {
   const leitor = resposta.body?.getReader();
   if (!leitor) throw new ErroDominio('resposta_invalida', 'O provedor devolveu uma resposta vazia.', 502);
-  const partes: Uint8Array[] = [];
-  let tamanho = 0;
+  const decodificador = new TextDecoder('utf-8');
+  const tipo = resposta.headers.get('content-type');
+  let acumulado = '', fluxo: AcumuladorFluxo | null = null, decidido = false, tamanho = 0;
   try {
     for (;;) {
       const { done, value } = await leitor.read();
       if (done) break;
       tamanho += value.length;
-      if (tamanho > 32_000_000) throw new ErroDominio('resposta_invalida', 'Resposta do provedor acima do limite de segurança.', 502);
-      partes.push(value);
+      if (tamanho > LIMITE_FLUXO_BYTES) throw new ErroDominio('resposta_invalida', 'Resposta do provedor acima do limite de segurança.', 502);
+      const texto = decodificador.decode(value, { stream: true });
+      if (!decidido) {
+        // Só decide com o começo do corpo em mãos (um recorte pode ter
+        // poucos caracteres); `data:` ou `event:` já bastam.
+        acumulado += texto;
+        if (acumulado.trim().length >= 8) {
+          decidido = true;
+          if (pareceFluxo(acumulado, tipo)) { fluxo = new AcumuladorFluxo(aoDelta); fluxo.escrever(acumulado); acumulado = ''; }
+        }
+      } else if (fluxo) fluxo.escrever(texto);
+      else acumulado += texto;
     }
-    return JSON.parse(Buffer.concat(partes).toString('utf8'));
+    const resto = decodificador.decode();
+    if (!decidido) {
+      if (pareceFluxo(acumulado + resto, tipo)) { fluxo = new AcumuladorFluxo(aoDelta); fluxo.escrever(acumulado + resto); acumulado = ''; }
+      else acumulado += resto;
+    } else if (fluxo) fluxo.escrever(resto);
+    else acumulado += resto;
+    if (fluxo) {
+      const lido = fluxo.fim();
+      if (lido.eventos === 0) throw new ErroDominio('resposta_invalida', 'O provedor devolveu uma resposta vazia.', 502);
+      return { json: lido.json, formato: lido.formato, fluxo: true };
+    }
+    return { json: JSON.parse(acumulado), formato: null, fluxo: false };
   } catch (e) {
     await leitor.cancel().catch(() => {});
     if (e instanceof ErroDominio) throw e;
@@ -95,7 +126,9 @@ export class ClienteProvedor {
   }
 
   async #pedir(c: ConfigResumo, chave: string | null, caminho: string, corpo: unknown, sinal: AbortSignal,
-    fase: (f: string) => void, opcoes: { cabecalhos?: Record<string, string>; aoFalhar?: (falha: FalhaTentativa) => void } = {}): Promise<{ json: any; cabecalhos: Headers; tentativa: number; duracaoMs: number }> {
+    fase: (f: string) => void, opcoes: { cabecalhos?: Record<string, string>; aoFalhar?: (falha: FalhaTentativa) => void;
+      aoDelta?: (delta: DeltaFluxo) => void; aoIniciarTentativa?: () => void } = {}
+  ): Promise<{ json: any; formato: FormatoResposta | null; fluxo: boolean; cabecalhos: Headers; tentativa: number; duracaoMs: number }> {
     if (['openai', 'anthropic'].includes(c.provedor) && !chave) throw new ErroDominio('chave_ausente', 'Configure a chave deste provedor e endpoint em Configurações.', 412);
     const cabecalhos: Record<string, string> = { 'content-type': 'application/json', ...opcoes.cabecalhos };
     if (c.provedor === 'anthropic') {
@@ -108,6 +141,9 @@ export class ClienteProvedor {
       let retryAfter = 0, status: number | null = null, cabecalhosResposta: Headers | null = null, duracaoMs = 0;
       const inicio = Date.now();
       try {
+        // Cada tentativa começa do zero na prévia: o que a anterior mostrou
+        // não pode sobrar na seguinte.
+        opcoes.aoIniciarTentativa?.();
         fase(`Consultando provedor — tentativa ${tentativa}/${maximo}`);
         const timeout = AbortSignal.timeout(c.timeoutSegundos * 1000);
         const resposta = await this.http(`${c.baseUrl}${caminho}`, {
@@ -131,10 +167,10 @@ export class ClienteProvedor {
           if (status >= 500) throw new ErroDominio('provedor_indisponivel', 'O provedor está indisponível. Tente novamente mais tarde.', 502);
           throw new ErroDominio('requisicao_provedor_invalida', c.raciocinio === 'desativar' ? RECUSA_400_COM_PREFERENCIA : RECUSA_400, 422);
         }
-        const json = await lerJson(resposta);
+        const lido = await lerCorpo(resposta, opcoes.aoDelta);
         if (sinal.aborted) throw new ErroDominio('trabalho_cancelado', 'Geração cancelada.', 409);
         duracaoMs = Date.now() - inicio;
-        return { json, cabecalhos: resposta.headers, tentativa, duracaoMs };
+        return { ...lido, cabecalhos: resposta.headers, tentativa, duracaoMs };
       } catch (erro) {
         duracaoMs = Date.now() - inicio;
         const falha = sinal.aborted ? new ErroDominio('trabalho_cancelado', 'Geração cancelada.', 409)
@@ -145,6 +181,7 @@ export class ClienteProvedor {
         // O diagnóstico de cada tentativa leva o código de domínio, não o erro bruto.
         opcoes.aoFalhar?.({ tentativa, status, cabecalhos: cabecalhosResposta, duracaoMs, erro: falha });
         if (falha.codigo === 'trabalho_cancelado' || !REPETIVEIS.includes(falha.codigo) || tentativa === maximo) throw falha;
+        opcoes.aoIniciarTentativa?.();
         fase(`Aguardando nova tentativa do provedor (${tentativa + 1}/${maximo})`);
         try { await esperar(Math.max(retryAfter, 250 * 2 ** (tentativa - 1)), undefined, { signal: sinal }); }
         catch { throw new ErroDominio('trabalho_cancelado', 'Geração cancelada.', 409); }
@@ -174,7 +211,8 @@ export class ClienteProvedor {
   }
 
   async completar(c: ConfigResumo, chave: string | null, prompt: string, sinal: AbortSignal, fase: (f: string) => void,
-    contexto: { chamada?: number; etapa?: string } = {}): Promise<{ texto: string; uso: UsoIA; diagnostico: DiagnosticoChamada }> {
+    contexto: { chamada?: number; etapa?: string; aoDelta?: (delta: DeltaFluxo) => void; aoIniciarTentativa?: () => void; aoSemFluxo?: () => void } = {}
+  ): Promise<{ texto: string; uso: UsoIA; diagnostico: DiagnosticoChamada }> {
     const preferencia: PreferenciaRaciocinio = c.raciocinio === 'desativar' ? 'desativar' : 'padrao';
     const desativar = preferencia === 'desativar';
     const diagnosticos: DiagnosticoChamada[] = [];
@@ -191,21 +229,27 @@ export class ClienteProvedor {
         ? { model: c.modelo, messages, stream: false, options: { num_ctx: c.contexto, num_predict: c.maxSaida } }
         : c.provedor === 'anthropic'
           ? { model: c.modelo, max_tokens: c.maxSaida, messages }
-          : { model: c.modelo, messages, stream: false, [c.provedor === 'openai' ? 'max_completion_tokens' : 'max_tokens']: c.maxSaida };
+          // SPEC 2026-12-21 (streaming visual): fluxo nos formatos OpenAI e
+          // compatível, sem nenhum parâmetro novo no corpo.
+          : { model: c.modelo, messages, stream: true, [c.provedor === 'openai' ? 'max_completion_tokens' : 'max_tokens']: c.maxSaida };
       const caminho = c.provedor === 'ollama' ? '/api/chat' : c.provedor === 'anthropic' ? '/messages' : '/chat/completions';
       const base = { provedor: c.provedor, modelo: c.modelo, preferencia };
-      const { json, cabecalhos, tentativa, duracaoMs } = await this.#pedir(c, chave, caminho, corpo, sinal, fase, {
+      const { json, formato, fluxo, cabecalhos, tentativa, duracaoMs } = await this.#pedir(c, chave, caminho, corpo, sinal, fase, {
         // A preferência vai só no cabeçalho; nenhum parâmetro é acrescentado ao corpo.
         cabecalhos: desativar ? { [CABECALHO_RACIOCINIO]: VALOR_DESATIVADO } : {},
+        aoDelta: contexto.aoDelta,
+        aoIniciarTentativa: contexto.aoIniciarTentativa,
         aoFalhar: f => registrar(montarDiagnostico({ ...base, preferenciaConfirmada: null, pedido, tentativa: f.tentativa, duracaoMs: f.duracaoMs,
           statusHttp: f.status, confirmacao: f.cabecalhos ? lerConfirmacao(f.cabecalhos) : null, analise: null, codigo: codigoDoErro(f.erro) }),
         { cabecalhos: f.cabecalhos, segredo: chave }),
       });
 
+      // Respondeu sem fluxo: a prévia passa a dizer isso, sem inventar texto.
+      if (!fluxo) contexto.aoSemFluxo?.();
       const confirmacao = lerConfirmacao(cabecalhos);
       const analise: AnaliseResposta = analisarResposta(c.provedor, json);
       const semTexto = analise.classe !== 'texto';
-      const diagnostico = montarDiagnostico({ ...base, preferenciaConfirmada: desativar ? confirmacao.confirmado : null, pedido, formato: descreverFormato(json),
+      const diagnostico = montarDiagnostico({ ...base, preferenciaConfirmada: desativar ? confirmacao.confirmado : null, pedido, formato: formato ?? descreverFormato(json),
         tentativa, duracaoMs, statusHttp: 200, confirmacao, analise, codigo: semTexto ? ERROS[analise.classe as Exclude<ClasseResposta, 'texto'>][0] : null });
       const bruto = { json, cabecalhos, segredo: chave };
       if (analise.classe === 'so_raciocinio' && this.#captura) {

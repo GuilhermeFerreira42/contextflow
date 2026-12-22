@@ -176,14 +176,19 @@ try {
     await page.waitForFunction(() => !document.querySelector('#resumos-confirmar').disabled);
     assert.match(await page.locator('#resumos-estilo').innerText(), /Estilo: Tópicos · outra versão · 1 vídeo/);
     await page.locator('#resumos-confirmar').click();
-    await page.locator('#painel-resumo .resumo-estado').waitFor();
+    // SPEC 2026-12-21 (streaming visual): com a geração em execução, o bloco
+    // de prévia ocupa o lugar do aviso de "em andamento"; o texto anterior
+    // continua na aba.
+    await page.locator('#painel-resumo-previa .previa-resumo:not([hidden])').waitFor();
     const andamento = await textoPainel();
-    assert.match(andamento, /geração em andamento neste estilo/);
+    assert.equal(await page.locator('#painel-resumo .resumo-estado').count(), 0, 'a prévia ocupa o lugar do aviso');
     assert.ok(andamento.includes('TOPICOS-1'), 'o texto anterior continua na aba');
     assert.equal(await page.locator('#painel-gerar-estilo').isDisabled(), true);
     await page.screenshot({ path: join(evidencia, '02-gerando-sem-apagar.png') });
     soltar();
-    await page.waitForFunction(() => document.querySelector('#painel-resumo').textContent.includes('TOPICOS-2') && !document.querySelector('#painel-resumo .resumo-estado'));
+    await page.waitForFunction(() => document.querySelector('#painel-resumo').textContent.includes('TOPICOS-2')
+      && !document.querySelector('#painel-resumo .resumo-estado')
+      && !document.querySelector('#painel-resumo-previa .previa-resumo:not([hidden])'));
 
     const antes = modo.chamadas;
     await page.locator('#painel-historico-estilo').click();

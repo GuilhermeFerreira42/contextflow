@@ -817,6 +817,11 @@
                 <button type="button" class="botao-secundario" id="painel-exibir-biblioteca">Exibir na Biblioteca</button>
                 <button type="button" class="botao-mini" id="painel-desafixar" hidden>Voltar ao automático</button>
               </div>
+              <!-- Prévia ao vivo da geração (SPEC 2026-12-21): etapa, tempo,
+                   faixa e o texto final sendo escrito. Fica FORA de
+                   `#painel-resumo` para que redesenhar o resumo (nova versão,
+                   erro, troca de aba) não apague nem recrie a prévia. -->
+              <div id="painel-resumo-previa"></div>
               <div id="painel-resumo" class="texto-longo" role="tabpanel"></div>
             </section>
 
@@ -957,8 +962,12 @@
 
       Existe para o resumo não obrigar a sair da tela: ao confirmar, o cartão
       aparece no canto, mostra fila/execução, permite cancelar e avisa quando
-      termina. Não é modal (`aria-live` + região), não bloqueia a Biblioteca e
-      NUNCA navega sozinho: "Ir para Importações" é um botão, não um efeito.
+      termina. Não é modal, não bloqueia a Biblioteca e NUNCA navega sozinho:
+      "Ir para Importações" é um botão, não um efeito.
+
+      A lista muda a cada ciclo e, para resumo, a cada pedaço do texto: por
+      isso NÃO é região viva. Quem anuncia é o texto oculto `role="status"`
+      abaixo: só a mudança de etapa e o fim (SPEC 2026-12-21).
     -->
     <aside class="cartao-acompanhamento" id="cartao-acompanhamento" aria-labelledby="acompanhamento-titulo" hidden>
       <header class="acompanhamento-topo">
@@ -966,7 +975,8 @@
         <button type="button" class="botao-icone" id="acompanhamento-recolher"
                 aria-label="Ocultar acompanhamento" title="Ocultar acompanhamento">×</button>
       </header>
-      <div class="acompanhamento-corpo" id="acompanhamento-lista" role="status" aria-live="polite"></div>
+      <div class="acompanhamento-corpo" id="acompanhamento-lista"></div>
+      <p class="visualmente-oculto" id="acompanhamento-anuncio" role="status"></p>
       <div class="acompanhamento-acoes">
         <button type="button" class="botao-secundario" id="acompanhamento-ir" hidden>Ir para Importações</button>
         <button type="button" class="botao-secundario" id="acompanhamento-limpar" disabled>Limpar finalizados</button>

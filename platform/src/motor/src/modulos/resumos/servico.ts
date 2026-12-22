@@ -8,6 +8,7 @@ import { ErroDominio, ErroNaoEncontrado, ErroValidacao } from '../../nucleo/erro
 import { ConfiguracaoResumos, type ConfigResumo } from './configuracao.ts';
 import { ClienteProvedor, dividirTexto, tokensConservadores, type UsoIA } from './provedores.ts';
 import { anexarDiagnostico, lerDiagnostico, type DiagnosticoChamada } from './diagnostico.ts';
+import { criarPreviaResumos, type PreviaResumos } from './previa.ts';
 import { ESTILO_PADRAO, listarEstilos, obterEstilo, rotuloEstilo, CONTRATO_ESTILOS } from './estilos.ts';
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -52,10 +53,14 @@ export class ServicoResumos {
   readonly #videos: { porId(id: string): Promise<Video | null> };
   readonly #transcricoes: { porVideo(id: string): Promise<Transcricao | null> };
   readonly #ativos = new Map<string, number>();
+  /** Prévia efêmera da geração (SPEC 2026-12-21, streaming visual): só memória. */
+  readonly #previa: PreviaResumos;
   constructor(op: { banco: Banco; trabalhos: RepositorioTrabalhos; configuracao: ConfiguracaoResumos; cliente?: ClienteProvedor;
-    videos: { porId(id: string): Promise<Video | null> }; transcricoes: { porVideo(id: string): Promise<Transcricao | null> } }) {
+    videos: { porId(id: string): Promise<Video | null> }; transcricoes: { porVideo(id: string): Promise<Transcricao | null> };
+    previa?: PreviaResumos }) {
     this.#banco = op.banco; this.#trabalhos = op.trabalhos; this.configuracao = op.configuracao;
     this.cliente = op.cliente ?? new ClienteProvedor();
+    this.#previa = op.previa ?? criarPreviaResumos();
     this.#videos = op.videos;
     this.#transcricoes = op.transcricoes;
   }
@@ -305,54 +310,69 @@ export class ServicoResumos {
       });
       return;
     }
-    const grupo = `${c.provedor}:${c.baseUrl}`;
-    while ((this.#ativos.get(grupo) ?? 0) >= c.concorrencia) {
-      this.#trabalhos.fase(r, 'Aguardando capacidade do provedor');
-      await esperar(50, undefined, { signal: sinal });
-    }
-    const diagnosticos: DiagnosticoChamada[] = [];
-    this.#ativos.set(grupo, (this.#ativos.get(grupo) ?? 0) + 1);
+    // A prévia acompanha o trabalho do começo ao fim e some com ele: terminar,
+    // falhar ou cancelar limpa o que estava sendo mostrado.
+    const previa = this.#previa;
+    previa.iniciar(r.id, s.video.id);
     try {
-      const chave = await this.configuracao.chave(c);
-      this.#trabalhos.conferirEGravar(r, () => this.#gravar(s, r.id, 'processando', null, null));
-      const uso: UsoIA = { entrada: 0, saida: 0, chamadas: 0, aproximado: false };
-      let chamadas = 0;
-      const completar = async (texto: string, fase: string) => {
-        if (++chamadas > s.limiteChamadas) throw new ErroDominio('contexto_excedido', 'A redução excederia as chamadas aprovadas. Reveja contexto e limite de saída.', 422);
-        this.#trabalhos.conferir(r);
-        let resultado: Awaited<ReturnType<ClienteProvedor['completar']>>;
-        try {
-          resultado = await this.cliente.completar(c, chave, prompt(s, texto), sinal,
-            detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`), { chamada: chamadas, etapa: fase });
-        } catch (erro) {
-          diagnosticos.push(...lerDiagnostico(erro));
-          throw erro;
-        }
-        diagnosticos.push(resultado.diagnostico);
-        uso.entrada += resultado.uso.entrada; uso.saida += resultado.uso.saida;
-        uso.chamadas += resultado.uso.chamadas; uso.aproximado ||= resultado.uso.aproximado;
-        this.#trabalhos.conferirEGravar(r, () => {
-          this.#banco.db.prepare('UPDATE resumos_execucoes SET uso=? WHERE trabalho_id=?').run(JSON.stringify(uso), r.id);
-          this.#banco.db.prepare('UPDATE trabalhos SET progresso=? WHERE id=?').run(Math.min(0.95, chamadas / s.limiteChamadas), r.id);
-        });
-        return resultado.texto;
-      };
-      let texto = fonte(s), rodada = 0;
-      const limite = limiteParte(s);
-      while (tokensConservadores(texto) > limite) {
-        const partes = dividirTexto(texto, limite), parciais: string[] = [];
-        for (let i = 0; i < partes.length; i++) parciais.push(await completar(partes[i]!, `Resumindo parte ${i + 1}/${partes.length}`));
-        const reduzido = parciais.join('\n\n');
-        if (tokensConservadores(reduzido) >= tokensConservadores(texto) || ++rodada > 8) throw new ErroDominio('contexto_excedido', 'As respostas parciais não reduziram o texto. Ajuste prompt, contexto e saída.', 422);
-        texto = reduzido;
+      const grupo = `${c.provedor}:${c.baseUrl}`;
+      while ((this.#ativos.get(grupo) ?? 0) >= c.concorrencia) {
+        previa.etapa(r.id, 'Aguardando capacidade do provedor');
+        this.#trabalhos.fase(r, 'Aguardando capacidade do provedor');
+        await esperar(50, undefined, { signal: sinal });
       }
-      const final = await completar(texto, rodada ? 'Consolidando resumo' : 'Gerando resumo');
-      this.#trabalhos.concluir(r, { videoId: s.video.id, provedor: c.provedor, modelo: c.modelo, estilo: s.estilo, versaoId: s.versaoId,
-        raciocinio: c.raciocinio === 'desativar' ? 'desativar' : 'padrao', uso, diagnostico: diagnosticos }, () => this.#gravar(s, r.id, 'pronto', final, null));
-    } catch (erro) {
-      anexarDiagnostico(erro, diagnosticos);
-      throw erro;
-    } finally { this.#ativos.set(grupo, Math.max(0, (this.#ativos.get(grupo) ?? 1) - 1)); }
+      const diagnosticos: DiagnosticoChamada[] = [];
+      this.#ativos.set(grupo, (this.#ativos.get(grupo) ?? 0) + 1);
+      try {
+        const chave = await this.configuracao.chave(c);
+        this.#trabalhos.conferirEGravar(r, () => this.#gravar(s, r.id, 'processando', null, null));
+        const uso: UsoIA = { entrada: 0, saida: 0, chamadas: 0, aproximado: false };
+        let chamadas = 0;
+        const completar = async (texto: string, fase: string, info: { parte: number | null; total: number | null; final: boolean }) => {
+          if (++chamadas > s.limiteChamadas) throw new ErroDominio('contexto_excedido', 'A redução excederia as chamadas aprovadas. Reveja contexto e limite de saída.', 422);
+          this.#trabalhos.conferir(r);
+          previa.chamada(r.id, { etapa: fase, ...info });
+          let resultado: Awaited<ReturnType<ClienteProvedor['completar']>>;
+          try {
+            resultado = await this.cliente.completar(c, chave, prompt(s, texto), sinal,
+              detalhe => this.#trabalhos.fase(r, `${fase} · ${detalhe}`),
+              { chamada: chamadas, etapa: fase,
+                aoDelta: delta => previa.delta(r.id, delta),
+                aoIniciarTentativa: () => previa.reiniciar(r.id),
+                aoSemFluxo: () => previa.semFluxo(r.id) });
+          } catch (erro) {
+            diagnosticos.push(...lerDiagnostico(erro));
+            throw erro;
+          }
+          diagnosticos.push(resultado.diagnostico);
+          uso.entrada += resultado.uso.entrada; uso.saida += resultado.uso.saida;
+          uso.chamadas += resultado.uso.chamadas; uso.aproximado ||= resultado.uso.aproximado;
+          // Sem `progresso` estimado: resumo não tem barra nem porcentagem
+          // (SPEC 2026-12-21). O uso continua gravado na execução.
+          this.#trabalhos.conferirEGravar(r, () => {
+            this.#banco.db.prepare('UPDATE resumos_execucoes SET uso=? WHERE trabalho_id=?').run(JSON.stringify(uso), r.id);
+          });
+          return resultado.texto;
+        };
+        let texto = fonte(s), rodada = 0;
+        const limite = limiteParte(s);
+        while (tokensConservadores(texto) > limite) {
+          const partes = dividirTexto(texto, limite), parciais: string[] = [];
+          for (let i = 0; i < partes.length; i++) {
+            parciais.push(await completar(partes[i]!, `Resumindo parte ${i + 1}/${partes.length}`, { parte: i + 1, total: partes.length, final: false }));
+          }
+          const reduzido = parciais.join('\n\n');
+          if (tokensConservadores(reduzido) >= tokensConservadores(texto) || ++rodada > 8) throw new ErroDominio('contexto_excedido', 'As respostas parciais não reduziram o texto. Ajuste prompt, contexto e saída.', 422);
+          texto = reduzido;
+        }
+        const final = await completar(texto, rodada ? 'Consolidando resumo' : 'Gerando resumo', { parte: null, total: null, final: true });
+        this.#trabalhos.concluir(r, { videoId: s.video.id, provedor: c.provedor, modelo: c.modelo, estilo: s.estilo, versaoId: s.versaoId,
+          raciocinio: c.raciocinio === 'desativar' ? 'desativar' : 'padrao', uso, diagnostico: diagnosticos }, () => this.#gravar(s, r.id, 'pronto', final, null));
+      } catch (erro) {
+        anexarDiagnostico(erro, diagnosticos);
+        throw erro;
+      } finally { this.#ativos.set(grupo, Math.max(0, (this.#ativos.get(grupo) ?? 1) - 1)); }
+    } finally { previa.encerrar(r.id); }
   }
 
   /**
@@ -374,6 +394,9 @@ export class ServicoResumos {
       provedor: l.provedor, modelo: l.modelo, texto: l.texto, estado: l.estado, erro: l.erro,
       criadoEm: l.criado_em, atualizadoEm: l.atualizado_em, desatualizado: revisaoAtual !== l.revisao_transcricao,
       selecionada: id !== null && id === selecionada,
+      // Trabalho que gerou (ou está gerando) esta versão: a interface usa o
+      // id para acompanhar a prévia enquanto a versão está em andamento.
+      trabalhoId: l.trabalho_id ?? null,
     });
     return [
       ...versoes.map(l => item(l, l.id ?? null, l.estilo ?? ESTILO_PADRAO)),

@@ -1,3 +1,48 @@
+# Retomada vigente — streaming visual da geração de resumo — 21/12/2026
+
+Última mudança de código: este commit (motor: leitura em fluxo e prévia
+efêmera; interface: bloco de prévia no painel e faixa no cartão; 42 testes).
+Branch `arena/149091ac-contextflow`, criada a partir de `c90f8ad` (merge da
+PR #4); sem PR. A SPEC é
+[`docs/specs/2026-12-21-streaming-visual-do-resumo.md`](../../docs/specs/2026-12-21-streaming-visual-do-resumo.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (21/12/2026): mostrar a geração do resumo acontecendo
+ao vivo em exatamente dois lugares — a área RESUMO do painel de leitura e o
+cartão de Acompanhamento —, sem barra de progresso nem porcentagem para o
+resumo, sem congelar a Biblioteca, sem tela nova e sem streaming dentro da
+grade da Biblioteca.
+
+O que existe: `stream: true` só nos formatos OpenAI e compatível; leitura do
+fluxo em `resumos/fluxo.ts`; prévia efêmera em memória por trabalho
+(`resumos/previa.ts`), lida por `GET /api/trabalhos/:id/previa?desde=`; o
+motor não grava mais `progresso` para resumo. No painel, um bloco de prévia
+acima do resumo já pronto (etapa e tempo, faixa fixa de duas linhas, texto
+final em texto puro só na consolidação ou na chamada única; Markdown só
+quando pronto). No cartão, faixa e situação com etapa e tempo, sem barra e
+sem porcentagem, com anúncios de leitor de tela só para mudança de etapa e
+fim. Tabela de Importações e faixa da Biblioteca sem barra para resumo.
+Grade, abas, transcrição e resumo anterior não são redesenhados por pedaço.
+
+Validação no código deste commit: `npm run typecheck` 0; `npm test` 513/513
+(42 testes novos); `npm run verificar` "TUDO OK"; `npm run build` OK; `npm run
+test:e2e:fluxo` 6/6 em quatro execuções seguidas; `npm run test:e2e:estilos`
+6/6; runner CDP 57/57. Rodada completa de regressão: 24 suítes Playwright
+(236 cenários) e o runner CDP (57), 0 falhas, com `TZ=America/Sao_Paulo` (a
+`estado-leitura` depende da hora local).
+
+Pendências: (1) aceite do proprietário no Windows; (2) decidir, com SPEC
+própria, o que fazer com `reasoning_content`; (3) decidir o que fazer com o
+modo verboso do registro de chamadas; (4) a suíte `estado-leitura` depende da
+hora local e a `resumos-f6` tem uma corrida conhecida no cenário "Repetir
+pelo cartão" — nenhuma das duas foi corrigida nesta fatia.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/streaming-visual-resumo-2026-12-21/`.
+
+---
+
 # Retomada vigente — captura do `reasoning_content` — 21/12/2026
 
 Última mudança de código: este commit (motor: captura opcional do texto de

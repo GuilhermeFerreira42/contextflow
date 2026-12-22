@@ -21,6 +21,7 @@
  * categoria. Rótulos em `resultados-importacao.js`; a classificação é do motor.
  */
 import { lendoPlaylist, resumoCategorias } from './resultados-importacao.js';
+import { criarFaixaPrevia, rotuloPrevia, tempoDecorrido } from './previa-resumo.js';
 
 const ROTULOS = {
   'na-fila': 'na fila',
@@ -53,7 +54,7 @@ const FASES = {
 const TERMINAIS = ['concluido', 'falhou', 'cancelado'];
 const CHAVE_SESSAO = 'contextflow.acompanhamento';
 
-export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
+export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar, previa }) {
   const estado = {
     trabalhos: new Map(), // id -> snapshot do trabalho exibido
     cancelando: new Set(),
@@ -62,6 +63,16 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     ocultado: false,
     /** Ids que já existiam quando o cartão abriu: só eles "terminam". */
     vistos: new Set(),
+    /*
+     * Prévia ao vivo dos trabalhos de resumo (SPEC 2026-12-21): a faixa de
+     * duas linhas com o trecho mais recente. `inscricoes` guarda quem
+     * acompanha cada trabalho em execução.
+     */
+    faixas: new Map(),      // id -> { faixa, situacao, trabalho, retrato }
+    inscricoes: new Map(),  // id -> função que encerra o acompanhamento
+    anunciados: new Map(),  // id -> última frase anunciada ao leitor de tela
+    etapas: new Map(),      // id -> última etapa anunciada
+    relogio: null,
   };
 
   const cartao = () => $('#cartao-acompanhamento');
@@ -78,22 +89,111 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
   /**
    * Abre o cartão para os trabalhos informados.
    *
-   * Aceita o array cru de `/api/trabalhos` e filtra por ids. Abrir com id que
-   * ainda não apareceu na página não é bug: o trabalho pode estar numa página
-   * seguinte; nesse caso o cartão fica aberto e o primeiro ciclo preenche.
+   * Aceita ids ou itens `{ id, tipo }` (o tipo evita uma barra para resumo
+   * antes de o primeiro ciclo chegar). Abrir com id que ainda não apareceu na
+   * página não é bug: o trabalho pode estar numa página seguinte; nesse caso o
+   * cartão fica aberto e o primeiro ciclo preenche.
    */
-  function acompanhar(ids) {
+  function acompanhar(itens) {
     const alvo = cartao();
-    if (!alvo || !ids?.length) return;
+    const lista = (itens ?? []).map(v => (typeof v === 'string' ? { id: v } : v)).filter(v => v?.id);
+    if (!alvo || !lista.length) return;
     estado.ocultado = false;
     alvo.hidden = false;
     alvo.dataset.recolhido = String(estado.recolhido);
-    for (const id of ids) {
+    for (const { id, tipo } of lista) {
       estado.vistos.add(id);
-      if (!estado.trabalhos.has(id)) estado.trabalhos.set(id, { id, estado: 'na-fila' });
+      if (!estado.trabalhos.has(id)) estado.trabalhos.set(id, { id, estado: 'na-fila', ...(tipo ? { tipo } : {}) });
     }
     guardar();
     desenhar();
+    sincronizarPrevias();
+  }
+
+  /* ------------------------------------------------- prévia ao vivo (resumo) */
+
+  function nomeCurto(t) {
+    const nome = nomeDe(t);
+    return nome.length > 40 ? `${nome.slice(0, 39)}…` : nome;
+  }
+
+  /**
+   * Anúncio curto para leitor de tela. A faixa e a linha de situação mudam a
+   * cada pedaço e NÃO são anunciadas; só a mudança de etapa e o fim.
+   */
+  function anunciar(id, frase) {
+    if (estado.anunciados.get(id) === frase) return;
+    estado.anunciados.set(id, frase);
+    const regiao = $('#acompanhamento-anuncio');
+    if (regiao) regiao.textContent = frase;
+  }
+
+  function pintarSituacao(item) {
+    const t = item.trabalho, p = item.retrato;
+    const partes = [ROTULOS[t.estado] ?? t.estado];
+    if (t.estado === 'executando' && p) partes.push(rotuloPrevia(p), tempoDecorrido(Date.now() - p.inicioEtapa));
+    if (t.estado === 'executando' && t.cancelamentoSolicitado) partes.push('encerrando…');
+    if (t.estado === 'falhou' && t.tentativas > 1) partes.push(`tentativa ${t.tentativas}`);
+    const texto = partes.join(' · ');
+    if (item.situacao.textContent !== texto) item.situacao.textContent = texto;
+  }
+
+  function aplicarPrevia(id, retrato) {
+    if (!retrato) {
+      // A prévia acabou (terminou, falhou, cancelou ou o motor reiniciou).
+      const parar = estado.inscricoes.get(id);
+      estado.inscricoes.delete(id);
+      parar?.();
+      const item = estado.faixas.get(id);
+      if (item) { item.faixa.elemento.remove(); estado.faixas.delete(id); }
+      if (!estado.faixas.size) pararRelogio();
+      return;
+    }
+    const item = estado.faixas.get(id);
+    if (!item) return; // o próximo `desenhar` usa `previa.obter(id)`
+    item.retrato = retrato;
+    item.faixa.atualizar(retrato);
+    pintarSituacao(item);
+    // Só a MUDANÇA DE ETAPA é anunciada (uma vez por chamada), não cada modo.
+    const t = estado.trabalhos.get(id);
+    if (t && estado.etapas.get(id) !== retrato.etapa) {
+      estado.etapas.set(id, retrato.etapa);
+      anunciar(id, `${nomeCurto(t)}: ${rotuloPrevia(retrato)}`);
+    }
+  }
+
+  /**
+   * Liga/desliga o acompanhamento da prévia conforme os trabalhos de resumo
+   * em execução. Roda a cada ciclo da fila: um trabalho que acabou de começar
+   * ainda pode não ter prévia, e o ciclo seguinte tenta de novo.
+   */
+  function sincronizarPrevias() {
+    if (!previa) return;
+    for (const t of estado.trabalhos.values()) {
+      const ativo = t.tipo === 'gerar-resumo' && t.estado === 'executando';
+      if (ativo && !estado.inscricoes.has(t.id)) {
+        estado.inscricoes.set(t.id, previa.acompanhar(t.id, retrato => aplicarPrevia(t.id, retrato)));
+      } else if (!ativo && estado.inscricoes.has(t.id)) {
+        estado.inscricoes.get(t.id)();
+        estado.inscricoes.delete(t.id);
+        estado.faixas.get(t.id)?.faixa.elemento.remove();
+        estado.faixas.delete(t.id);
+      }
+    }
+    if (!estado.faixas.size) pararRelogio();
+  }
+
+  function pararRelogio() {
+    if (estado.relogio !== null) { clearInterval(estado.relogio); estado.relogio = null; }
+  }
+
+  function soltarPrevias() {
+    for (const parar of estado.inscricoes.values()) parar();
+    estado.inscricoes.clear();
+    estado.faixas.clear();
+    estado.anunciados.clear();
+    estado.etapas.clear();
+    pararRelogio();
   }
 
   /** Incorpora o snapshot da fila. Não abre o cartão por conta própria. */
@@ -122,7 +222,7 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
         && JSON.stringify(anterior.contadores ?? null) === JSON.stringify(atual.contadores ?? null)
         && Boolean(anterior.cancelamentoSolicitado) === Boolean(atual.cancelamentoSolicitado);
       if (!igual) {
-        estado.trabalhos.set(id, {
+        const novo = {
           id,
           titulo: atual.titulo ?? atual.resultado?.video?.titulo ?? anterior.titulo,
           tipo: atual.tipo ?? anterior.tipo,
@@ -135,11 +235,15 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
           contadores: atual.contadores ?? null,
           tentativas: atual.tentativas,
           cancelamentoSolicitado: Boolean(atual.cancelamentoSolicitado),
-        });
+        };
+        estado.trabalhos.set(id, novo);
         mudou = true;
+        // Mudança de estado (começou, terminou, falhou, foi cancelado).
+        anunciar(id, `${nomeCurto(novo)}: ${ROTULOS[novo.estado] ?? novo.estado}`);
       }
     }
     if (mudou) desenhar();
+    sincronizarPrevias();
   }
 
   function nomeDe(t) {
@@ -160,6 +264,8 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     const itens = [...estado.trabalhos.values()];
     const limpar = $('#acompanhamento-limpar');
     if (limpar) limpar.disabled = !itens.some(t => TERMINAIS.includes(t.estado));
+    // As faixas são recriadas com os itens; os retratos vêm do cliente.
+    estado.faixas.clear();
 
     lista.replaceChildren(...itens.map((t) => {
       const caixa = document.createElement('div');
@@ -176,39 +282,57 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
 
       const situacao = document.createElement('span');
       situacao.className = 'acompanhamento-situacao';
+      // Resumo: sem barra e sem porcentagem (SPEC 2026-12-21). A situação
+      // mostra a etapa e o tempo; a faixa mostra o trecho mais recente.
+      const resumo = t.tipo === 'gerar-resumo';
+      const emAndamento = !TERMINAIS.includes(t.estado);
+      const retrato = resumo && emAndamento ? previa?.obter(t.id) ?? null : null;
       // Estado em TEXTO, sempre. Progresso numérico só quando existe.
       const partes = [ROTULOS[t.estado] ?? t.estado];
-      if (t.estado === 'executando' && t.fase) partes.push(FASES[t.fase] ?? t.fase);
+      if (t.estado === 'executando' && resumo) partes.push(retrato ? rotuloPrevia(retrato) : FASES.gerando);
+      else if (t.estado === 'executando' && t.fase) partes.push(FASES[t.fase] ?? t.fase);
       if (t.estado === 'executando' && t.cancelamentoSolicitado) partes.push('encerrando…');
       // Lendo a playlist: itens encontrados, sem percentual (o total não existe ainda).
-      if (t.descoberto === false && t.contadores) partes.push(lendoPlaylist(t.contadores).replace('Lendo playlist · ', ''));
-      if (t.progresso !== null && t.progresso !== undefined) partes.push(`${Math.round(t.progresso * 100)}%`);
+      if (!resumo && t.descoberto === false && t.contadores) partes.push(lendoPlaylist(t.contadores).replace('Lendo playlist · ', ''));
+      if (!resumo && t.progresso !== null && t.progresso !== undefined) partes.push(`${Math.round(t.progresso * 100)}%`);
       if (t.estado === 'falhou' && t.tentativas > 1) partes.push(`tentativa ${t.tentativas}`);
       situacao.textContent = partes.join(' · ');
       linha.append(nome, situacao);
+      caixa.append(linha);
 
-      const barra = document.createElement('span');
-      barra.className = 'acompanhamento-barra';
-      barra.setAttribute('role', 'progressbar');
-      barra.setAttribute('aria-label', `Progresso de ${nome.textContent}`);
-      if (t.progresso === null || t.progresso === undefined) {
-        if (t.estado === 'concluido') {
-          barra.setAttribute('aria-valuenow', '100');
-          const cheio = document.createElement('span');
-          cheio.style.width = '100%';
-          barra.append(cheio);
+      // Barra só para os tipos que têm progresso de verdade (importações).
+      // Tipo ainda desconhecido: sem barra até o primeiro ciclo da fila.
+      if (t.tipo && !resumo) {
+        const barra = document.createElement('span');
+        barra.className = 'acompanhamento-barra';
+        barra.setAttribute('role', 'progressbar');
+        barra.setAttribute('aria-label', `Progresso de ${nome.textContent}`);
+        if (t.progresso === null || t.progresso === undefined) {
+          if (t.estado === 'concluido') {
+            barra.setAttribute('aria-valuenow', '100');
+            const cheio = document.createElement('span');
+            cheio.style.width = '100%';
+            barra.append(cheio);
+          } else {
+            barra.dataset.indeterminada = 'sim';
+          }
         } else {
-          barra.dataset.indeterminada = 'sim';
+          barra.setAttribute('aria-valuemin', '0');
+          barra.setAttribute('aria-valuemax', '100');
+          barra.setAttribute('aria-valuenow', String(Math.round(t.progresso * 100)));
+          const preenchimento = document.createElement('span');
+          preenchimento.style.width = `${Math.round(t.progresso * 100)}%`;
+          barra.append(preenchimento);
         }
-      } else {
-        barra.setAttribute('aria-valuemin', '0');
-        barra.setAttribute('aria-valuemax', '100');
-        barra.setAttribute('aria-valuenow', String(Math.round(t.progresso * 100)));
-        const preenchimento = document.createElement('span');
-        preenchimento.style.width = `${Math.round(t.progresso * 100)}%`;
-        barra.append(preenchimento);
+        caixa.append(barra);
       }
-      caixa.append(linha, barra);
+
+      if (resumo && emAndamento) {
+        const faixa = criarFaixaPrevia();
+        faixa.atualizar(retrato);
+        caixa.append(faixa.elemento);
+        estado.faixas.set(t.id, { faixa, situacao, trabalho: t, retrato });
+      }
 
       if (t.estado === 'falhou' && t.erro) {
         const erro = document.createElement('p');
@@ -261,6 +385,13 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     // Fechar só oculta a apresentação; os trabalhos continuam na fila.
     const fechar = $('#acompanhamento-fechar');
     if (fechar) fechar.hidden = false;
+
+    // O tempo da etapa anda de segundo em segundo enquanto houver faixa.
+    if (estado.faixas.size && estado.relogio === null) {
+      estado.relogio = setInterval(() => {
+        for (const item of estado.faixas.values()) if (item.retrato) pintarSituacao(item);
+      }, 1000);
+    } else if (!estado.faixas.size) pararRelogio();
   }
 
   async function cancelarTrabalho(id) {
@@ -285,6 +416,7 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
       // esperar até o próximo segundo.
       await aoMudar?.();
       desenhar();
+      sincronizarPrevias();
     }
   }
 
@@ -301,6 +433,8 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
       const id = novo?.id ?? t.id;
       estado.trabalhos.set(id, { id, tipo: t.tipo, titulo: t.titulo, estado: 'na-fila' });
       if (id !== t.id) estado.vistos.add(id);
+      estado.anunciados.delete(id);
+      estado.etapas.delete(id);
       guardar();
       // O id vai junto: quem compõe a fila precisa saber que este trabalho
       // voltou a ser acompanhado (ver `aoMudar` em `aplicacao.js`).
@@ -310,6 +444,7 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     } finally {
       estado.repetindo.delete(t.id);
       desenhar();
+      sincronizarPrevias();
     }
   }
 
@@ -317,6 +452,7 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     if (cartao()) cartao().hidden = true;
     estado.ocultado = true;
     estado.trabalhos.clear(); estado.vistos.clear();
+    soltarPrevias();
     guardar();
   }
 
@@ -343,13 +479,20 @@ export function criarAcompanhamento({ api, $, aoIrParaImportacoes, aoMudar }) {
     acompanhar,
     absorver,
     restaurarAtivos(ativos) {
-      if (!estado.ocultado) acompanhar(ativos.map(t => t.id));
+      if (!estado.ocultado) acompanhar(ativos);
     },
     remover(id) {
       estado.trabalhos.delete(id);
+      const parar = estado.inscricoes.get(id);
+      estado.inscricoes.delete(id);
+      parar?.();
+      estado.faixas.delete(id);
+      estado.anunciados.delete(id);
+      estado.etapas.delete(id);
       if (!estado.trabalhos.size && cartao()) cartao().hidden = true;
       guardar();
       desenhar();
+      sincronizarPrevias();
     },
     get aberto() { return aberto(); },
     get ids() { return [...estado.trabalhos.keys()]; },

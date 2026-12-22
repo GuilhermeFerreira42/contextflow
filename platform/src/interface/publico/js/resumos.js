@@ -462,7 +462,9 @@ export function criarResumosUI({ api, aoEnfileirar, aoSalvar }) {
         const resultado = await api('/api/resumos/gerar', { method: 'POST', body: JSON.stringify({ videoIds: ids,
           ...(contexto.estilo ? { estilo: contexto.estilo } : {}), ...(contexto.novaVersao ? { novaVersao: true } : {}),
           assinaturaEstimativa: estimativa.assinaturaEstimativa, confirmarCusto: true, chaveRequisicao: crypto.randomUUID() }) });
-        dialogo.close(); await aoEnfileirar(resultado);
+        // O contexto (estilo, outra versão) vai junto: quem pediu sabe qual
+        // aba deve acompanhar a geração que acabou de ser enfileirada.
+        dialogo.close(); await aoEnfileirar(resultado, contexto);
       } catch (erro) {
         if (erro.codigo === 'estimativa_alterada') {
           // Configuração, estilo ou transcrição mudaram entre a estimativa e a

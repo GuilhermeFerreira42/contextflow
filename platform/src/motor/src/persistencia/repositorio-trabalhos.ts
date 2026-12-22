@@ -339,7 +339,7 @@ export class RepositorioTrabalhos {
         if (terminais.has(r.estado))
             return;
         this.banco.db.prepare(`UPDATE trabalhos SET estado=?,fase='finalizado',erro=?,erro_codigo=?,erro_http=?,
-      resultado=COALESCE(?,resultado),progresso=CASE WHEN ?='concluido' THEN 1 ELSE progresso END,
+      resultado=COALESCE(?,resultado),progresso=CASE WHEN ?='concluido' AND tipo<>'gerar-resumo' THEN 1 ELSE progresso END,
       atualizado_em=?,finalizado_em=? WHERE id=?`).run(estado, erro, codigo, erroHttp, resultado === undefined ? null : JSON.stringify(resultado), estado, agora, agora, id);
         this.banco.db.prepare('UPDATE tentativas_trabalho SET finalizado_em=?,estado=?,erro=? WHERE trabalho_id=? AND numero=?').run(agora, estado, erro, id, r.tentativas);
         this.#aoTerminal?.(id);

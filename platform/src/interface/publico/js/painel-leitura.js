@@ -11,6 +11,7 @@ import { lerLeitura, salvarLeitura } from './preferencias-leitura.js';
 import { renderizarMarkdown } from './markdown.js';
 import { copiarTexto, textoPlano } from './copiar-texto.js';
 import { criarMenuEstilo } from './menu-estilo.js';
+import { criarBlocoPrevia } from './previa-resumo.js';
 
 /**
  * `estilos` é a leitura única de catálogo + preferência (SPEC
@@ -18,7 +19,7 @@ import { criarMenuEstilo } from './menu-estilo.js';
  * `{ estilos, padrao }` ou falha. Sem ela, as ações que dependem de estilo
  * ficam bloqueadas até uma nova leitura.
  */
-export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido, estilos: estilosUI }) {
+export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido, estilos: estilosUI, previa }) {
   const $ = seletor => document.querySelector(seletor);
   const painel = $('#painel-leitura');
 
@@ -37,6 +38,13 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
   let aba = 'custom';          // estilo aberto
   let versaoEscolhida = null;  // ID aberto explicitamente (grade ou histórico)
   let timerVersoes = null;     // atualização enquanto houver geração em curso
+
+  // Prévia ao vivo da geração (SPEC 2026-12-21): um bloco acima do resumo
+  // mantido, ligado ao trabalho da versão em andamento na aba aberta.
+  let blocoPrevia = null;      // bloco de prévia (criado em `ligar`)
+  let previaChave = null;      // `trabalho:estado` acompanhado agora
+  let pararPrevia = null;      // função que encerra o acompanhamento
+  let avisoAndamento = null;   // aviso "em andamento" desenhado sem prévia
 
   function escapar(texto) {
     return String(texto ?? '');
@@ -218,6 +226,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     tentar.addEventListener('click', () => { void renderizarResumo(video, geracao); });
     caixa.append(texto, tentar);
     $('#painel-resumo').replaceChildren(caixa);
+    previaChave = null;
+    encerrarPrevia();
     mostrarSelo('painel-resumo-estado', 'erro', 'Falha');
     for (const id of ['painel-gerar-estilo', 'painel-historico-estilo', 'painel-exibir-biblioteca']) $('#' + id).disabled = true;
     $('#painel-desafixar').hidden = true;
@@ -239,7 +249,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     const escolhida = versaoEscolhida ? doEstilo.find(v => v.id === versaoEscolhida) ?? null : null;
     const pronta = doEstilo.find(v => v.estado === 'pronto') ?? null;
     const recente = doEstilo[0] ?? null;
-    const emAndamento = doEstilo.find(v => v.estado === 'pendente' || v.estado === 'processando') ?? null;
+    const emAndamento = doEstilo.find(v => (v.estado === 'pendente' || v.estado === 'processando') && v.trabalhoId)
+      ?? doEstilo.find(v => v.estado === 'pendente' || v.estado === 'processando') ?? null;
     return { doEstilo, escolhida, pronta, recente, emAndamento, exibida: escolhida ?? pronta };
   }
 
@@ -286,10 +297,12 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     alvo.replaceChildren();
     $('#painel-resumo-estado').hidden = true;
     $('#painel-copiar-resumo').disabled = true;
+    avisoAndamento = null;
 
     // Estado da geração mais recente do estilo. Uma geração pendente ou com
     // erro nunca limpa o texto anterior: o aviso entra ACIMA do que já existe.
-    if (recente && !escolhida && recente.estado !== 'pronto') {
+    // Com a prévia ao vivo, o bloco de prévia ocupa o lugar do aviso.
+    if (recente && !escolhida && recente.estado !== 'pronto' && !previaAtiva()) {
       const aviso = document.createElement('p');
       aviso.className = 'resumo-estado';
       aviso.dataset.estado = recente.estado;
@@ -299,6 +312,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
         ? `A geração neste estilo falhou${recente.erro ? `: ${recente.erro}` : '.'}`
         : 'Há uma geração em andamento neste estilo (na fila ou em execução). Acompanhe o trabalho em Importações.';
       alvo.append(aviso);
+      avisoAndamento = aviso;
       mostrarSelo('painel-resumo-estado', recente.estado === 'erro' ? 'erro' : 'processando',
         recente.estado === 'erro' ? 'Erro' : 'Em andamento');
     }
@@ -346,6 +360,61 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     exibir.title = !exibida?.id ? 'Esta versão não tem identidade estável para ser fixada.'
       : fixada ? 'Esta é a versão fixada para este vídeo.' : 'Fixar esta versão na grade da Biblioteca.';
     $('#painel-desafixar').hidden = !fixada;
+    sincronizarPrevia();
+  }
+
+  /** Há prévia ao vivo para a versão em andamento da aba aberta? */
+  function previaAtiva() {
+    return Boolean(previaChave && blocoPrevia && !blocoPrevia.elemento.hidden);
+  }
+
+  function encerrarPrevia() {
+    pararPrevia?.();
+    pararPrevia = null;
+    blocoPrevia?.atualizar(null);
+  }
+
+  const estadoEmAndamento = estado => estado === 'pendente' || estado === 'processando';
+
+  /** Só o estado de versões em andamento mudou (na fila → em execução)? */
+  function soMudouAndamento(antes, novas) {
+    return antes.length === novas.length && novas.every((v, i) => {
+      const a = antes[i];
+      return Boolean(a) && a.id === v.id && a.texto === v.texto && a.erro === v.erro && a.selecionada === v.selecionada
+        && (a.estado === v.estado || (estadoEmAndamento(a.estado) && estadoEmAndamento(v.estado)));
+    });
+  }
+
+  /**
+   * Liga/desliga a prévia conforme a versão em andamento da aba aberta.
+   * A chave inclui o estado da versão: trabalho na fila ainda não tem prévia;
+   * quando ele começa a executar, a chave muda e a prévia é procurada.
+   */
+  function sincronizarPrevia() {
+    const { emAndamento } = resumoDaAba();
+    const id = estilos && !painel.hidden ? emAndamento?.trabalhoId ?? null : null;
+    const chave = id ? `${id}:${emAndamento.estado}` : null;
+    if (chave === previaChave) return;
+    // Mesmo trabalho, outro estado, com a prévia já na tela: quem acompanha
+    // não vê mudança. A chave acompanha o estado; a leitura continua.
+    if (id && previaAtiva() && previaChave?.startsWith(`${id}:`)) { previaChave = chave; return; }
+    encerrarPrevia();
+    previaChave = chave;
+    if (!chave || !previa) return;
+    blocoPrevia ??= criarBlocoPrevia();
+    pararPrevia = previa.acompanhar(id, retrato => {
+      if (!previaChave?.startsWith(`${id}:`)) return;
+      blocoPrevia.atualizar(retrato);
+      if (retrato) {
+        // A prévia ocupa o lugar do aviso de "em andamento".
+        avisoAndamento?.remove();
+        avisoAndamento = null;
+      } else {
+        // Terminou, falhou, cancelou ou o motor reiniciou: o RESUMO é relido
+        // agora, sem esperar o ciclo de 1,5 s, e mostra o desfecho.
+        void recarregarVersoes(pedido, true);
+      }
+    });
   }
 
   async function renderizarResumo(video, geracao, opcoes = {}) {
@@ -407,7 +476,7 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     timerVersoes = setTimeout(() => { void recarregarVersoes(geracao); }, 1500);
   }
 
-  async function recarregarVersoes(geracao = pedido) {
+  async function recarregarVersoes(geracao = pedido, forcar = false) {
     if (!videoAtual || painel.hidden) return;
     const revisao = revisaoVersoes;
     try {
@@ -417,10 +486,16 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
       if (geracao !== pedido || painel.hidden || revisao !== revisaoVersoes) return;
       const assinatura = lista => JSON.stringify(lista.map(v => [v.id, v.estado, v.texto, v.erro, v.selecionada]));
       const novas = normalizarVersoes(hist);
-      if (assinatura(novas) !== assinatura(versoes)) {
+      if (forcar || assinatura(novas) !== assinatura(versoes)) {
+        const antes = versoes;
         versoes = novas;
         // Sem catálogo em uso (leitura que falhou), não há abas para desenhar.
-        if (estilos) {
+        if (!estilos) { /* nada a desenhar */ }
+        // Com a prévia na tela, a passagem "na fila → em execução" não muda
+        // nada do que está escrito: abas e resumo ficam como estão (sem
+        // redesenhar o que a pessoa está lendo).
+        else if (!forcar && previaAtiva() && soMudouAndamento(antes, novas)) sincronizarPrevia();
+        else {
           desenharAbas();
           desenharResumo();
         }
@@ -558,6 +633,9 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     timerVersoes = null;
     versoes = [];
     versaoEscolhida = null;
+    // A prévia é do vídeo aberto: sai antes de qualquer leitura do novo.
+    previaChave = null;
+    encerrarPrevia();
     // Reaplica a cada abertura: o painel pode ter sido fechado em outra aba ou
     // o controle pode ter voltado ao padrão do HTML.
     aplicarPreferenciasDeLeitura();
@@ -597,6 +675,8 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
     timerVersoes = null;
     versoes = [];
     versaoEscolhida = null;
+    previaChave = null;
+    encerrarPrevia();
     painel.hidden = true;
     videoAtual = null;
     document.body.style.overflow = '';
@@ -639,6 +719,10 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
   }
 
   function ligar() {
+    // O bloco de prévia vive fora de `#painel-resumo`: redesenhar o resumo
+    // (nova versão, erro, troca de aba) não apaga nem recria a prévia.
+    blocoPrevia = criarBlocoPrevia();
+    $('#painel-resumo-previa').append(blocoPrevia.elemento);
     menuEstilos = criarMenuEstilo({
       gatilho: $('#painel-resumir-estilo'),
       garantirEstilos: opcoes => estilosUI.garantir(opcoes),
@@ -781,7 +865,10 @@ export function criarPainel({ api, aoResumir, aoHistorico, aoFixar, aoMudarLido,
    * Depois de enfileirar pelo painel: o painel continua aberto e a aba passa a
    * mostrar "na fila"/"em execução" até a geração terminar.
    */
-  function acompanharResumos(resultado) {
+  function acompanharResumos(resultado, contexto = {}) {
+    // Pedido feito para o estilo desta aba: a aba passa a acompanhar a nova
+    // versão (prévia, desfecho) em vez de continuar presa à versão aberta.
+    if (resultado?.trabalhos?.length && contexto.estilo === aba) versaoEscolhida = null;
     if (!resultado?.trabalhos?.length) {
       $('#painel-copia-status').textContent = resultado?.ignorados?.length
         ? 'Nenhum resumo foi enfileirado: o vídeo não tem transcrição disponível.'
