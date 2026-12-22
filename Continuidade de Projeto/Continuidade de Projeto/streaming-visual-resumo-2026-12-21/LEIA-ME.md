@@ -35,6 +35,9 @@ Tudo aqui fica fora do Git, exceto este `LEIA-ME.md`.
   saída da execução final de `test:e2e:fluxo`.
 - `evidencias/testes.log` — saída de `npm run typecheck`, `npm test`,
   `npm run verificar` e `npm run build`.
+- `evidencias/rodada-utc/` — a primeira rodada completa, em UTC (logo depois
+  da meia-noite de 22/12): as duas falhas descritas em «Observações» e as
+  repetições que passaram.
 
 ## Resultados
 
