@@ -11,6 +11,12 @@ export function validarIds(entrada: unknown): string[] {
     throw new ErroValidacao('Informe uma lista não vazia de IDs válidos.');
   return [...new Set(entrada as string[])];
 }
+
+/** Ordenação da consulta — a mesma validação para a lista, os IDs e as posições. */
+function validarOrdenacao(entrada: ParametrosConsulta): void {
+  if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
+  if (entrada.ordenacaoDirecao && !['asc','desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
+}
 export interface ResultadoLote {
   processados: number;
   falhas: { id: string; codigo: string; mensagem: string }[];
@@ -87,15 +93,16 @@ export class ServicoBiblioteca {
   async consultar(entrada: ParametrosConsulta): Promise<PaginaBiblioteca> {
     const limite = entrada.limite === undefined ? 50 : Number(entrada.limite);
     if (!Number.isInteger(limite) || limite < 1 || limite > 500) throw new ErroValidacao('limite deve ser inteiro entre 1 e 500');
-    if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
-    if (entrada.ordenacaoDirecao && !['asc','desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
+    validarOrdenacao(entrada);
     return this.#repositorio.consultar({filtro:this.#filtro(entrada), cursor:entrada.cursor ?? null, limite});
   }
   /**
    * IDs de todo o conjunto de resultados do filtro, sem paginação e sem
-   * carregar vídeo, miniatura ou resumo. `total` é o tamanho do conjunto.
+   * carregar vídeo, miniatura ou resumo, na ordem da listagem (SPEC
+   * 2026-12-22-ordem-da-tela). `total` é o tamanho do conjunto.
    */
   async listarIds(entrada: ParametrosConsulta): Promise<{ ids: string[]; total: number }> {
+    validarOrdenacao(entrada);
     const ids = await this.#repositorio.listarIds(this.#filtro(entrada));
     return { ids, total: ids.length };
   }
@@ -107,8 +114,7 @@ export class ServicoBiblioteca {
   async posicoes(entrada: ParametrosConsulta, ids: string[]): Promise<PosicoesBiblioteca> {
     const validos = validarIds(ids);
     if (validos.length > 100) throw new ErroValidacao('Informe no máximo 100 vídeos por consulta de posição.');
-    if (entrada.ordenacao && !(CAMPOS_ORDENACAO as readonly string[]).includes(entrada.ordenacao)) throw new ErroValidacao('Ordenação inválida.');
-    if (entrada.ordenacaoDirecao && !['asc', 'desc'].includes(entrada.ordenacaoDirecao)) throw new ErroValidacao('Direção deve ser asc ou desc.');
+    validarOrdenacao(entrada);
     return this.#repositorio.posicoes(this.#filtro(entrada), validos);
   }
   async obter(id: string): Promise<Video> {

@@ -20,6 +20,16 @@ humano continua pendente.
 
 ## Histórico de entregas
 
+Ainda em 22/12/2026, depois de perguntar qual era a ordem usada pela cópia e
+pela exportação da seleção, o proprietário escolheu **a ordem da tela**: a
+ordem em que os vídeos aparecem na grade quando ele clica. A
+[SPEC](../docs/specs/2026-12-22-ordem-da-tela-na-selecao.md) foi implementada
+e validada tecnicamente em 22/12/2026 (UTC) na branch
+`arena/149091ac-contextflow`, sobre o commit `d685ae0`; o aceite do
+proprietário está pendente. Os logs ficam em
+`Continuidade de Projeto/ordem-da-tela-2026-12-22/`, fora do Git, e o
+registro de leitura no topo de `Continuidade de Projeto/LEIA-ME.md`.
+
 Em 22/12/2026, o proprietário pediu dois botões ao lado das ações da seleção
 da Biblioteca: "Copiar" (texto puro do resumo ou da transcrição dos vídeos
 selecionados) e "Exportar" (TXT ou MD; um arquivo com 1 vídeo, ZIP com

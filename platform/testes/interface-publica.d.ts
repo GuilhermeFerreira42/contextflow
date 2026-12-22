@@ -170,6 +170,15 @@ declare module '*/interface/publico/js/exportar-selecao.js' {
   }): string;
 }
 
+declare module '*/interface/publico/js/ordem-da-tela.js' {
+  /**
+   * IDs selecionados na ordem da tela (SPEC 2026-12-22-ordem-da-tela): quem
+   * está em `idsDaTela` entra na posição da grade; quem não está vai para o
+   * fim, na ordem de entrada. Não altera as entradas.
+   */
+  export function ordenarPelaTela(selecionados: Iterable<string>, idsDaTela: Iterable<string>): string[];
+}
+
 declare module '*/interface/publico/js/zip.js' {
   export interface EntradaZip {
     nome: string;

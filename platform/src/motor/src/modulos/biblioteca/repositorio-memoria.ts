@@ -61,8 +61,9 @@ export class RepositorioBibliotecaMemoria implements RepositorioBiblioteca {
       .filter((v) => (!filtro.resumoAte || (v.resumoEm != null && v.resumoEm < filtro.resumoAte)));
   }
 
+  /** Espelho do SQLite: os IDs do conjunto, na mesma ordem de `consultar`. */
   async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
-    return this.#filtrados(filtro).map((v) => v.id);
+    return this.#filtrados(filtro).sort((a, b) => compararVideos(a, b, filtro)).map((v) => v.id);
   }
 
   /** SPEC 2026-12-22: espelho do SQLite — sem filtro; ID inexistente não volta. */

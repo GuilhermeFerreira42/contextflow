@@ -4,7 +4,83 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 22/12/2026: copiar e exportar a seleção da Biblioteca (implementado; aguardando aceite do proprietário)
+## Pedido vigente — 22/12/2026: ordem da tela na cópia e na exportação da seleção (implementado; aguardando aceite do proprietário)
+
+Pedido do proprietário (22/12/2026). Ele perguntou qual era a ordem usada
+pela cópia e pela exportação da seleção e escolheu: **a ordem da tela do
+usuário** — a ordem em que os vídeos aparecem na grade quando ele clica em
+"Copiar" ou "Exportar", com a ordenação que a grade está usando naquele
+momento. A SPEC é
+[`specs/2026-12-22-ordem-da-tela-na-selecao.md`](specs/2026-12-22-ordem-da-tela-na-selecao.md).
+O trabalho continua na branch da sessão `arena/149091ac-contextflow`, sobre
+o commit `d685ae0` (a fatia de copiar e exportar). Sem PR, sem merge.
+
+**O que passou a valer.**
+
+1. A cópia e a exportação saem na ordem da grade no momento do clique: filtro
+   atual mais ordenação atual, inclusive "Conteúdo do resumo", "Situação do
+   resumo" e "Resumo em", e o que ainda não foi carregado pela rolagem.
+2. Trocar a ordenação depois de marcar muda a ordem da cópia.
+3. Vídeo selecionado que o filtro esconde não está na tela: vai para o fim, na
+   ordem em que foi marcado.
+4. A ordem de marcação deixou de valer para a cópia e a exportação. Nada mais
+   mudou: a seleção não é alterada, e mensagens, nomes de arquivo, ZIP,
+   contagem de pulados e blocos de 5.000 continuam como estão.
+5. Com menos de dois selecionados nada é pedido ao motor. Se o pedido da
+   ordem falhar, nada é copiado nem baixado e a linha de status diz o motivo.
+
+**O que mudou no motor.** `GET /api/biblioteca/ids` devolve os IDs na ordem da
+listagem: `listarIds` usa o mesmo `ORDER BY` de `consultar`
+(`ordemDaListagem`, fonte única das duas consultas) e, sem `ordenacao`, o
+padrão da listagem (`criado_em DESC, id ASC`). `ordenacao` e
+`ordenacaoDirecao` são validadas em `listarIds` como na listagem (422). O
+repositório em memória é o espelho (`compararVideos`).
+
+**O que mudou na interface.** `js/ordem-da-tela.js` (novo, puro):
+`ordenarPelaTela(selecionados, idsDaTela)`. `js/selecao-resultados.js`:
+`idsNaOrdemDaTela()` pede ao motor os IDs do resultado atual com a ordenação
+da grade e reordena a seleção. `js/biblioteca.js`: `copiarSelecao` e
+`exportarSelecao` obtêm os IDs ordenados antes de ler o conteúdo;
+`lerConteudoDaSelecao(ids, tipo)` recebe os IDs prontos.
+
+**Resultados medidos** (dados descartáveis; nenhum serviço, modelo ou chave
+real).
+
+- `npm run typecheck` 0; `npm test` 574/574 (28 testes novos:
+  `unidade/ordem-da-tela.test.ts` 10, `integracao/biblioteca-ids.test.ts`
+  +18); `npm run verificar` "TUDO OK"; `npm run build` OK.
+- `npm run test:e2e:exportar-selecao` 20/20 (Chromium real; 4 cenários novos
+  e os 16 anteriores ajustados à ordem da tela);
+  `npm run test:e2e:selecao-resultados` 15/15;
+  `npm run test:e2e:barra-e-leitura` 21/21.
+- Rodada completa de regressão: 25 suítes Playwright (256 cenários) e o
+  runner CDP (57), 0 falhas, com `TZ=America/Sao_Paulo`.
+
+**Como o proprietário usa** (Prompt de Comando, em `platform`): `git pull`;
+`npm run dev`; na Biblioteca, marcar vídeos e usar "Copiar" ou "Exportar". A
+ordem é a que a grade mostra.
+
+**Limites.**
+
+- Com dois ou mais selecionados há uma requisição a mais por cópia ou
+  exportação: os IDs do resultado atual, na ordem da tela. Para as ordenações
+  calculadas, o motor avalia a expressão em todas as linhas do resultado,
+  como já faz para a listagem.
+- A ordem é a do resultado no momento do pedido; vídeo que entrou ou saiu do
+  banco depois da última carga da grade só entra na ordem se estiver no
+  resultado atual.
+- No ZIP, a ordem das entradas é a da tela; o Explorador de Arquivos lista os
+  arquivos por nome.
+
+**Pendências.**
+
+1. Aceite do proprietário no Windows (roteiro em
+   `Continuidade de Projeto/Continuidade de Projeto/ordem-da-tela-2026-12-22/LEIA-ME.md`).
+2. Continuam as pendências anteriores: `reasoning_content`, modo verboso do
+   registro de chamadas, `estado-leitura` dependente da hora local e a
+   corrida conhecida de `resumos-f6`.
+
+## Pedido anterior — 22/12/2026: copiar e exportar a seleção da Biblioteca (implementado; aguardando aceite do proprietário)
 
 Pedido do proprietário (22/12/2026): dois botões ao lado das ações da seleção,
 no mesmo padrão do botão dividido "Gerar resumos". **Copiar**: texto puro do
@@ -14,9 +90,9 @@ Markdown. **Exportar**: menu com Resumo (padrão) / Transcrição e um rádio
 TXT / MD; o formato marcado vira o padrão persistido (TXT inicial); escolher
 o conteúdo exporta, marcar o rádio não. 1 selecionado → arquivo único; mais
 de 1 → ZIP com um arquivo por vídeo. Vale a seleção inteira (inclusive o que
-está fora da tela e do filtro), na ordem dos IDs enviados; quem não tem o
-conteúdo é pulado e o resultado diz quantos entraram, quantos foram pulados
-e por quê. A SPEC é
+está fora da tela e do filtro; quem não tem o conteúdo é pulado e o resultado
+diz quantos entraram, quantos foram pulados e por quê. A ordem, que era a dos
+IDs enviados, passou a ser a da tela (ver o pedido vigente acima). A SPEC é
 [`specs/2026-12-22-copiar-exportar-selecao.md`](specs/2026-12-22-copiar-exportar-selecao.md).
 
 O texto do proprietário nomeia `arena/031ac07a-contextflow`; essa branch já

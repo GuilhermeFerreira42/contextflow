@@ -18,7 +18,12 @@
  * Quando o conjunto completo ainda não é conhecido (resultado maior que a
  * parte carregada) e há algo selecionado, os IDs são buscados uma vez por
  * consulta, em segundo plano, e o estado é refeito.
+ *
+ * A ordem de iteração do conjunto é a ordem de marcação. Para copiar e
+ * exportar vale outra ordem, a da tela (SPEC 2026-12-22-ordem-da-tela):
+ * `idsNaOrdemDaTela()` devolve a seleção na ordem em que a grade mostra.
  */
+import { ordenarPelaTela } from './ordem-da-tela.js';
 
 /** Parâmetros que não fazem parte do filtro (não mudam o conjunto de resultados). */
 const FORA_DO_FILTRO = ['limite', 'ordenacao', 'ordenacaoDirecao', 'cursor'];
@@ -51,6 +56,19 @@ export function criarSelecao({ api, aoMudar }) {
   async function buscarIds(parametros) {
     const p = new URLSearchParams(parametros);
     for (const nome of FORA_DO_FILTRO) p.delete(nome);
+    const resposta = await api(`/api/biblioteca/ids?${p}`);
+    const ids = Array.isArray(resposta?.ids) ? resposta.ids : [];
+    return { ids, total: Number(resposta?.total ?? ids.length) };
+  }
+
+  /**
+   * Busca os IDs da consulta na ordem da tela: os mesmos filtros, mais a
+   * ordenação da grade (que `buscarIds` deixa de fora porque não muda o
+   * conjunto). O motor devolve esses IDs na ordem da listagem.
+   */
+  async function buscarIdsOrdenados(parametros) {
+    const p = new URLSearchParams(parametros);
+    for (const nome of FORA_DO_FILTRO) if (nome !== 'ordenacao' && nome !== 'ordenacaoDirecao') p.delete(nome);
     const resposta = await api(`/api/biblioteca/ids?${p}`);
     const ids = Array.isArray(resposta?.ids) ? resposta.ids : [];
     return { ids, total: Number(resposta?.total ?? ids.length) };
@@ -180,6 +198,19 @@ export function criarSelecao({ api, aoMudar }) {
       if (mudou) notificar();
     },
     limpar() { if (selecionados.size) { selecionados.clear(); notificar(); } },
+    /**
+     * Os IDs selecionados na ordem da tela (SPEC 2026-12-22-ordem-da-tela):
+     * quem está no resultado atual entra na posição em que aparece na grade;
+     * quem ficou fora do filtro vai para o fim, na ordem em que foi marcado.
+     * Com menos de dois selecionados não há o que ordenar: nada é pedido ao
+     * motor. A seleção não é alterada.
+     */
+    async idsNaOrdemDaTela() {
+      const ids = [...selecionados];
+      if (ids.length < 2) return ids;
+      const { ids: daTela } = await buscarIdsOrdenados(filtroAtual);
+      return ordenarPelaTela(ids, daTela);
+    },
     carregando: () => carregandoTodos,
     definirConsulta,
     estadoCabecalho,

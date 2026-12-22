@@ -234,10 +234,16 @@ export function criarAplicacao(config: ConfigMotor, opcoes: OpcoesAplicacao = {}
     })
     /*
      * SPEC f7, item 1: IDs de todo o conjunto de resultados, com os MESMOS
-     * filtros da lista. Rota literal antes de `/api/biblioteca/:id` — o
-     * roteador casa por caminho, na ordem de registro.
+     * filtros da lista. SPEC 2026-12-22-ordem-da-tela: também a MESMA
+     * ordenação — os IDs saem na ordem em que a grade mostra. Rota literal
+     * antes de `/api/biblioteca/:id` — o roteador casa por caminho, na ordem
+     * de registro.
      */
-    .obter('/api/biblioteca/ids', ({ requisicao }) => biblioteca.listarIds(filtroDaConsulta(requisicao.consulta)))
+    .obter('/api/biblioteca/ids', ({ requisicao }) => biblioteca.listarIds({
+      ...filtroDaConsulta(requisicao.consulta),
+      ordenacao: requisicao.consulta.get('ordenacao') ?? undefined,
+      ordenacaoDirecao: requisicao.consulta.get('ordenacaoDirecao') ?? undefined,
+    }))
     /*
      * SPEC f8, fatia 1: posição de vídeos no conjunto filtrado e ordenado, com
      * o vídeo completo. É o que permite à Biblioteca inserir a linha nova no

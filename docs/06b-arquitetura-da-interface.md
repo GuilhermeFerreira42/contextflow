@@ -57,6 +57,7 @@ platform/src/interface/publico/
     ├── exportar-selecao.js     blocos, nomes de arquivo e mensagens da cópia e da exportação
     ├── zip.js                  ZIP armazenado (método 0), UTF-8 e CRC-32, sem dependência
     ├── menu-selecao.js         menu da seta de "Copiar" e "Exportar" (conteúdo e formato)
+    ├── ordem-da-tela.js        seleção na ordem da tela para copiar e exportar
     └── redimensionamento-colunas.js  divisórias de largura das colunas
 ```
 
@@ -482,7 +483,8 @@ sem seleção; tudo desativado durante uma operação; nenhum menu órfão).
   o formato só grava a preferência (`formatoExportacao` em
   `contextflow.biblioteca.visual`, TXT inicial) e não fecha o menu.
 - **Conteúdo**: uma leitura em lote (`POST /api/biblioteca/conteudo`, blocos de
-  5.000 IDs) da seleção inteira, na ordem dos IDs. Resumo = a versão exibida
+  5.000 IDs) da seleção inteira, na ordem da tela (SPEC
+  `2026-12-22-ordem-da-tela-na-selecao`, abaixo). Resumo = a versão exibida
   (fixada, senão a pronta mais recente); transcrição = segmentos na ordem, com
   o tempo legível (`[12:34]`, `[1:12:34]` acima de uma hora). Quem não tem o
   conteúdo é pulado e a linha de status diz quantos entraram, quantos foram
@@ -496,6 +498,33 @@ sem seleção; tudo desativado durante uma operação; nenhum menu órfão).
 - Nada é gerado, nenhum provedor é chamado, nenhuma versão muda; a seleção
   não é alterada; a falha da área de transferência nunca é mostrada como
   sucesso.
+
+### Ordem da tela na cópia e na exportação (SPEC `2026-12-22-ordem-da-tela-na-selecao`)
+
+A cópia e a exportação seguem a ordem em que a grade mostra os vídeos no
+momento do clique: filtro atual mais ordenação atual, inclusive as colunas
+calculadas ("Conteúdo do resumo", "Situação do resumo", "Resumo em") e o que
+ainda não foi carregado pela rolagem. Trocar a ordenação depois de marcar muda
+a ordem da cópia. Vídeo selecionado que o filtro esconde não está na tela: vai
+para o fim, na ordem em que foi marcado. Com menos de dois selecionados nada é
+pedido ao motor.
+
+- `ordem-da-tela.js` (puro, sem DOM): `ordenarPelaTela(selecionados,
+  idsDaTela)` devolve os selecionados na ordem da tela; quem não está em
+  `idsDaTela` vai para o fim, na ordem de entrada. Não altera as entradas.
+- `selecao-resultados.js`: `idsNaOrdemDaTela()` pede a
+  `GET /api/biblioteca/ids` os IDs do resultado atual com a ordenação da grade
+  e reordena a seleção. `buscarIds` continua tirando a ordenação, que não muda
+  o conjunto.
+- `biblioteca.js`: `copiarSelecao` e `exportarSelecao` obtêm os IDs ordenados
+  antes de ler o conteúdo; `lerConteudoDaSelecao(ids, tipo)` recebe os IDs
+  prontos. Se o pedido da ordem falhar, nada é copiado nem baixado e a linha
+  de status diz o motivo.
+- No motor, `listarIds` (SQLite e memória) devolve os IDs na mesma ordem de
+  `consultar`: `ordemDaListagem` é a fonte única do `ORDER BY` das duas
+  consultas. Sem `ordenacao`, vale o padrão da listagem
+  (`criado_em DESC, id ASC`). `ordenacao` e `ordenacaoDirecao` são validadas
+  em `listarIds` como na listagem.
 
 ## Árvore lateral
 

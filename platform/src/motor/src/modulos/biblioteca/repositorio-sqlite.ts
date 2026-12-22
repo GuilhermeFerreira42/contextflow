@@ -110,6 +110,18 @@ function expressaoDaOrdenacao(campo: string): { expressao: string; semTexto: str
   return { expressao, semTexto };
 }
 
+/**
+ * ORDER BY da listagem — fonte única para `consultar` e `listarIds` (SPEC
+ * 2026-12-22-ordem-da-tela): os IDs de "todos os resultados" precisam sair na
+ * MESMA ordem que a grade mostra, ou a cópia e a exportação não seguiriam a
+ * tela. Sem `ordenacao`, vale o padrão da listagem (`criado_em DESC, id ASC`).
+ */
+function ordemDaListagem(filtro: FiltroBiblioteca): string {
+  const { campo, direcao } = ordemBiblioteca(filtro);
+  const { expressao, semTexto } = expressaoDaOrdenacao(campo);
+  return `${semTexto ? `${semTexto} ASC, ` : ''}${expressao} ${direcao === 'asc' ? 'ASC' : 'DESC'}, ${campo === 'criado_em' ? '' : 'criado_em DESC, '}id ASC`;
+}
+
 export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
   private readonly db: Driver;
 
@@ -270,10 +282,11 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
     return { condicoes, params };
   }
 
+  /** IDs do conjunto filtrado, na ordem da listagem (`ordemDaListagem`). */
   async listarIds(filtro: FiltroBiblioteca): Promise<string[]> {
     const { condicoes, params } = this.#condicoes(filtro);
     const onde = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
-    const linhas = this.db.prepare(`SELECT id FROM videos ${onde}`).all(...params as never[]) as unknown as { id: string }[];
+    const linhas = this.db.prepare(`SELECT id FROM videos ${onde} ORDER BY ${ordemDaListagem(filtro)}`).all(...params as never[]) as unknown as { id: string }[];
     return linhas.map(l => l.id);
   }
 
@@ -362,7 +375,6 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
     const { campo, direcao } = ordemBiblioteca(filtro);
     // "Conteúdo do resumo" e "Resumo em" têm célula vazia: ela vai para o fim nas duas direções.
     const { expressao, semTexto } = expressaoDaOrdenacao(campo);
-    const direcaoSql = direcao === 'asc' ? 'ASC' : 'DESC';
     const comparador = direcao === 'asc' ? '>' : '<';
     if (cursor) {
       const referencia = this.db.prepare(`SELECT id,criado_em,${expressao} AS valor${semTexto ? `,${semTexto} AS sem_texto` : ''} FROM videos WHERE id=?`).get(cursor) as
@@ -382,11 +394,10 @@ export class RepositorioBibliotecaSqlite implements RepositorioBiblioteca {
       }
     }
     const onde = condicoes.length ? `WHERE ${condicoes.join(' AND ')}` : '';
-    const ordenacao = `${semTexto ? `${semTexto} ASC, ` : ''}${expressao} ${direcaoSql}, ${campo === 'criado_em' ? '' : 'criado_em DESC, '}id ASC`;
 
     // Pede limite+1 para saber se existe próxima página sem consulta extra.
     const linhas = this.db
-      .prepare(`SELECT ${COLUNAS} FROM videos ${onde} ORDER BY ${ordenacao} LIMIT ?`)
+      .prepare(`SELECT ${COLUNAS} FROM videos ${onde} ORDER BY ${ordemDaListagem(filtro)} LIMIT ?`)
       .all(...(params as never[]), limite + 1) as unknown as LinhaVideo[];
 
     const temMais = linhas.length > limite;

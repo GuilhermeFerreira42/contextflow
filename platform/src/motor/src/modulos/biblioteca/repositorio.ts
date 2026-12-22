@@ -114,6 +114,9 @@ export interface RepositorioBiblioteca {
    * É o que alimenta "Selecionar todos os resultados" (SPEC f7, item 1): a
    * seleção é feita por ID estável, não pelas linhas desenhadas. As MESMAS
    * condições de `consultar` decidem os dois conjuntos.
+   *
+   * SPEC 2026-12-22-ordem-da-tela: os IDs saem na MESMA ordem de `consultar`
+   * (mesmo filtro, mesma ordenação; sem `ordenacao`, o padrão da listagem).
    */
   listarIds(filtro: FiltroBiblioteca): Promise<string[]>;
   /**

@@ -1,6 +1,7 @@
 /**
  * Copiar e exportar a seleção da Biblioteca — SPEC
- * 2026-12-22-copiar-exportar-selecao.
+ * 2026-12-22-copiar-exportar-selecao. A ordem é a da tela — SPEC
+ * 2026-12-22-ordem-da-tela-na-selecao.
  *
  * App real (motor e interface no mesmo processo), dados descartáveis e Chromium
  * real. Os vídeos, as transcrições e os resumos entram direto nas tabelas; o
@@ -140,6 +141,15 @@ db.exec('COMMIT');
 const TOTAL = semeados.size;
 const COM_RESUMO = [...semeados.values()].filter((v) => v.resumo).length;
 const DO_BETA = [...semeados.values()].filter((v) => v.canal === 'canal-beta').length;
+
+/** Bloco de texto puro de cada vídeo com resumo, para conferir a ordem da cópia. */
+const BLOCOS = {
+  'ex-001': `Primeiro vídeo\n\n${PURO_001}`,
+  'ex-002': 'Segundo vídeo\n\nVersão fixada\n\nTexto da versão FIXADA.',
+  'ex-004': 'Quarto vídeo\n\nQuarto\n\nResumo do quarto vídeo.',
+  'ex-005': 'Aula 1: Introdução?\n\nAula um\n\nResumo da primeira aula.',
+  'ex-006': 'Aula 1: Introdução?\n\nAula um (bis)\n\nResumo da mesma aula, outro vídeo.',
+};
 
 const contar = (tabela) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${tabela}`).get().n);
 const TABELAS = ['videos', 'transcricoes', 'segmentos', 'resumos', 'resumos_versoes', 'resumos_selecoes', 'trabalhos', 'notificacoes'];
@@ -369,6 +379,54 @@ try {
     return vistos;
   };
 
+  /** Pedidos da ordem da tela durante uma ação: `GET /api/biblioteca/ids`. */
+  const pedidosDeOrdem = async (fn) => {
+    const vistos = [];
+    const ouvir = (r) => {
+      const url = new URL(r.url());
+      if (r.method() === 'GET' && url.pathname === '/api/biblioteca/ids') vistos.push(url.searchParams);
+    };
+    page.on('request', ouvir);
+    try { await fn(); } finally { page.off('request', ouvir); }
+    return vistos;
+  };
+
+  /**
+   * IDs na ordem em que a grade mostra: a listagem paginada do motor, com os
+   * mesmos filtros e a mesma ordenação. É a fonte independente da rota de IDs
+   * que a interface usa para ordenar a seleção.
+   */
+  const ordemDaListagem = async (parametros = {}) => {
+    const ids = [];
+    for (let cursor = null; ;) {
+      const q = new URLSearchParams({ ...parametros, limite: '500' });
+      if (cursor) q.set('cursor', cursor);
+      const pagina = await api(`/api/biblioteca?${q}`);
+      ids.push(...pagina.itens.map((v) => v.id));
+      cursor = pagina.proximoCursor;
+      if (!cursor) break;
+    }
+    return ids;
+  };
+
+  /** Campo e direção que a grade está usando, lidos do cabeçalho. */
+  const ordenacaoDaGrade = () => page.evaluate(() => {
+    const th = [...document.querySelectorAll('th[data-ordenacao]')].find((el) => el.getAttribute('aria-sort') !== 'none');
+    return { campo: th?.dataset.ordenacao ?? null, direcao: th?.getAttribute('aria-sort') === 'ascending' ? 'asc' : 'desc' };
+  });
+
+  /** Ordena a grade por uma coluna, espera a lista recarregar e devolve a ordem da listagem. */
+  const ordenarPor = async (campo, direcao) => {
+    await page.locator(`th[data-ordenacao="${campo}"] button`).click();
+    await page.waitForFunction(([c, d]) => {
+      const th = document.querySelector(`th[data-ordenacao="${c}"]`);
+      return th?.getAttribute('aria-sort') === (d === 'asc' ? 'ascending' : 'descending')
+        && document.querySelector('#biblioteca-viewport')?.getAttribute('aria-busy') === 'false';
+    }, [campo, direcao]);
+    await dormir(250);
+    return ordemDaListagem({ ordenacao: campo, ordenacaoDirecao: direcao });
+  };
+
   /** Quantos elementos foram criados durante a ação (prova de que não há renderização em lote). */
   const contarCreateElement = async (fn) => {
     await page.evaluate(() => {
@@ -435,11 +493,15 @@ try {
 
     // Clique principal: copia o resumo (padrão), sem abrir menu.
     await gravarAreaDeTransferencia('SENTINELA');
+    let pedidosDeIds = [];
     const pedidos = await pedidosDurante(async () => {
-      await page.locator('#copiar-selecao').click();
-      await esperarResultado('Copiado 1 vídeo.');
+      pedidosDeIds = await pedidosDeOrdem(async () => {
+        await page.locator('#copiar-selecao').click();
+        await esperarResultado('Copiado 1 vídeo.');
+      });
     });
     assert.equal(await lerAreaDeTransferencia(), `Primeiro vídeo\n\n${PURO_001}`);
+    assert.deepEqual(pedidosDeIds, [], 'com um selecionado não há o que ordenar: a ordem não é pedida');
     assert.equal(await menuVisivel('menu-copiar-biblioteca'), false);
     assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: ['ex-001'], tipo: 'resumo' } }], 'uma leitura em lote, só com o ID e o tipo');
     assert.equal(await contador(), `1 selecionados · ${TOTAL} resultados`, 'a seleção não é alterada');
@@ -576,9 +638,11 @@ try {
 
   /* ------------------------------------------------------------- 2. copiar */
 
-  await teste('Copiar resumo: texto puro de todos os selecionados, na ordem dos IDs enviados, cada bloco com o título; equivale ao "Copiar" da linha; pulados são contados', async () => {
+  await teste('Copiar resumo: texto puro de todos os selecionados, na ordem da tela (marcados de forma embaralhada), cada bloco com o título; equivale ao "Copiar" da linha; pulados são contados', async () => {
     await irParaBiblioteca(1440);
     const ids = ['ex-006', 'ex-001', 'ex-003', 'ex-002', 'ex-007'];
+    // A tela mostra do mais novo para o mais antigo: ex-007, ex-006, …, ex-001.
+    const naTela = ['ex-007', 'ex-006', 'ex-003', 'ex-002', 'ex-001'];
     await selecionarIds(ids);
     const antes = await retrato();
     await gravarAreaDeTransferencia('SENTINELA');
@@ -588,20 +652,21 @@ try {
         await page.locator('#copiar-selecao').click();
         await esperarResultado('Copiados 3 de 5 vídeos. 2 sem resumo foram pulados.');
       });
-      assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids, tipo: 'resumo' } }], 'uma única leitura em lote, na ordem da seleção');
+      assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: naTela, tipo: 'resumo' } }], 'uma única leitura em lote, na ordem da tela');
     });
     assert.equal(criados, 0, 'nenhum nó é criado para montar o texto puro');
+    assert.deepEqual(naTela, (await ordemDaListagem()).filter((id) => ids.includes(id)), 'a ordem esperada é a da listagem');
 
     const copiado = await lerAreaDeTransferencia();
     assert.equal(copiado, [
       'Aula 1: Introdução?',
       'Aula um (bis)',
       'Resumo da mesma aula, outro vídeo.',
-      'Primeiro vídeo',
-      PURO_001,
       'Segundo vídeo',
       'Versão fixada',
       'Texto da versão FIXADA.',
+      'Primeiro vídeo',
+      PURO_001,
     ].join('\n\n'), 'blocos separados por uma linha em branco; sem Markdown');
     assert.ok(!copiado.includes('##') && !copiado.includes('**') && !copiado.includes('```'), 'sem marcação');
     assert.ok(!copiado.includes('ex-0') && !copiado.includes('canal-') && !copiado.includes('http'), 'nenhum metadado além do título');
@@ -624,12 +689,13 @@ try {
     await page.waitForFunction(() => document.querySelector('tr[data-id="ex-002"] .copiar-resumo').dataset.estado === 'copiado');
     const daLinha = await lerAreaDeTransferencia();
     assert.equal(daLinha, 'Versão fixada\n\nTexto da versão FIXADA.');
-    assert.equal(copiado.split('\n\nSegundo vídeo\n\n')[1], daLinha, 'o bloco da seleção é o título + o texto que a linha copia');
+    assert.equal(copiado.split('\n\nSegundo vídeo\n\n')[1].split('\n\nPrimeiro vídeo\n\n')[0], daLinha, 'o bloco da seleção é o título + o texto que a linha copia');
   });
 
-  await teste('Copiar transcrição pelo menu: segmentos na ordem com tempo legível, sem metadado; pulados são contados', async () => {
+  await teste('Copiar transcrição pelo menu: segmentos na ordem com tempo legível, sem metadado, blocos na ordem da tela; pulados são contados', async () => {
     await irParaBiblioteca(1440);
     const ids = ['ex-001', 'ex-004', 'ex-007', 'ex-003', 'ex-002'];
+    const naTela = ['ex-007', 'ex-004', 'ex-003', 'ex-002', 'ex-001'];
     await selecionarIds(ids);
     const antes = await retrato();
     await gravarAreaDeTransferencia('SENTINELA');
@@ -639,18 +705,18 @@ try {
       await page.locator('#menu-copiar-biblioteca [data-conteudo="transcricao"]').click();
       await esperarResultado('Copiados 3 de 5 vídeos. 2 sem transcrição foram pulados.');
     });
-    assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids, tipo: 'transcricao' } }]);
+    assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: naTela, tipo: 'transcricao' } }]);
     assert.equal(await menuVisivel('menu-copiar-biblioteca'), false, 'escolher fecha o menu');
     assert.equal(await foco(), 'copiar-selecao-seta', 'e devolve o foco à seta');
 
     const copiado = await lerAreaDeTransferencia();
     assert.equal(copiado, [
-      'Primeiro vídeo',
-      TRANSCRICAO_001,
       'Terceiro vídeo',
       '[00:00] Terceiro vídeo, único trecho.',
       'Segundo vídeo',
       TRANSCRICAO_002,
+      'Primeiro vídeo',
+      TRANSCRICAO_001,
     ].join('\n\n'));
     assert.ok(copiado.includes('[12:34]') && copiado.includes('[1:12:35]'), 'tempo legível, com hora acima de 60 minutos');
     assert.ok(!copiado.includes('idioma') && !copiado.includes('manual') && !copiado.includes('http'), 'nenhum metadado além do título');
@@ -746,9 +812,9 @@ try {
       'Aula 1 Introdução - resumo.txt',
       'Aula 1 Introdução (2) - resumo.txt',
       'Primeiro vídeo - resumo.txt',
-    ], 'títulos com ":" e "?" são limpos; o repetido recebe (2)');
-    assert.equal(entradas[0].texto, 'Aula 1: Introdução?\n\nAula um\n\nResumo da primeira aula.\n');
-    assert.equal(entradas[1].texto, 'Aula 1: Introdução?\n\nAula um (bis)\n\nResumo da mesma aula, outro vídeo.\n');
+    ], 'entradas na ordem da tela (ex-006 antes de ex-005); títulos com ":" e "?" são limpos; o repetido recebe (2)');
+    assert.equal(entradas[0].texto, 'Aula 1: Introdução?\n\nAula um (bis)\n\nResumo da mesma aula, outro vídeo.\n');
+    assert.equal(entradas[1].texto, 'Aula 1: Introdução?\n\nAula um\n\nResumo da primeira aula.\n');
     assert.equal(entradas[2].texto, `Primeiro vídeo\n\n${PURO_001}\n`);
 
     const depois = await retrato();
@@ -767,18 +833,24 @@ try {
     assert.match(nome, /^contextflow-transcricoes-\d{8}-\d{4}\.zip$/, `nome do ZIP: ${nome}`);
     await esperarResultado(`Exportados 2 vídeos. Arquivo: ${nome}.`);
     const entradas = lerZip(bytes);
-    assert.deepEqual(entradas.map((e) => e.nome), ['Primeiro vídeo - transcricao.md', 'Segundo vídeo - transcricao.md']);
-    assert.equal(entradas[0].texto, `# Primeiro vídeo\n\n${TRANSCRICAO_001_MD}\n`);
-    assert.equal(entradas[1].texto, `# Segundo vídeo\n\n${TRANSCRICAO_002_MD}\n`);
+    assert.deepEqual(entradas.map((e) => e.nome), ['Segundo vídeo - transcricao.md', 'Primeiro vídeo - transcricao.md'], 'na ordem da tela');
+    assert.equal(entradas[0].texto, `# Segundo vídeo\n\n${TRANSCRICAO_002_MD}\n`);
+    assert.equal(entradas[1].texto, `# Primeiro vídeo\n\n${TRANSCRICAO_001_MD}\n`);
     await page.locator('#exportar-selecao-seta').click();
     await page.locator('#menu-exportar-biblioteca [data-formato="txt"]').click();
     await page.keyboard.press('Escape');
   });
 
-  await teste('Seleção inteira: o que está fora da tela e fora do filtro entra, na ordem dos IDs enviados, em uma única leitura', async () => {
+  await teste('Seleção inteira: o que está na tela entra na ordem da grade e o que o filtro esconde vai depois, na ordem de marcação, em uma única leitura', async () => {
     await irParaBiblioteca(1440);
-    await page.locator('#selecionar-visiveis').click();
+    // A ordem de marcação é a da resposta de "Selecionar todos os resultados".
+    const [respostaDeIds] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === '/api/biblioteca/ids'),
+      page.locator('#selecionar-visiveis').click(),
+    ]);
+    const marcados = (await respostaDeIds.json()).dados.ids;
     await esperarContador(TOTAL, TOTAL);
+    assert.equal(marcados.length, TOTAL);
     const desenhadas = await page.evaluate(() => document.querySelectorAll('#corpo-biblioteca tr[data-id]').length);
     assert.ok(desenhadas < TOTAL, `a seleção vai além das linhas desenhadas (${desenhadas} de ${TOTAL})`);
 
@@ -800,9 +872,16 @@ try {
     assert.equal(pedidos.length, 1, 'uma única leitura em lote');
     assert.equal(pedidos[0].corpo.ids.length, TOTAL, 'todos os IDs selecionados, inclusive os que o filtro esconde');
     assert.equal(pedidos[0].corpo.tipo, 'resumo');
+    // Esperado sem consultar a rota de IDs: os do Canal Beta na ordem da
+    // listagem e, depois, os de fora na ordem em que foram marcados.
+    const telaBeta = await ordemDaListagem({ canalId: 'canal-beta' });
+    assert.equal(telaBeta.length, DO_BETA);
+    const esperado = [...telaBeta, ...marcados.filter((id) => !telaBeta.includes(id))];
+    assert.deepEqual(pedidos[0].corpo.ids, esperado, 'na tela primeiro, na ordem da grade; os de fora depois, na ordem de marcação');
+    assert.equal(esperado[0], visiveis[0], 'o primeiro da tela é o primeiro do arquivo');
     const usados = new Set();
-    const esperados = pedidos[0].corpo.ids.filter((id) => semeados.get(id).resumo).map((id) => nomeEsperado(semeados.get(id).titulo, 'resumo', 'txt', usados));
-    assert.deepEqual(entradas.map((e) => e.nome), esperados, 'um arquivo por vídeo com conteúdo, na ordem dos IDs enviados');
+    const esperados = esperado.filter((id) => semeados.get(id).resumo).map((id) => nomeEsperado(semeados.get(id).titulo, 'resumo', 'txt', usados));
+    assert.deepEqual(entradas.map((e) => e.nome), esperados, 'um arquivo por vídeo com conteúdo, na ordem esperada');
     assert.ok(entradas.some((e) => e.nome.startsWith('Primeiro vídeo')), 'o vídeo fora do filtro está no ZIP');
     assert.equal(await contador(), `${TOTAL} selecionados · ${DO_BETA} resultados`);
     await page.locator('#limpar-filtros').click();
@@ -836,6 +915,145 @@ try {
     await esperarResultado('Nenhum dos 2 vídeos selecionados tem transcrição. Nada foi exportado.');
     await dormir(300);
     assert.equal(downloads.length, downloadsAntes, 'nenhum download');
+  });
+
+  /* -------------------------------------------------------- 3b. ordem da tela */
+
+  await teste('Ordem da tela: marcados de trás para a frente, a cópia sai de cima para baixo; trocar a ordenação depois de marcar muda a ordem', async () => {
+    await irParaBiblioteca(1440);
+    // A tela padrão mostra do mais novo para o mais antigo; a marcação é a inversa.
+    const ids = ['ex-001', 'ex-002', 'ex-004'];
+    await selecionarIds(ids);
+    const copiar = async (esperado) => {
+      const pedidos = await pedidosDurante(async () => {
+        await page.locator('#copiar-selecao').click();
+        await esperarResultado('Copiados 3 vídeos.');
+      });
+      assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: esperado, tipo: 'resumo' } }]);
+      assert.equal(await lerAreaDeTransferencia(), esperado.map((id) => BLOCOS[id]).join('\n\n'));
+      assert.equal(await contador(), `3 selecionados · ${TOTAL} resultados`, 'a seleção é preservada');
+    };
+    const padrao = (await ordemDaListagem()).filter((id) => ids.includes(id));
+    assert.deepEqual(padrao, ['ex-004', 'ex-002', 'ex-001']);
+    // As linhas desenhadas, na ordem da tela, são uma subsequência da ordem esperada.
+    const desenhadas = (await retrato()).ids.filter((id) => ids.includes(id));
+    assert.ok(desenhadas.length >= 2, 'pelo menos duas das linhas marcadas estão desenhadas');
+    assert.deepEqual(desenhadas, padrao.filter((id) => desenhadas.includes(id)));
+    await copiar(padrao);
+
+    // Ordenar por "Vídeo" depois de marcar: a cópia segue a tela nova.
+    const porTituloAsc = (await ordenarPor('titulo', 'asc')).filter((id) => ids.includes(id));
+    assert.deepEqual(porTituloAsc, ['ex-001', 'ex-004', 'ex-002']);
+    await copiar(porTituloAsc);
+    const porTituloDesc = (await ordenarPor('titulo', 'desc')).filter((id) => ids.includes(id));
+    assert.deepEqual(porTituloDesc, ['ex-002', 'ex-004', 'ex-001']);
+    await copiar(porTituloDesc);
+  });
+
+  await teste('Ordem da tela em coluna calculada: "Situação do resumo" e "Conteúdo do resumo" também decidem a ordem da cópia', async () => {
+    await irParaBiblioteca(1440);
+    const ids = ['ex-001', 'ex-003', 'ex-004', 'ex-007'];
+    await selecionarIds(ids);
+    const copiar = async (esperado) => {
+      let ordemPedida = [];
+      const pedidos = await pedidosDurante(async () => {
+        ordemPedida = await pedidosDeOrdem(async () => {
+          await page.locator('#copiar-selecao').click();
+          await esperarResultado('Copiados 2 de 4 vídeos. 2 sem resumo foram pulados.');
+        });
+      });
+      assert.equal(ordemPedida.length, 1, 'a ordem da tela é pedida uma vez');
+      assert.deepEqual(
+        { campo: ordemPedida[0].get('ordenacao'), direcao: ordemPedida[0].get('ordenacaoDirecao') },
+        await ordenacaoDaGrade(),
+        'a ordem é pedida com a ordenação que a grade está usando',
+      );
+      assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: esperado, tipo: 'resumo' } }]);
+      assert.equal(await lerAreaDeTransferencia(), esperado.filter((id) => BLOCOS[id]).map((id) => BLOCOS[id]).join('\n\n'));
+    };
+    const padrao = (await ordemDaListagem()).filter((id) => ids.includes(id));
+    const porSituacaoAsc = (await ordenarPor('resumo_estado', 'asc')).filter((id) => ids.includes(id));
+    await copiar(porSituacaoAsc);
+    const porSituacaoDesc = (await ordenarPor('resumo_estado', 'desc')).filter((id) => ids.includes(id));
+    await copiar(porSituacaoDesc);
+    assert.notDeepEqual(porSituacaoAsc, porSituacaoDesc, 'as duas direções se distinguem');
+    assert.ok(porSituacaoAsc.join() !== padrao.join() || porSituacaoDesc.join() !== padrao.join(), 'a coluna calculada muda a ordem');
+    const porConteudoAsc = (await ordenarPor('resumo', 'asc')).filter((id) => ids.includes(id));
+    assert.ok(porConteudoAsc.indexOf('ex-003') > porConteudoAsc.indexOf('ex-004'), 'sem resumo fica depois de quem tem');
+    await copiar(porConteudoAsc);
+    assert.equal(await contador(), `4 selecionados · ${TOTAL} resultados`, 'a seleção é preservada');
+  });
+
+  await teste('Fora do filtro: o que a tela não mostra entra depois do que ela mostra, na ordem em que foi marcado', async () => {
+    await irParaBiblioteca(1440);
+    await selecionarIds(['ex-001', 'ex-005']); // Canal Alfa, do mais antigo para o mais novo
+    await page.locator('#abrir-filtros').click();
+    await page.locator('#filtro-canal').selectOption('canal-beta');
+    await page.waitForFunction((n) => document.querySelector('#biblioteca-viewport')?.dataset.total === String(n) && document.querySelector('#biblioteca-viewport')?.getAttribute('aria-busy') === 'false', DO_BETA);
+    await dormir(250);
+    // Canal Beta, na ordem inversa da tela. A seleção já tem dois vídeos de
+    // fora do filtro: o contador só fecha em 4.
+    for (const id of ['ex-004', 'ex-006']) {
+      await irParaLinha(id);
+      await page.locator(`#corpo-biblioteca tr[data-id="${id}"] input[type="checkbox"]`).check();
+    }
+    await esperarContador(4, DO_BETA);
+    await dormir(150);
+    const naTela = (await ordemDaListagem({ canalId: 'canal-beta' })).filter((id) => ['ex-004', 'ex-006'].includes(id));
+    assert.deepEqual(naTela, ['ex-006', 'ex-004']);
+
+    const pedidos = await pedidosDurante(async () => {
+      await page.locator('#copiar-selecao').click();
+      await esperarResultado('Copiados 4 vídeos.');
+    });
+    // ex-005 vem antes de ex-001 na biblioteca, mas foi marcado depois: fora da tela vale a marcação.
+    assert.deepEqual(pedidos, [{ metodo: 'POST', corpo: { ids: ['ex-006', 'ex-004', 'ex-001', 'ex-005'], tipo: 'resumo' } }]);
+    assert.equal(await lerAreaDeTransferencia(), ['ex-006', 'ex-004', 'ex-001', 'ex-005'].map((id) => BLOCOS[id]).join('\n\n'));
+    assert.equal(await contador(), `4 selecionados · ${DO_BETA} resultados`, 'a seleção é preservada');
+    await page.locator('#limpar-filtros').click();
+    await page.waitForFunction((n) => document.querySelector('#biblioteca-viewport')?.dataset.total === String(n), TOTAL);
+    await limparSelecao();
+  });
+
+  await teste('Falha ao buscar a ordem: nada é copiado nem baixado, a linha diz o motivo, a seleção fica e os botões voltam', async () => {
+    await irParaBiblioteca(1440);
+    const downloadsAntes = downloads.length;
+    await selecionarIds(['ex-001', 'ex-002']);
+    await gravarAreaDeTransferencia('SENTINELA');
+
+    await page.route('**/api/biblioteca/ids*', (rota) => rota.fulfill({
+      status: 500, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, erro: { codigo: 'falha', mensagem: 'Falha simulada na ordem.' } }),
+    }));
+    const [resposta] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/biblioteca/ids'),
+      page.locator('#copiar-selecao').click(),
+    ]);
+    assert.equal(resposta.status(), 500);
+    await esperarResultado('Falha simulada na ordem.');
+    assert.equal(await lerAreaDeTransferencia(), 'SENTINELA');
+    assert.ok(!(await resultado()).includes('Copiado'), 'nenhum falso sucesso');
+    assert.equal(await contador(), `2 selecionados · ${TOTAL} resultados`, 'a seleção é preservada');
+    assert.equal(await page.locator('#copiar-selecao').isDisabled(), false, 'os botões voltam');
+
+    // Exportar: idem, nenhum download.
+    await page.locator('#exportar-selecao').click();
+    await esperarResultado('Falha simulada na ordem.');
+    await dormir(300);
+    assert.equal(downloads.length, downloadsAntes, 'nenhum download');
+    await page.unroute('**/api/biblioteca/ids*');
+
+    // Sem resposta do motor.
+    await page.route('**/api/biblioteca/ids*', (rota) => rota.abort('failed'));
+    await page.locator('#copiar-selecao').click();
+    await esperarResultado('o motor não respondeu');
+    await page.unroute('**/api/biblioteca/ids*');
+    assert.equal(await lerAreaDeTransferencia(), 'SENTINELA');
+
+    // Depois da falha, o caminho normal volta a funcionar, na ordem da tela.
+    await page.locator('#copiar-selecao').click();
+    await esperarResultado('Copiados 2 vídeos.');
+    assert.equal(await lerAreaDeTransferencia(), ['ex-002', 'ex-001'].map((id) => BLOCOS[id]).join('\n\n'));
   });
 
   /* ------------------------------------------------------------- 4. falhas */
@@ -890,7 +1108,7 @@ try {
     // Depois da falha, o caminho normal volta a funcionar.
     await page.locator('#copiar-selecao').click();
     await esperarResultado('Copiados 2 vídeos.');
-    assert.equal(await lerAreaDeTransferencia(), `Primeiro vídeo\n\n${PURO_001}\n\nSegundo vídeo\n\nVersão fixada\n\nTexto da versão FIXADA.`);
+    assert.equal(await lerAreaDeTransferencia(), ['ex-002', 'ex-001'].map((id) => BLOCOS[id]).join('\n\n'), 'na ordem da tela');
   });
 
   await teste('Ocupação: um clique só, botões desativados durante a operação, nenhum menu órfão', async () => {
@@ -1008,6 +1226,8 @@ try {
       assert.deepEqual(corpos.map((c) => c.ids.length), [5000, todos - 5000], 'dois blocos: 5.000 e o resto');
       assert.ok(corpos.every((c) => c.tipo === 'resumo'));
       assert.equal(new Set(corpos.flatMap((c) => c.ids)).size, todos, 'cada ID uma vez');
+      assert.equal(corpos[0].ids[0], 'ex-x5019', 'o bloco começa pelo primeiro da tela');
+      assert.deepEqual(corpos.flatMap((c) => c.ids), await ordemDaListagem(), 'os blocos seguem a ordem da tela, do primeiro ao último');
       const copiado = await lerAreaDeTransferencia();
       assert.equal(copiado.split('\n').filter((l) => l.startsWith('Vídeo extra ')).length, EXTRAS, 'todos os extras, inclusive os que estão fora da tela');
       assert.ok(copiado.includes('Vídeo extra 5019\n\nResumo do vídeo extra 5019.'));

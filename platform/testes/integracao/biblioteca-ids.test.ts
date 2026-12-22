@@ -118,6 +118,42 @@ test('a ordenação não muda o conjunto de IDs', async () => {
   assert.equal(a.corpo.dados.ids.length, TOTAL);
 });
 
+/*
+ * SPEC 2026-12-22-ordem-da-tela: a cópia e a exportação seguem a ordem da
+ * grade, e a grade é a listagem paginada. Os IDs de `/api/biblioteca/ids`
+ * precisam sair na MESMA ordem dela — em cada ordenação e direção, inclusive
+ * nas colunas calculadas —, ou a tela e o arquivo divergiriam.
+ */
+test('sem parâmetros, os IDs saem na ordem padrão da listagem', async () => {
+  const { status, corpo } = await pedir('/api/biblioteca/ids');
+  assert.equal(status, 200, `ids: ${JSON.stringify(corpo.erro)}`);
+  const paginado = await idsPaginados({});
+  assert.deepEqual(corpo.dados.ids, paginado.ids, 'mesma ordem da listagem');
+  assert.equal(corpo.dados.ids[0], paginado.ids[0], 'o primeiro da tela é o primeiro da lista');
+});
+
+for (const campo of ['criado_em', 'titulo', 'canal', 'duracao', 'estado', 'resumo', 'resumo_estado', 'resumo_em']) {
+  for (const direcao of ['asc', 'desc']) {
+    test(`IDs na ordem da listagem — ${campo} ${direcao}`, async () => {
+      const parametros = { ordenacao: campo, ordenacaoDirecao: direcao };
+      const { status, corpo } = await pedir(`/api/biblioteca/ids?${new URLSearchParams(parametros)}`);
+      assert.equal(status, 200, `ids: ${JSON.stringify(corpo.erro)}`);
+      const paginado = await idsPaginados(parametros);
+      assert.equal(corpo.dados.ids.length, paginado.ids.length, 'mesmo total da listagem');
+      assert.deepEqual(corpo.dados.ids, paginado.ids, 'mesma ordem da listagem paginada');
+    });
+  }
+}
+
+test('com filtro e ordenação, os IDs saem na ordem da listagem daquele recorte', async () => {
+  const parametros = { canalId: 'canal-beta', ordenacao: 'titulo', ordenacaoDirecao: 'desc' };
+  const { status, corpo } = await pedir(`/api/biblioteca/ids?${new URLSearchParams(parametros)}`);
+  assert.equal(status, 200, `ids: ${JSON.stringify(corpo.erro)}`);
+  const paginado = await idsPaginados(parametros);
+  assert.deepEqual(corpo.dados.ids, paginado.ids);
+  assert.ok(corpo.dados.ids.length > 0 && corpo.dados.ids.length < TOTAL, 'o recorte é menor que a biblioteca');
+});
+
 test('a rota literal não é capturada por /api/biblioteca/:id', async () => {
   const { corpo } = await pedir('/api/biblioteca/ids');
   assert.ok(Array.isArray(corpo.dados.ids), 'devolve lista de IDs, não um vídeo');
@@ -137,17 +173,33 @@ test('erros de validação são os mesmos da listagem', async () => {
     assert.equal((await pedir(caminho)).status, 422, caminho);
   }
   assert.equal((await pedir('/api/biblioteca/ids?estado=nao-existe')).status, 422);
+  // SPEC 2026-12-22-ordem-da-tela: a ordenação passou a valer para os IDs.
+  for (const caminho of ['/api/biblioteca/ids?ordenacao=inexistente', '/api/biblioteca?ordenacao=inexistente']) {
+    const { status, corpo } = await pedir(caminho);
+    assert.equal(status, 422, caminho);
+    assert.equal(corpo.erro?.mensagem, 'Ordenação inválida.');
+  }
+  for (const caminho of ['/api/biblioteca/ids?ordenacaoDirecao=diagonal', '/api/biblioteca?ordenacaoDirecao=diagonal']) {
+    const { status, corpo } = await pedir(caminho);
+    assert.equal(status, 422, caminho);
+    assert.equal(corpo.erro?.mensagem, 'Direção deve ser asc ou desc.');
+  }
+  assert.equal((await pedir('/api/biblioteca/ids?ordenacao=titulo')).status, 200, 'só o campo, direção padrão');
 });
 
-test('contrato do repositório em memória: listarIds devolve o conjunto de consultar', async () => {
+test('contrato do repositório em memória: listarIds devolve o conjunto na ordem de consultar', async () => {
   const repo = new RepositorioBibliotecaMemoria();
   for (let i = 0; i < 40; i++) await repo.inserir(video(i));
   const filtro: FiltroBiblioteca = { canalId: 'canal-alfa', busca: 'Vídeo 0' };
   const pagina = await repo.consultar({ filtro, cursor: null, limite: 7 });
   const ids = await repo.listarIds(filtro);
   assert.equal(ids.length, pagina.total);
-  assert.deepEqual([...ids].sort(), pagina.itens.map(v => v.id).sort());
-  assert.deepEqual(await repo.listarIds({}), (await repo.consultar({ filtro: {}, cursor: null, limite: 500 })).itens.map(v => v.id).sort());
+  assert.deepEqual(ids.slice(0, 7), pagina.itens.map(v => v.id), 'os primeiros são os da primeira página, na ordem');
+  const todos = async (f: FiltroBiblioteca) => (await repo.consultar({ filtro: f, cursor: null, limite: 500 })).itens.map(v => v.id);
+  assert.deepEqual(ids, await todos(filtro));
+  assert.deepEqual(await repo.listarIds({}), await todos({}), 'sem filtro, o padrão da listagem');
+  const porTitulo: FiltroBiblioteca = { ordenacao: 'titulo', ordenacaoDirecao: 'asc' };
+  assert.deepEqual(await repo.listarIds(porTitulo), await todos(porTitulo), 'com ordenação');
 });
 
 test.after(async () => {

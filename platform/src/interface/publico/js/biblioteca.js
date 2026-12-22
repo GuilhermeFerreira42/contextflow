@@ -2300,12 +2300,11 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
   /**
    * SPEC 2026-12-22: leitura em lote do conteúdo da seleção. Os IDs são os da
-   * seleção inteira, na ordem em que ela foi feita (inclusive o que está fora
-   * da tela e do filtro), em blocos de 5.000 — o teto do motor. Até 5.000
-   * selecionados, uma única requisição.
+   * seleção inteira (inclusive o que está fora da tela e do filtro), na ordem
+   * da tela, em blocos de 5.000 — o teto do motor. Até 5.000 selecionados,
+   * uma única requisição.
    */
-  async function lerConteudoDaSelecao(tipo) {
-    const ids = [...selecionados];
+  async function lerConteudoDaSelecao(ids, tipo) {
     const itens = [];
     for (let inicio = 0; inicio < ids.length; inicio += BLOCO_LOTE) {
       const resposta = await api('/api/biblioteca/conteudo', {
@@ -2334,13 +2333,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
   /**
    * Copia o texto puro do resumo (padrão) ou da transcrição de toda a
-   * seleção. Sem Markdown; cada bloco começa com o título e os blocos são
-   * separados por uma linha em branco. A seleção não é alterada; a falha da
-   * área de transferência nunca é mostrada como sucesso.
+   * seleção, na ordem da tela. Sem Markdown; cada bloco começa com o título e
+   * os blocos são separados por uma linha em branco. A seleção não é
+   * alterada; a falha da área de transferência nunca é mostrada como sucesso.
    */
   async function copiarSelecao(tipo) {
-    const ids = [...selecionados];
-    if (ocupado || !ids.length) return;
+    if (ocupado || !selecionados.size) return;
     // O menu devolve o foco à seta antes de agir; se a operação desativar o
     // botão, o foco é devolvido a ele quando ela terminar.
     const foco = document.activeElement;
@@ -2350,7 +2348,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const linha = $('#resultado-biblioteca');
     linha.textContent = 'Copiando…';
     try {
-      const itens = await lerConteudoDaSelecao(tipo);
+      // SPEC 2026-12-22-ordem-da-tela: a seleção inteira, na ordem da grade.
+      const ids = await selecao.idsNaOrdemDaTela();
+      const itens = await lerConteudoDaSelecao(ids, tipo);
       const incluidos = itensComConteudo(itens, tipo);
       if (!incluidos.length) {
         linha.textContent = mensagemDeResultado({ acao: 'copiar', tipo, total: ids.length, incluidos: 0 });
@@ -2376,13 +2376,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   /**
-   * Exporta o resumo (padrão) ou a transcrição da seleção, no formato
-   * marcado no menu (TXT ou MD). Com 1 vídeo selecionado, um arquivo único;
-   * com mais de 1, um ZIP com um arquivo por vídeo que tem conteúdo.
+   * Exporta o resumo (padrão) ou a transcrição da seleção, na ordem da tela e
+   * no formato marcado no menu (TXT ou MD). Com 1 vídeo selecionado, um
+   * arquivo único; com mais de 1, um ZIP com um arquivo por vídeo que tem
+   * conteúdo.
    */
   async function exportarSelecao(tipo) {
-    const ids = [...selecionados];
-    if (ocupado || !ids.length) return;
+    if (ocupado || !selecionados.size) return;
     const foco = document.activeElement;
     const devolverFoco = foco === $('#exportar-selecao') || foco === $('#exportar-selecao-seta');
     ocupado = true;
@@ -2390,7 +2390,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const linha = $('#resultado-biblioteca');
     linha.textContent = 'Exportando…';
     try {
-      const itens = await lerConteudoDaSelecao(tipo);
+      // SPEC 2026-12-22-ordem-da-tela: a seleção inteira, na ordem da grade.
+      const ids = await selecao.idsNaOrdemDaTela();
+      const itens = await lerConteudoDaSelecao(ids, tipo);
       const incluidos = itensComConteudo(itens, tipo);
       if (!incluidos.length) {
         linha.textContent = mensagemDeResultado({ acao: 'exportar', tipo, total: ids.length, incluidos: 0 });

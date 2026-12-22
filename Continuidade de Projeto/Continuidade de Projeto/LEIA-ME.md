@@ -1,4 +1,61 @@
-# Retomada vigente — copiar e exportar a seleção da Biblioteca — 22/12/2026
+# Retomada vigente — ordem da tela na cópia e na exportação — 22/12/2026
+
+Última mudança de código: este commit (motor: `GET /api/biblioteca/ids` na
+ordem da listagem; interface: `ordem-da-tela.js` e `idsNaOrdemDaTela`; 28
+testes). Branch `arena/149091ac-contextflow`, criada a partir de `c90f8ad`
+(merge da PR #4); sem PR. A SPEC é
+[`docs/specs/2026-12-22-ordem-da-tela-na-selecao.md`](../../docs/specs/2026-12-22-ordem-da-tela-na-selecao.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (22/12/2026): a cópia e a exportação da seleção devem
+seguir **a ordem da tela** — a ordem em que os vídeos aparecem na grade
+quando ele clica, com a ordenação que a grade está usando. Trocar a ordenação
+depois de marcar muda a ordem da cópia. Vídeo selecionado que o filtro
+esconde não está na tela: vai para o fim, na ordem em que foi marcado. Com
+menos de dois selecionados nada é pedido ao motor; se o pedido da ordem
+falhar, nada é copiado nem baixado e a linha de status diz o motivo.
+
+O que existe: no motor, `listarIds` (SQLite e memória) devolve os IDs na
+mesma ordem de `consultar` (`ordemDaListagem`, fonte única do `ORDER BY`),
+com `ordenacao` e `ordenacaoDirecao` validadas; na interface,
+`ordem-da-tela.js` (puro), `idsNaOrdemDaTela()` em `selecao-resultados.js` e
+`copiarSelecao`/`exportarSelecao` em `biblioteca.js` enviando os IDs na ordem
+da tela.
+
+Validação no código deste commit: `npm run typecheck` 0; `npm test` 574/574
+(28 testes novos); `npm run verificar` "TUDO OK"; `npm run build` OK; `npm run
+test:e2e:exportar-selecao` 20/20; `npm run test:e2e:selecao-resultados` 15/15;
+`npm run test:e2e:barra-e-leitura` 21/21. Rodada completa de regressão: 25
+suítes Playwright (256 cenários) e o runner CDP (57), 0 falhas, com
+`TZ=America/Sao_Paulo`.
+
+Pendências: (1) aceite do proprietário no Windows, com o roteiro abaixo; (2)
+as pendências anteriores continuam — `reasoning_content`, modo verboso do
+registro de chamadas, `estado-leitura` dependente da hora local e a corrida
+conhecida de `resumos-f6` no cenário "Repetir pelo cartão".
+
+Roteiro de homologação no Windows (Prompt de Comando, em `platform`):
+
+1. `git pull` e `npm run dev`.
+2. Na Biblioteca, marcar três vídeos de baixo para cima (o último da tela
+   primeiro) e clicar em **Copiar**: colar em um editor de texto mostra os
+   blocos na ordem de cima para baixo da tela.
+3. Com os mesmos vídeos marcados, clicar no cabeçalho "Vídeo" (ordena por
+   título) e clicar em **Copiar** de novo: os blocos saem na ordem nova e a
+   seleção continua a mesma.
+4. Ordenar por "Situação do resumo" e copiar: a ordem segue a coluna.
+5. Marcar um vídeo, filtrar por um canal que não o mostra e marcar outro:
+   **Copiar** traz primeiro o que está na tela e depois o que ficou fora.
+6. **Exportar** com vários: os arquivos dentro do ZIP seguem a ordem da tela
+   (o Explorador de Arquivos lista por nome).
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/ordem-da-tela-2026-12-22/`.
+
+---
+
+# Retomada anterior — copiar e exportar a seleção da Biblioteca — 22/12/2026
 
 Última mudança de código: este commit (motor: leitura em lote do conteúdo da
 seleção; interface: botões "Copiar" e "Exportar", menus, texto puro sem DOM,
@@ -14,9 +71,9 @@ resumo (padrão) ou da transcrição de todos os selecionados, cada bloco com o
 título e separado por uma linha em branco. "Exportar" oferece Resumo /
 Transcrição e um rádio TXT / MD (o marcado vira o padrão persistido; marcar
 não exporta); 1 selecionado gera um arquivo, mais de 1 geram um ZIP com um
-arquivo por vídeo. Vale a seleção inteira, na ordem dos IDs; quem não tem o
-conteúdo é pulado e o resultado diz quantos entraram, quantos foram pulados e
-por quê.
+arquivo por vídeo. Vale a seleção inteira; quem não tem o conteúdo é pulado e
+o resultado diz quantos entraram, quantos foram pulados e por quê. A ordem,
+que era a dos IDs, passou a ser a da tela (ver a retomada vigente acima).
 
 O que existe: `POST /api/biblioteca/conteudo` (só leitura, teto de 5.000 IDs
 por requisição); `porVideos` nos repositórios de resumos e de transcrições e
