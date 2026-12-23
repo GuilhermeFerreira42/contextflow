@@ -4,7 +4,57 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
+## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 1 com checkpoint local; fatias 2–4 aguardam autorização)
+
+Pedido do proprietário, em quatro fatias e com commits separados:
+
+1. vídeos das coleções expandidas na lateral, atualizados sem F5;
+2. filtro exclusivo da lateral, preservando `#busca`;
+3. menu de contexto reutilizável na Biblioteca e na lateral;
+4. modo `grade`, reutilizando lista, paginação, filtros e seleção.
+
+SPECs: [fatia 1](specs/2026-12-23-colecoes-lateral-videos.md),
+[fatia 2](specs/2026-12-23-filtro-exclusivo-lateral.md),
+[fatia 3](specs/2026-12-23-menu-contexto.md) e
+[fatia 4](specs/2026-12-23-modo-grade.md). Branch
+`arena/149091ac-contextflow`, sobre `c9320a7`; checkpoint local da fatia 1
+criado. Sem PR, sem merge e sem push não autorizado.
+
+### Fatia 1 — vídeos expandidos das coleções (implementada; aceite humano pendente)
+
+`sincronizarColecoes()` agora pede `arvoreUI.carregar({recarregarColecoes: true})`.
+Depois dos metadados, somente os nós de coleção com `aberto: true` são
+invalidados e relidos; nós recolhidos preservam cache e não geram requisição.
+Entradas de coleções excluídas são descartadas, e uma resposta de uma carga
+substituída não repõe dados obsoletos. A lista mostra "Carregando vídeos…"
+durante a recarga. Não há mudança no motor, rotas ou modelo de dados.
+
+Arquivos: `arvore-organizacao.js`, `aplicacao.js`, `linhas-provisorias.js`,
+a suíte `sincronizacao-colecoes.mjs` e a SPEC da fatia 1. A suíte foi estendida
+de 10 para 12 cenários, incluindo adicionar, retirar, esvaziar, nó recolhido,
+exclusão e resposta atrasada.
+
+**Validação técnica** (Chromium real, Linux, dados descartáveis):
+
+- `node --check` nos módulos e na suíte: aprovado; `npm run typecheck`: 0;
+  `npm test`: 574/574, 0 ignorados; `npm run build`: OK; `npm run verificar`:
+  "TUDO OK".
+- `npm run test:e2e:sincronizacao-colecoes`: 12/12, sem F5 e sem exceção de
+  JavaScript. Antes da correção, os cenários de lista expandida falhavam.
+- Regressão completa, primeira rodada: 26 de 27 suítes passaram;
+  `resultado-importacao` ficou 7/8 e passou 8/8 na repetição isolada.
+- Regressão completa, segunda rodada: 26 de 27 passaram; `resumos` ficou 8/9 e
+  passou 9/9 na repetição isolada. `resultado-importacao` passou 8/8 nessa
+  rodada. As duas falhas são as instabilidades já documentadas; não foi
+  obtida uma rodada completa sem nenhuma falha intermitente.
+
+**Pendências.** O checkpoint local da fatia 1 foi criado. As fatias 2, 3 e 4
+não foram implementadas e aguardam autorização para serem iniciadas. O aceite
+do proprietário no Windows continua pendente; não há homologação declarada.
+Próxima ação: aguardar autorização para a fatia 2; não fazer push sem
+autorização.
+
+## Pedido anterior — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
 
 Pedido do proprietário (23/12/2026): "As coleções não ficam sincronizadas
 entre os módulos da interface sem recarregar a página (F5)." A SPEC é

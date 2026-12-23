@@ -89,6 +89,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
     const atual = videos.get(chave) ?? { itens: [], total: 0, cursor: null, carregando: false, aberto: false };
     if (atual.carregando) return;
     atual.carregando = true;
+    delete atual.erro;
     videos.set(chave, atual);
     try {
       const filtro = filtroDoGrupo(grupo, item);
@@ -103,16 +104,52 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
       if (filtro.fim) params.set('importadoAte', filtro.fim);
       if (mais && atual.cursor) params.set('cursor', atual.cursor);
       const pagina = await api(`/api/biblioteca?${params}`);
+      // A invalidação substitui o estado da entrada. Uma resposta da carga
+      // antiga não pode alterar o estado novo nem redesenhar dados obsoletos.
+      if (videos.get(chave) !== atual) return;
       atual.itens = mais ? [...atual.itens, ...pagina.itens] : pagina.itens;
       atual.total = pagina.total;
       atual.cursor = pagina.proximoCursor ?? null;
     } catch (erro) {
-      atual.erro = erro.message;
+      if (videos.get(chave) === atual) atual.erro = erro.message;
     } finally {
-      atual.carregando = false;
-      atual.aberto = true;
-      pintar();
+      if (videos.get(chave) === atual) {
+        atual.carregando = false;
+        atual.aberto = true;
+        pintar();
+      }
     }
+  }
+
+  /**
+   * Invalida somente os nós expandidos de um grupo. Os nós recolhidos mantêm
+   * o cache e não geram requisição; entradas de nós que já não existem são
+   * descartadas. O estado novo começa aberto para não "fechar" a lista durante
+   * a recarga e a resposta antiga fica isolada pela identidade do objeto.
+   */
+  function invalidarVideosDoGrupo(grupo) {
+    const itens = dados[grupo] ?? [];
+    const existentes = new Map(itens.map(item => [chaveDe(grupo, item), item]));
+    const expandidos = [];
+    for (const [chave, estado] of [...videos.entries()]) {
+      if (!chave.startsWith(`${grupo}:`)) continue;
+      const item = existentes.get(chave);
+      if (!item) {
+        videos.delete(chave);
+        continue;
+      }
+      if (!estado.aberto) continue;
+      videos.delete(chave);
+      videos.set(chave, { itens: [], total: 0, cursor: null, carregando: false, aberto: true });
+      expandidos.push(item);
+    }
+    pintar();
+    return expandidos;
+  }
+
+  async function recarregarVideosDoGrupo(grupo) {
+    const expandidos = invalidarVideosDoGrupo(grupo);
+    await Promise.all(expandidos.map(item => carregarVideos(grupo, item)));
   }
 
   /** Lista de vídeos de um nó, com "carregar mais" e marcação de estado. */
@@ -126,6 +163,10 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
     }
     if (estado.erro) {
       caixa.append(el('span', { classe: 'no-arvore no-vazio', texto: estado.erro }));
+      return caixa;
+    }
+    if (estado.carregando && !estado.itens.length) {
+      caixa.append(el('span', { classe: 'no-arvore no-vazio', texto: 'Carregando vídeos…' }));
       return caixa;
     }
     if (!estado.itens.length) {
@@ -419,7 +460,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
    */
   async function atualizarAposAlteracao(vinculos) {
     if (aoAlterarColecoes) await aoAlterarColecoes(vinculos ? { vinculos: true } : undefined);
-    else await carregar();
+    else await carregar({ recarregarColecoes: true });
   }
 
   /**
@@ -545,7 +586,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
     pintarSelecao();
   }
 
-  async function carregar() {
+  async function carregar({ recarregarColecoes = false } = {}) {
     try {
       const [canais, playlists, colecoes, meses, biblioteca] = await Promise.all([
         api('/api/biblioteca/canais'),
@@ -562,7 +603,8 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
         colecoes: colecoes.itens ?? [],
       };
       totalVideos = biblioteca.total ?? 0;
-      pintar();
+      if (recarregarColecoes) await recarregarVideosDoGrupo('colecoes');
+      else pintar();
     } catch (erro) {
       alvo.replaceChildren(el('p', { classe: 'no-arvore', texto: 'Não foi possível carregar a organização.', title: erro.message }));
     }

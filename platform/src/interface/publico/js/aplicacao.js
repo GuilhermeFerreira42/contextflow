@@ -185,7 +185,7 @@ async function carregarBiblioteca() {
 async function sincronizarColecoes({ vinculos = false } = {}) {
   await Promise.all([
     bibliotecaUI.carregarOpcoes(),
-    arvoreUI.carregar(),
+    arvoreUI.carregar({ recarregarColecoes: true }),
     adicionarLinkUI.atualizarColecoes(),
   ]);
   if (vinculos) await bibliotecaUI.carregar();

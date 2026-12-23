@@ -77,6 +77,17 @@ try {
   // (`history.replaceState` ao abrir a tela) não é recarregamento.
   let carregamentos = 0;
   page.on('load', () => { carregamentos++; });
+  const pedidosDeColecao = [];
+  page.on('request', req => {
+    const url = new URL(req.url());
+    if (url.pathname === '/api/biblioteca' && url.searchParams.has('colecaoId')) {
+      pedidosDeColecao.push({
+        id: url.searchParams.get('colecaoId'),
+        limite: url.searchParams.get('limite'),
+        cursor: url.searchParams.get('cursor'),
+      });
+    }
+  });
 
   /* ---------------------------------------------------------- utilidades */
 
@@ -173,6 +184,54 @@ try {
   const clicarNoNaArvore = async id => {
     await abrirGrupoColecoes();
     await page.locator(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`).click();
+  };
+
+  const linhaDaColecao = id => page.locator(`#arvore-grupos .no-linha:has(.no-arvore[data-grupo="colecoes"][data-valor="${id}"])`);
+  const contarPedidos = id => pedidosDeColecao.filter(p => p.id === id).length;
+
+  /** A lista de vídeos é o irmão seguinte da linha do nó, sem outro cache. */
+  const titulosDaColecao = id => page.evaluate(id => {
+    const no = document.querySelector(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`);
+    const lista = no?.closest('.no-linha')?.nextElementSibling;
+    if (!lista?.classList.contains('arvore-videos')) return null;
+    return [...lista.querySelectorAll('.no-video .rotulo-no')].map(n => n.textContent);
+  }, id);
+
+  const listaDaColecaoExiste = id => page.evaluate(id => {
+    const no = document.querySelector(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`);
+    return Boolean(no?.closest('.no-linha')?.nextElementSibling?.classList.contains('arvore-videos'));
+  }, id);
+
+  const esperarLista = async (id, esperados) => {
+    await page.waitForFunction(([id, esperados]) => {
+      const no = document.querySelector(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`);
+      const lista = no?.closest('.no-linha')?.nextElementSibling;
+      if (!lista?.classList.contains('arvore-videos')) return false;
+      const titulos = [...lista.querySelectorAll('.no-video .rotulo-no')].map(n => n.textContent);
+      if (!esperados.length) return !titulos.length && lista.textContent.includes('nenhum vídeo');
+      return JSON.stringify(titulos.sort()) === JSON.stringify([...esperados].sort());
+    }, [id, esperados]);
+  };
+
+  const expandirVideos = async id => {
+    await abrirGrupoColecoes();
+    const botao = linhaDaColecao(id).locator('.botao-expandir-no');
+    if (await botao.getAttribute('aria-expanded') !== 'true') await botao.click();
+    await page.waitForFunction(id => {
+      const no = document.querySelector(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`);
+      return no?.closest('.no-linha')?.querySelector('.botao-expandir-no')?.getAttribute('aria-expanded') === 'true'
+        && no.closest('.no-linha')?.nextElementSibling?.classList.contains('arvore-videos');
+    }, id);
+  };
+
+  const recolherVideos = async id => {
+    const botao = linhaDaColecao(id).locator('.botao-expandir-no');
+    if (await botao.getAttribute('aria-expanded') === 'true') await botao.click();
+    await page.waitForFunction(id => {
+      const no = document.querySelector(`#arvore-grupos .no-arvore[data-grupo="colecoes"][data-valor="${id}"]`);
+      return no?.closest('.no-linha')?.querySelector('.botao-expandir-no')?.getAttribute('aria-expanded') === 'false'
+        && !no.closest('.no-linha')?.nextElementSibling?.classList.contains('arvore-videos');
+    }, id);
   };
 
   /** Id de uma coleção pelo rótulo do nó (só nós de coleção, não os vídeos). */
@@ -307,14 +366,17 @@ try {
     await esperarTotal(TOTAL);
   });
 
-  await teste('Adicionar vídeos: contagem igual na árvore e no bloco "Coleções"', async () => {
+  await teste('Adicionar vídeos: contagem e lista expandida acompanham sem F5', async () => {
     const id = await criarNaArvore('Dos vídeos');
     await conferir(id, { rotulo: 'Dos vídeos', contagem: 0 });
     await voltarParaTudo();
+    await expandirVideos(id);
+    await esperarLista(id, []);
     for (const video of dados.slice(0, 3)) await marcar(video.id);
     await esperarContador(3, TOTAL);
     await adicionarSelecionados(id, 3);
     await conferir(id, { rotulo: 'Dos vídeos', contagem: 3 });
+    await esperarLista(id, ['Vídeo 000', 'Vídeo 001', 'Vídeo 002']);
     assert.match(await subLinha('sc-000'), /1 coleção/, 'a linha mostra o vínculo');
     assert.match(await subLinha('sc-003'), /^c0000000003$/, 'quem ficou de fora não mostra coleção');
     await limparSelecao(TOTAL);
@@ -325,10 +387,12 @@ try {
     await filtrarPorColecao(id, 3);
     await marcar('sc-000');
     await esperarContador(1, 3);
+    await esperarLista(id, ['Vídeo 000', 'Vídeo 001', 'Vídeo 002']);
     await abrirColecoes();
     await page.locator('#desvincular-colecao').click();
     await esperarResultado('1 IDs processados');
     await conferir(id, { rotulo: 'Dos vídeos', contagem: 2 });
+    await esperarLista(id, ['Vídeo 001', 'Vídeo 002']);
     await esperarTotal(2);
     assert.equal(await page.locator('#corpo-biblioteca tr[data-id="sc-000"]').count(), 0, 'o vídeo retirado sai da lista filtrada');
   });
@@ -339,6 +403,7 @@ try {
     assert.equal(dialogo.tipo, 'confirm');
     assert.match(dialogo.mensagem, /Os 2 vídeos saem da coleção/);
     await conferir(id, { rotulo: 'Dos vídeos', contagem: 0 });
+    await esperarLista(id, []);
     await esperarTotal(0);
     const r = await retrato();
     assert.equal(r.filtroValor, id, 'a coleção continua existindo: o filtro fica');
@@ -363,6 +428,8 @@ try {
 
     await clicarNoNaArvore(id);
     await esperarTotal(2);
+    await esperarLista(id, ['Vídeo 006', 'Vídeo 007']);
+    const pedidosAntesExclusao = contarPedidos(id);
     const antes = await retrato();
     assert.equal(antes.filtroValor, id, 'o nó da árvore filtra a lista');
     assert.equal(antes.arvore[id].ativo, true, 'o nó fica marcado');
@@ -379,6 +446,7 @@ try {
     assert.equal(r.modalValor, '', 'destino da janela limpo');
     assert.equal(r.ativos, 0, 'nenhum nó marcado');
     assert.equal(r.total, TOTAL, 'a lista volta a mostrar tudo');
+    assert.equal(contarPedidos(id), pedidosAntesExclusao, 'a coleção excluída não é relida');
     assert.doesNotMatch(await subLinha('sc-006'), /coleção/, 'a linha não mostra mais o vínculo');
     await page.screenshot({ path: join(evidencia, 'sincronizacao-colecoes-04-excluida.png') });
   });
@@ -405,6 +473,90 @@ try {
     assert.equal(r.filtroValor, '', 'o filtro que ficou sem coleção cai para "Todas"');
     assert.equal(r.total, TOTAL);
     assert.equal(r.ativos, 0);
+  });
+
+  await teste('Nó recolhido preserva o cache e não faz requisição ao mudar vínculos', async () => {
+    const id = await criarNaArvore('Recolhida');
+    await conferir(id, { rotulo: 'Recolhida', contagem: 0 });
+    await voltarParaTudo();
+    await expandirVideos(id);
+    await esperarLista(id, []);
+    await recolherVideos(id);
+    const pedidosAntes = contarPedidos(id);
+
+    await marcar(dados[9].id);
+    await esperarContador(1, TOTAL);
+    await adicionarSelecionados(id, 1);
+    await conferir(id, { rotulo: 'Recolhida', contagem: 1 });
+    assert.equal(contarPedidos(id), pedidosAntes, 'nenhuma leitura para o nó recolhido');
+    assert.equal(await listaDaColecaoExiste(id), false, 'a lista continua fechada');
+    await limparSelecao(TOTAL);
+  });
+
+  await teste('Resposta atrasada não repõe a lista depois de uma nova invalidação', async () => {
+    const id = await criarNaArvore('Corrida da lista');
+    await conferir(id, { rotulo: 'Corrida da lista', contagem: 0 });
+    await voltarParaTudo();
+    for (const video of dados.slice(0, 2)) await marcar(video.id);
+    await esperarContador(2, TOTAL);
+    await adicionarSelecionados(id, 2);
+    await conferir(id, { rotulo: 'Corrida da lista', contagem: 2 });
+    await limparSelecao(TOTAL);
+    await expandirVideos(id);
+    await esperarLista(id, ['Vídeo 000', 'Vídeo 001']);
+
+    let liberar;
+    const liberacao = new Promise(resolve => { liberar = resolve; });
+    let avisarRetida;
+    const retida = new Promise(resolve => { avisarRetida = resolve; });
+    let avisarConcluida;
+    const concluida = new Promise(resolve => { avisarConcluida = resolve; });
+    let requisicaoAntiga;
+    let pedidos = 0;
+    const rota = '**/api/biblioteca?*';
+    await page.route(rota, async route => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('colecaoId') !== id || url.searchParams.get('limite') !== '50') {
+        await route.continue();
+        return;
+      }
+      pedidos++;
+      if (pedidos > 1) {
+        await route.continue();
+        return;
+      }
+      requisicaoAntiga = route.request();
+      const resposta = await route.fetch();
+      const corpo = await resposta.body();
+      avisarRetida();
+      await liberacao;
+      await route.fulfill({ status: resposta.status(), headers: resposta.headers(), body: corpo });
+      avisarConcluida();
+    });
+
+    try {
+      await marcar(dados[2].id);
+      await esperarContador(1, TOTAL);
+      await adicionarSelecionados(id, 1);
+      await retida;
+
+      // Esvazia enquanto a primeira recarga está retida: a segunda carga deve
+      // vencer e a resposta antiga, com três vídeos, não pode reaparecer.
+      const dialogo = await acaoNaArvore(id, 'Esvaziar coleção', 'confirm');
+      assert.match(dialogo.mensagem, /Os 3 vídeos saem da coleção/);
+      await esperarLista(id, []);
+      await page.waitForFunction(() => document.querySelector('#arvore-aviso')?.textContent.includes('3 vídeo(s) removido(s)'));
+
+      const terminoAntigo = page.waitForEvent('requestfinished', { predicate: req => req === requisicaoAntiga });
+      liberar();
+      await terminoAntigo;
+      await concluida;
+      await esperarLista(id, []);
+      assert.equal(pedidos, 2, 'as duas invalidações geraram somente as duas cargas');
+    } finally {
+      liberar();
+      await page.unroute(rota).catch(() => {});
+    }
   });
 
   await teste('Nenhum recarregamento da página e nenhuma exceção JavaScript', async () => {

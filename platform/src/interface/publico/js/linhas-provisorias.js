@@ -109,7 +109,7 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, aoAlter
           if (aoAlterarColecoes) await aoAlterarColecoes();
           else {
             bibliotecaUI.recarregarOpcoes?.();
-            void arvoreUI.carregar();
+            void arvoreUI.carregar({ recarregarColecoes: true });
           }
         } catch (erro) {
           $('#resultado-biblioteca').textContent =

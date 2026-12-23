@@ -1,4 +1,39 @@
-# Retomada vigente — sincronização das coleções entre os módulos — 23/12/2026
+# Retomada vigente — quatro fatias de interface — 23/12/2026
+
+Pedido do proprietário: implementar, nesta ordem e com commits separados,
+(1) vídeos das coleções expandidas na lateral sem F5, (2) filtro exclusivo da
+lateral preservando `#busca`, (3) menu de contexto reutilizável e (4) modo
+`grade` sem nova requisição. SPECs em `docs/specs/`:
+`2026-12-23-colecoes-lateral-videos.md`,
+`2026-12-23-filtro-exclusivo-lateral.md`,
+`2026-12-23-menu-contexto.md` e `2026-12-23-modo-grade.md`.
+
+Branch `arena/149091ac-contextflow`, base `c9320a7`; sem PR, sem merge e sem
+push não autorizado. **Fatia 1 está implementada, validada tecnicamente e com
+checkpoint local criado; as fatias 2–4 não foram iniciadas e aguardam
+autorização.** O aceite humano no Windows permanece pendente.
+
+Na fatia 1, `sincronizarColecoes()` chama
+`arvoreUI.carregar({recarregarColecoes: true})`. Somente nós de coleção
+expandidos são invalidados e relidos; nós recolhidos mantêm cache e não geram
+requisição. Respostas antigas de cargas substituídas são descartadas. A suíte
+`sincronizacao-colecoes.mjs` passou de 10 para 12 cenários, incluindo adicionar,
+retirar, esvaziar, nó recolhido, exclusão e resposta atrasada.
+
+Validação: `node --check` aprovado; typecheck 0; `npm test` 574/574;
+`npm run build` OK; `npm run verificar` "TUDO OK"; suíte da fatia 12/12 em
+Chromium real. Duas rodadas completas tiveram 26/27 suítes cada: a primeira
+ficou com `resultado-importacao` 7/8 e a repetição isolada passou 8/8; a
+segunda ficou com `resumos` 8/9 e a repetição isolada passou 9/9. Essas são
+instabilidades já documentadas; não foi obtida uma rodada completa sem
+falhas. Logs em `colecoes-lateral-videos-2026-12-23/evidencias/`.
+
+Próxima ação: aguardar autorização para iniciar a fatia 2. Aceite humano e
+validação das quatro fatias no Windows não foram executados.
+
+---
+
+# Retomada anterior — sincronização das coleções entre os módulos — 23/12/2026
 
 Última mudança de código: esta fatia (interface: `sincronizarColecoes` e os
 callbacks dos módulos da Biblioteca, árvore, linhas provisórias e "Adicionar

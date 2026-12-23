@@ -532,7 +532,8 @@ Coleção aparece em quatro lugares: "Minhas coleções" na árvore, o filtro
 "Coleção", o bloco "Coleções" da barra de seleção e a janela "Adicionar link".
 Nenhum módulo de coleção chama outro: quem muda uma coleção avisa a aplicação,
 e `sincronizarColecoes()` (em `aplicacao.js`) atualiza os três de uma vez —
-`bibliotecaUI.carregarOpcoes()`, `arvoreUI.carregar()` e
+`bibliotecaUI.carregarOpcoes()`,
+`arvoreUI.carregar({recarregarColecoes: true})` e
 `adicionarLinkUI.atualizarColecoes()` em paralelo.
 
 - Gatilhos: árvore (criar, renomear, esvaziar, excluir); `biblioteca.js`
@@ -546,8 +547,13 @@ e `sincronizarColecoes()` (em `aplicacao.js`) atualiza os três de uma vez —
   lista sem aquele filtro.
 - `adicionar-link.js` exporta `atualizarColecoes`; a janela continua
   atualizando as coleções ao abrir.
-- Sem callback (módulo usado sozinho), árvore e linhas provisórias recarregam
-  o que recarregavam antes.
+- Sem callback (módulo usado sozinho), árvore e linhas provisórias usam a mesma
+  recarga de coleções.
+- `recarregarColecoes` invalida somente as entradas de `colecoes` com
+  `aberto: true` e refaz a primeira página deles. Nós recolhidos mantêm cache
+  e não são consultados; entradas de coleções excluídas são removidas. A
+  identidade do estado impede que uma resposta antiga sobrescreva uma carga
+  nova. Os demais grupos não são alterados.
 
 ## Árvore lateral
 
