@@ -570,6 +570,16 @@ Todas usam os **mesmos filtros** que o painel de filtros. Não há segundo
 mecanismo de filtragem: a árvore escreve no `<select>` correspondente e dispara
 o mesmo `carregar()`.
 
+Os quatro recortes da organização formam um grupo exclusivo (SPEC
+`2026-12-23-filtro-exclusivo-lateral`): ao selecionar um nó,
+`limparRecortesOrganizacao()` zera canal, playlist, coleção e `intervaloData`
+antes de aplicar o novo recorte. `#busca`, estado, leitura, resumo, período,
+ordenação e seleção por IDs são preservados, sem eventos `change` artificiais.
+“Ver todos” usa `aoLimparOrganizacao`, limpa somente esse grupo e remove a
+marcação do nó. O botão geral **Limpar filtros** continua usando
+`limparFiltros()`, que também limpa a busca e os filtros do painel. A exclusão
+de uma coleção selecionada conserva esse comportamento geral.
+
 Sem drag-and-drop — está fora por decisão, é trabalho futuro.
 
 ## Três coisas diferentes que costumam ser confundidas

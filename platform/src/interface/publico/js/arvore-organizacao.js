@@ -20,7 +20,7 @@
  *    lugares que mostram coleções. Excluir coleção NUNCA apaga vídeo, e a
  *    confirmação diz isso.
  */
-export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarColecoes }) {
+export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoAbrirVideo, aoAlterarColecoes }) {
   const $ = (seletor) => document.querySelector(seletor);
   const alvo = $('#arvore-grupos');
 
@@ -398,8 +398,8 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarC
         }),
         el('button', {
           type: 'button', classe: 'botao-acao-todos', texto: 'Ver todos',
-          title: 'Limpar filtros e voltar à Biblioteca completa',
-          onclick: () => aoLimpar?.(),
+          title: 'Limpar os recortes da barra lateral, preservando a busca e os demais filtros',
+          onclick: () => (aoLimparOrganizacao ?? aoLimpar)?.(),
         }),
       );
       filhos.append(acoes);

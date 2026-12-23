@@ -65,3 +65,15 @@ separado.
 Nenhuma mudança no motor, rotas ou modelo de dados. A limpeza deve acontecer
 na interface, antes da consulta; não se deve depender de F5 para remover os
 parâmetros antigos.
+
+## 7. Resultado registrado
+
+A implementação separou `limparRecortesOrganizacao()` da limpeza geral e
+adicionou o callback `aoLimparOrganizacao` para “Ver todos”. A nova suíte
+`filtro-organizacao.mjs` passou **6/6** em Chromium real: playlist → coleção →
+canal → data, preservação de busca/painel/seleção, “Ver todos” e limpeza geral.
+Asserções também conferem uma única recarga por clique e nenhum evento
+`change` artificial.
+
+Validação da fatia: typecheck, **574/574** testes, build, fumaça e **28/28
+comandos E2E** passaram. Aceite humano no Windows continua pendente.

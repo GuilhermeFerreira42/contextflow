@@ -247,6 +247,10 @@ const arvoreUI = criarArvore({
     bibliotecaUI.aplicarFiltro(parametro, valor);
   },
   aoLimpar: () => bibliotecaUI.limparFiltros(),
+  aoLimparOrganizacao: () => {
+    bibliotecaUI.limparRecortesOrganizacao({ avisarArvore: true });
+    bibliotecaUI.carregar({ reset: true });
+  },
   // SPEC 2026-12-23: criar, renomear, esvaziar e excluir passam pela fonte única.
   aoAlterarColecoes: opcoes => sincronizarColecoes(opcoes),
   /**

@@ -4,7 +4,7 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 1 com checkpoint local; fatias 2–4 aguardam autorização)
+## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 2 implementada; fatias 3–4 pendentes)
 
 Pedido do proprietário, em quatro fatias e com commits separados:
 
@@ -17,10 +17,28 @@ SPECs: [fatia 1](specs/2026-12-23-colecoes-lateral-videos.md),
 [fatia 2](specs/2026-12-23-filtro-exclusivo-lateral.md),
 [fatia 3](specs/2026-12-23-menu-contexto.md) e
 [fatia 4](specs/2026-12-23-modo-grade.md). Branch
-`arena/149091ac-contextflow`, sobre `c9320a7`; checkpoint local da fatia 1
-criado. Sem PR, sem merge e sem push não autorizado.
+`arena/149091ac-contextflow`, sobre `c9320a7`; checkpoint da fatia 1 em
+`fc590a1` e checkpoint local da fatia 2 criado. Sem PR, sem merge e sem push
+não autorizado.
 
-### Fatia 1 — vídeos expandidos das coleções (implementada; aceite humano pendente)
+### Fatia 2 — filtros exclusivos da barra lateral (implementada; aceite humano pendente)
+
+A navegação entre Canais, Playlists, Data de importação e Minhas coleções agora
+substitui os recortes de organização, em vez de acumulá-los. A limpeza dedicada
+preserva `#busca`, os filtros do painel, a ordenação e a seleção por IDs, sem
+disparar `change` artificial nos selects. “Ver todos” limpa somente os recortes
+da árvore; **Limpar filtros** conserva o comportamento geral anterior.
+
+Arquivos: `biblioteca.js`, `arvore-organizacao.js`, `aplicacao.js`,
+`filtro-organizacao.mjs` e a SPEC da fatia 2. A suíte nova tem 6 cenários,
+incluindo uma única recarga por clique e a diferença entre “Ver todos” e a
+limpeza geral.
+
+**Validação técnica** (Chromium real, Linux, dados descartáveis): typecheck,
+`npm test` 574/574, build, fumaça e **28/28 comandos E2E** passaram. Aceite
+humano no Windows continua pendente.
+
+### Fatia 1 — vídeos expandidos das coleções (checkpoint `fc590a1`; aceite humano pendente)
 
 `sincronizarColecoes()` agora pede `arvoreUI.carregar({recarregarColecoes: true})`.
 Depois dos metadados, somente os nós de coleção com `aberto: true` são
@@ -48,11 +66,11 @@ exclusão e resposta atrasada.
   rodada. As duas falhas são as instabilidades já documentadas; não foi
   obtida uma rodada completa sem nenhuma falha intermitente.
 
-**Pendências.** O checkpoint local da fatia 1 foi criado. As fatias 2, 3 e 4
-não foram implementadas e aguardam autorização para serem iniciadas. O aceite
-do proprietário no Windows continua pendente; não há homologação declarada.
-Próxima ação: aguardar autorização para a fatia 2; não fazer push sem
-autorização.
+**Pendências.** Os checkpoints locais das fatias 1 e 2 foram criados. As
+fatias 3 e 4 não foram iniciadas. O aceite do proprietário no Windows continua
+pendente; não há homologação declarada. Próxima ação: registrar o checkpoint da
+fatia 2; as fatias 3–4 permanecem bloqueadas até novo avanço autorizado. Não
+fazer push sem autorização.
 
 ## Pedido anterior — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
 

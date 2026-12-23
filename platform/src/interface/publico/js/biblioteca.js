@@ -168,6 +168,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   // células. Hoje nada o altera — o resumo chega por `aplicarResumoNaLinha`.
   let versaoPrevias = 0;
   let intervaloData = null; // recorte da árvore "Data de importação"
+  // Os recortes da árvore são substituídos entre si; os demais filtros
+  // continuam aditivos na consulta da Biblioteca.
+  const FILTROS_ORGANIZACAO = ['filtro-canal', 'filtro-playlist', 'filtro-colecao'];
   const chaves = new Map();
   let linhasAtuais = new Map();
   const espacoSuperior = espaco(0);
@@ -1978,21 +1981,33 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   /**
+   * Limpa somente os recortes que vêm da árvore. Não apaga a busca nem os
+   * filtros do painel: quem navega entre Canais, Playlists, Datas e Coleções
+   * troca de recorte, em vez de acumular os anteriores.
+   *
+   * `avisarArvore` é usado por "Ver todos", que também precisa desmarcar o nó
+   * ativo. Ao aplicar um nó novo, a própria árvore já trocou sua seleção.
+   */
+  function limparRecortesOrganizacao({ avisarArvore = false } = {}) {
+    for (const id of FILTROS_ORGANIZACAO) $('#' + id).value = '';
+    intervaloData = null;
+    if (avisarArvore) aoLimparFiltros?.();
+  }
+
+  /**
    * Limpa painel, recorte da barra lateral e busca; a lista volta a ser a
    * completa. A seleção de vídeos é preservada (tem o próprio "Limpar").
    */
   function limparFiltros() {
     $('#busca').value = '';
-    for (const id of ['filtro-estado', 'filtro-canal', 'filtro-playlist', 'filtro-colecao', 'filtro-leitura']) $('#' + id).value = '';
+    for (const id of ['filtro-estado', 'filtro-leitura']) $('#' + id).value = '';
     $('#filtro-resumo-periodo').value = '';
     $('#filtro-resumo-de').value = '';
     $('#filtro-resumo-ate').value = '';
     $('#filtro-resumo-intervalo').hidden = true;
     for (const caixa of document.querySelectorAll('#filtro-situacoes-opcoes input[type="checkbox"]:not([data-todos])')) caixa.checked = false;
     sincronizarTodos();
-    intervaloData = null;
-    // A barra lateral perde a marcação do nó que recortava a lista.
-    aoLimparFiltros?.();
+    limparRecortesOrganizacao({ avisarArvore: true });
     void carregar({ reset: true });
   }
 
@@ -3377,14 +3392,17 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       const mapa = { estado: 'filtro-estado', canalId: 'filtro-canal', playlistId: 'filtro-playlist', colecaoId: 'filtro-colecao' };
       const id = mapa[parametro];
       if (!id) return;
+      if (parametro !== 'estado') limparRecortesOrganizacao();
       $('#' + id).value = valor ?? '';
       void carregar({ reset: true });
     },
-    /** Recorte por data vindo da árvore; usa filtros aditivos da API. */
+    /** Recorte por data vindo da árvore; substitui os demais recortes da árvore. */
     aplicarIntervaloData(inicio, fim) {
+      limparRecortesOrganizacao();
       intervaloData = inicio && fim ? { inicio, fim } : null;
       void carregar({ reset: true });
     },
+    limparRecortesOrganizacao,
     limparFiltros,
     get estado() {
       return { total, itens, selecionados: [...selecionados], modo };

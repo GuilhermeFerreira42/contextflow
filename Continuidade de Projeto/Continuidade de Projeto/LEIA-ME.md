@@ -9,27 +9,38 @@ lateral preservando `#busca`, (3) menu de contexto reutilizável e (4) modo
 `2026-12-23-menu-contexto.md` e `2026-12-23-modo-grade.md`.
 
 Branch `arena/149091ac-contextflow`, base `c9320a7`; sem PR, sem merge e sem
-push não autorizado. **Fatia 1 está implementada, validada tecnicamente e com
-checkpoint local criado; as fatias 2–4 não foram iniciadas e aguardam
-autorização.** O aceite humano no Windows permanece pendente.
+push não autorizado. **Fatia 2 está implementada, validada tecnicamente e com
+checkpoint local criado; as fatias 3–4 não foram iniciadas.** O aceite humano
+no Windows permanece pendente.
 
-Na fatia 1, `sincronizarColecoes()` chama
+### Fatia 2 — filtros exclusivos da lateral
+
+Ao clicar em um nó, a árvore limpa canal, playlist, coleção e data antes de
+aplicar o novo recorte. Busca, filtros do painel, ordenação e seleção por IDs
+são preservados, sem eventos `change` artificiais. “Ver todos” usa um callback
+próprio e limpa somente os recortes da organização; **Limpar filtros** continua
+limpando tudo. A suíte `filtro-organizacao.mjs` cobre 6 cenários e uma única
+recarga por clique.
+
+Validação da fatia 2: typecheck, `npm test` 574/574, build, fumaça e **28/28
+comandos E2E** passaram. Logs em `filtro-organizacao-2026-12-23/evidencias/`.
+
+### Fatia 1 — checkpoint `fc590a1`
+
+`sincronizarColecoes()` chama
 `arvoreUI.carregar({recarregarColecoes: true})`. Somente nós de coleção
 expandidos são invalidados e relidos; nós recolhidos mantêm cache e não geram
 requisição. Respostas antigas de cargas substituídas são descartadas. A suíte
-`sincronizacao-colecoes.mjs` passou de 10 para 12 cenários, incluindo adicionar,
-retirar, esvaziar, nó recolhido, exclusão e resposta atrasada.
+`sincronizacao-colecoes.mjs` passou de 10 para 12 cenários.
 
-Validação: `node --check` aprovado; typecheck 0; `npm test` 574/574;
-`npm run build` OK; `npm run verificar` "TUDO OK"; suíte da fatia 12/12 em
-Chromium real. Duas rodadas completas tiveram 26/27 suítes cada: a primeira
-ficou com `resultado-importacao` 7/8 e a repetição isolada passou 8/8; a
-segunda ficou com `resumos` 8/9 e a repetição isolada passou 9/9. Essas são
-instabilidades já documentadas; não foi obtida uma rodada completa sem
-falhas. Logs em `colecoes-lateral-videos-2026-12-23/evidencias/`.
+Validação da fatia 1: typecheck, 574/574 testes, build, fumaça e suíte 12/12.
+Duas rodadas completas anteriores tiveram 26/27 suítes cada: `resultado-importacao`
+ficou 7/8 e passou 8/8 isoladamente; `resumos` ficou 8/9 e passou 9/9
+isoladamente. Logs em `colecoes-lateral-videos-2026-12-23/evidencias/`.
 
-Próxima ação: aguardar autorização para iniciar a fatia 2. Aceite humano e
-validação das quatro fatias no Windows não foram executados.
+Próxima ação: registrar o checkpoint da fatia 2; as fatias 3–4 permanecem
+bloqueadas até novo avanço autorizado. Aceite humano no Windows não foi
+executado.
 
 ---
 

@@ -23,12 +23,11 @@ humano continua pendente.
 Em 23/12/2026, o proprietário pediu quatro fatias de interface, em ordem e com
 commits separados: vídeos expandidos das coleções, filtro exclusivo da lateral,
 menu de contexto reutilizável e modo `grade`. As SPECs estão em
-[`docs/specs/`](../docs/specs/). A fatia 1 está implementada, validada
-tecnicamente e com checkpoint local sobre a base `c9320a7`; as fatias 2–4
-aguardam autorização para serem iniciadas. O aceite humano no Windows não foi
-executado. Logs e o roteiro ficam em
-`Continuidade de Projeto/Continuidade de Projeto/colecoes-lateral-videos-2026-12-23/`,
-fora do Git.
+[`docs/specs/`](../docs/specs/). As fatias 1 e 2 estão implementadas, validadas
+tecnicamente e com checkpoints locais sobre a base `c9320a7`; as fatias 3–4
+não foram iniciadas. O aceite humano no Windows não foi executado. Logs e
+roteiros ficam em `Continuidade de Projeto/Continuidade de Projeto/`, fora do
+Git: `colecoes-lateral-videos-2026-12-23/` e `filtro-organizacao-2026-12-23/`.
 
 Em 23/12/2026, o proprietário relatou que as coleções não ficavam
 sincronizadas entre os módulos da interface sem recarregar a página (F5). A

@@ -46,6 +46,7 @@
     "test:e2e:barra-e-leitura": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/barra-e-leitura.mjs",
     "test:e2e:exportar-selecao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/exportar-selecao.mjs",
     "test:e2e:sincronizacao-colecoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/sincronizacao-colecoes.mjs",
+    "test:e2e:filtro-organizacao": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/filtro-organizacao.mjs",
     "test:e2e:duplicados-e-notificacoes": "node --experimental-sqlite --experimental-strip-types --disable-warning=ExperimentalWarning testes/e2e/duplicados-e-notificacoes.mjs"
   },
   "devDependencies": {
