@@ -4,7 +4,83 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 22/12/2026: ordem da tela na cópia e na exportação da seleção (implementado; aguardando aceite do proprietário)
+## Pedido vigente — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
+
+Pedido do proprietário (23/12/2026): "As coleções não ficam sincronizadas
+entre os módulos da interface sem recarregar a página (F5)." A SPEC é
+[`specs/2026-12-23-sincronizacao-colecoes-interface.md`](specs/2026-12-23-sincronizacao-colecoes-interface.md).
+O trabalho continua na branch da sessão `arena/149091ac-contextflow`, sobre
+o commit `0cd007e` (a fatia da ordem da tela). Sem PR, sem merge.
+
+**O que passou a valer.**
+
+1. Depois de qualquer ação de coleção, a árvore "Minhas coleções", o filtro
+   "Coleção", o bloco "Coleções" da barra de seleção e a janela "Adicionar
+   link" mostram o mesmo nome e a mesma contagem, sem recarregar a página.
+2. Passam pela mesma função, `sincronizarColecoes()` em `aplicacao.js`:
+   criar, renomear, esvaziar e excluir pela árvore; criar pelo bloco
+   "Coleções"; adicionar, retirar e remover vídeos; e o vínculo de um vídeo
+   importado com uma coleção. Nenhum módulo de coleção chama outro.
+3. O valor escolhido em cada seletor é preservado enquanto a coleção existir.
+   Quando a coleção é excluída, os seletores voltam à primeira opção; se a
+   lista estava filtrada por ela, o filtro cai para "Todas" e a lista é
+   recarregada.
+4. Esvaziar ou excluir uma coleção recarrega a lista: as linhas mostram
+   "N coleções" e a lista pode estar filtrada por aquela coleção. Criar e
+   renomear não tocam na lista.
+5. O chip do filtro ativo acompanha a renomeação da coleção.
+
+**O que mudou na interface.** `aplicacao.js`: `sincronizarColecoes({ vinculos })`
+atualiza em paralelo `bibliotecaUI.carregarOpcoes()`, `arvoreUI.carregar()` e
+`adicionarLinkUI.atualizarColecoes()` e, com `vinculos`, recarrega a lista;
+os módulos recebem o callback `aoAlterarColecoes`. `arvore-organizacao.js`:
+criar, renomear, esvaziar e excluir avisam a aplicação. `adicionar-link.js`:
+exporta `atualizarColecoes`. `biblioteca.js`: `executar()` e o envio de
+`#formulario-colecao` passam pela fonte única; `carregarOpcoes()` redesenha o
+chip do filtro de coleção e recarrega a lista quando a coleção do filtro
+deixa de existir. `linhas-provisorias.js`: o vínculo da importação concluída
+passa pela fonte única. Nada mudou no motor, nas rotas ou no modelo de dados.
+
+**Resultados medidos** (dados descartáveis; nenhum serviço, modelo ou chave
+real).
+
+- `npm run typecheck` 0; `npm test` 574/574; `npm run verificar` "TUDO OK";
+  `npm run build` OK.
+- `npm run test:e2e:sincronizacao-colecoes` 10/10 (Chromium real, sem
+  recarregar a página). Com o código anterior à correção, a mesma suíte
+  aprova 2/10.
+- `npm run test:e2e:selecao-resultados` 15/15 em três execuções seguidas.
+- Rodada completa de regressão: 27 suítes (26 Playwright, 266 cenários,
+  e o runner CDP, 57), 0 falhas, com `TZ=America/Sao_Paulo`.
+- Uma rodada intermediária teve 13/15 em `selecao-resultados` (dois
+  cenários), por um redesenho amplo dos chips; ele foi restringido ao filtro
+  de coleção. A rodada final, com o código entregue, passou.
+
+**Como o proprietário usa** (Prompt de Comando, em `platform`): `git pull`;
+`npm run dev`; na Biblioteca, criar, renomear, esvaziar e excluir coleções
+pela árvore ou pelo bloco "Coleções" e ver os outros lugares acompanharem sem
+F5.
+
+**Limites.**
+
+- Cada ação de coleção faz três leituras locais: `/api/colecoes` para as
+  opções da Biblioteca e para a janela, e as leituras da árvore.
+- Ao excluir a coleção selecionada na árvore, `limparFiltros()` já recarrega
+  a lista e a sincronização recarrega de novo; o primeiro pedido é cancelado
+  se ainda estiver em andamento. Nenhum efeito visível.
+- A sincronização não tem fila: duas ações seguidas geram duas sincronizações
+  e a última resposta prevalece.
+- A marcação do nó na árvore continua sendo a do último clique em um nó.
+
+**Pendências.**
+
+1. Aceite do proprietário no Windows (roteiro em
+   `Continuidade de Projeto/Continuidade de Projeto/sincronizacao-colecoes-2026-12-23/LEIA-ME.md`).
+2. Continuam as pendências anteriores: `reasoning_content`, modo verboso do
+   registro de chamadas, `estado-leitura` dependente da hora local e a
+   corrida conhecida de `resumos-f6`.
+
+## Pedido anterior — 22/12/2026: ordem da tela na cópia e na exportação da seleção (implementado; aguardando aceite do proprietário)
 
 Pedido do proprietário (22/12/2026). Ele perguntou qual era a ordem usada
 pela cópia e pela exportação da seleção e escolheu: **a ordem da tela do
@@ -92,7 +168,8 @@ o conteúdo exporta, marcar o rádio não. 1 selecionado → arquivo único; mai
 de 1 → ZIP com um arquivo por vídeo. Vale a seleção inteira (inclusive o que
 está fora da tela e do filtro; quem não tem o conteúdo é pulado e o resultado
 diz quantos entraram, quantos foram pulados e por quê. A ordem, que era a dos
-IDs enviados, passou a ser a da tela (ver o pedido vigente acima). A SPEC é
+IDs enviados, passou a ser a da tela (ver o pedido anterior de 22/12 logo
+abaixo). A SPEC é
 [`specs/2026-12-22-copiar-exportar-selecao.md`](specs/2026-12-22-copiar-exportar-selecao.md).
 
 O texto do proprietário nomeia `arena/031ac07a-contextflow`; essa branch já

@@ -15,10 +15,12 @@
  *    derivada de `/api/biblioteca` a cada abertura; não há tabela, cache em
  *    `localStorage` nem registro paralelo.
  * 3. **Coleções têm menu próprio.** Criar/renomear/excluir/esvaziar são ações
- *    da organização; cada uma chama a rota correspondente e a árvore recarrega
- *    o grupo. Excluir coleção NUNCA apaga vídeo, e a confirmação diz isso.
+ *    da organização; cada uma chama a rota correspondente e avisa a aplicação
+ *    (`aoAlterarColecoes`, SPEC 2026-12-23), que atualiza a árvore e os demais
+ *    lugares que mostram coleções. Excluir coleção NUNCA apaga vídeo, e a
+ *    confirmação diz isso.
  */
-export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
+export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo, aoAlterarColecoes }) {
   const $ = (seletor) => document.querySelector(seletor);
   const alvo = $('#arvore-grupos');
 
@@ -407,6 +409,20 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
   /* ------------------------------------------------------------- coleções */
 
   /**
+   * Depois de mudar uma coleção: quem atualiza a interface é a aplicação
+   * (SPEC 2026-12-23) — árvore, opções da Biblioteca e janela "Adicionar
+   * link" de uma vez. `vinculos` = os vídeos mudaram de coleção (esvaziar,
+   * excluir), e a lista da Biblioteca também precisa ser relida.
+   *
+   * Sem callback (módulo usado sozinho), a própria árvore recarrega, como
+   * antes.
+   */
+  async function atualizarAposAlteracao(vinculos) {
+    if (aoAlterarColecoes) await aoAlterarColecoes(vinculos ? { vinculos: true } : undefined);
+    else await carregar();
+  }
+
+  /**
    * Menu de uma coleção.
    *
    * Usa `window.confirm`/`window.prompt` de propósito nesta fase: são nativos,
@@ -424,7 +440,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
             method: 'PATCH',
             body: JSON.stringify({ titulo: novo }),
           });
-          await carregar();
+          await atualizarAposAlteracao(false);
           avisar(`Coleção renomeada para “${novo.trim()}”.`);
         } catch (erro) {
           avisar(`Não foi possível renomear: ${erro.message}`, 'erro');
@@ -435,7 +451,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
         if (!window.confirm(`Esvaziar “${item.titulo}”?\n\nOs ${item.contagem ?? 0} vídeos saem da coleção e continuam na biblioteca.`)) return;
         try {
           const r = await api(`/api/colecoes/${encodeURIComponent(item.id)}/videos`, { method: 'DELETE' });
-          await carregar();
+          await atualizarAposAlteracao(true);
           avisar(`${r.removidos} vídeo(s) removido(s) da coleção. Eles continuam na biblioteca.`);
         } catch (erro) {
           avisar(`Não foi possível esvaziar: ${erro.message}`, 'erro');
@@ -454,7 +470,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
             selecionado = null;
             aoLimpar?.();
           }
-          await carregar();
+          await atualizarAposAlteracao(true);
           avisar(`Coleção excluída. ${r.desvinculados} vínculo(s) removido(s); vídeos preservados.`);
         } catch (erro) {
           avisar(`Não foi possível excluir: ${erro.message}`, 'erro');
@@ -500,7 +516,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoAbrirVideo }) {
       await api('/api/colecoes', { method: 'POST', body: JSON.stringify({ titulo }) });
       aberto.colecoes = true;
       salvarEstado();
-      await carregar();
+      await atualizarAposAlteracao(false);
       avisar(`Coleção “${titulo.trim()}” criada.`);
     } catch (erro) {
       avisar(`Não foi possível criar: ${erro.message}`, 'erro');

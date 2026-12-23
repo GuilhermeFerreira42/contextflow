@@ -526,6 +526,29 @@ pedido ao motor.
   (`criado_em DESC, id ASC`). `ordenacao` e `ordenacaoDirecao` são validadas
   em `listarIds` como na listagem.
 
+### Sincronização das coleções (SPEC `2026-12-23-sincronizacao-colecoes-interface`)
+
+Coleção aparece em quatro lugares: "Minhas coleções" na árvore, o filtro
+"Coleção", o bloco "Coleções" da barra de seleção e a janela "Adicionar link".
+Nenhum módulo de coleção chama outro: quem muda uma coleção avisa a aplicação,
+e `sincronizarColecoes()` (em `aplicacao.js`) atualiza os três de uma vez —
+`bibliotecaUI.carregarOpcoes()`, `arvoreUI.carregar()` e
+`adicionarLinkUI.atualizarColecoes()` em paralelo.
+
+- Gatilhos: árvore (criar, renomear, esvaziar, excluir); `biblioteca.js`
+  (criar em `#formulario-colecao`, `executar()`); `aplicacao.js` (`aoAceitar`)
+  e `linhas-provisorias.js` (vínculo de uma importação concluída).
+- `vinculos: true` (esvaziar, excluir) pede também `bibliotecaUI.carregar()`:
+  as linhas mostram "N coleções" e a lista pode estar filtrada por aquela
+  coleção. Criar e renomear não tocam na lista.
+- `carregarOpcoes()` mantém o valor dos seletores enquanto a coleção existe,
+  redesenha o chip do filtro e, quando a coleção do filtro some, recarrega a
+  lista sem aquele filtro.
+- `adicionar-link.js` exporta `atualizarColecoes`; a janela continua
+  atualizando as coleções ao abrir.
+- Sem callback (módulo usado sozinho), árvore e linhas provisórias recarregam
+  o que recarregavam antes.
+
 ## Árvore lateral
 
 Quatro grupos, cada um alimentado por uma rota própria:

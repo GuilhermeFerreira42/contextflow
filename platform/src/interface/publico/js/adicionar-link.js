@@ -381,5 +381,8 @@ export function criarAdicionarLink({ api, aoAceitar, aoAceitarLote, estilos }) {
     });
   }
 
-  return { ligar, abrir, fechar };
+  // `atualizarColecoes` é exportada para a aplicação sincronizar as coleções
+  // depois de qualquer mudança (SPEC 2026-12-23), sem esperar o clique em
+  // "Adicionar link".
+  return { ligar, abrir, fechar, atualizarColecoes };
 }

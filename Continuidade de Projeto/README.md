@@ -20,6 +20,15 @@ humano continua pendente.
 
 ## Histórico de entregas
 
+Em 23/12/2026, o proprietário relatou que as coleções não ficavam
+sincronizadas entre os módulos da interface sem recarregar a página (F5). A
+[SPEC](../docs/specs/2026-12-23-sincronizacao-colecoes-interface.md) foi
+implementada e validada tecnicamente em 23/12/2026 (UTC) na branch
+`arena/149091ac-contextflow`, sobre o commit `0cd007e`; o aceite do
+proprietário está pendente. Os logs e as capturas ficam em
+`Continuidade de Projeto/sincronizacao-colecoes-2026-12-23/`, fora do Git, e
+o registro de leitura no topo de `Continuidade de Projeto/LEIA-ME.md`.
+
 Ainda em 22/12/2026, depois de perguntar qual era a ordem usada pela cópia e
 pela exportação da seleção, o proprietário escolheu **a ordem da tela**: a
 ordem em que os vídeos aparecem na grade quando ele clica. A

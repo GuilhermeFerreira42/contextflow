@@ -16,7 +16,7 @@ import { FASES } from './faixa-atividade.js';
  *
  * A provisória é só apresentação: quem decide é o trabalho na fila.
  */
-export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anunciarVideos, avisarJaExistente }) {
+export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, aoAlterarColecoes, anunciarVideos, avisarJaExistente }) {
   const acompanhamentoProvisorio = new Map();
   const CHAVE_IMPORTACOES = 'contextflow.importacoes-acompanhadas';
 
@@ -103,8 +103,14 @@ export function criarLinhasProvisorias({ api, $, bibliotecaUI, arvoreUI, anuncia
             // Contrato real: `{ videoIds: string[] }` (a rota valida o array).
             body: JSON.stringify({ videoIds: [videoId] }),
           });
-          bibliotecaUI.recarregarOpcoes?.();
-          void arvoreUI.carregar();
+          // SPEC 2026-12-23: o vínculo é uma mudança de coleção — a aplicação
+          // atualiza árvore, opções e janela de uma vez. Sem callback, vale o
+          // que cada módulo fazia por conta própria.
+          if (aoAlterarColecoes) await aoAlterarColecoes();
+          else {
+            bibliotecaUI.recarregarOpcoes?.();
+            void arvoreUI.carregar();
+          }
         } catch (erro) {
           $('#resultado-biblioteca').textContent =
             `Vídeo importado, mas não entrou na coleção: ${erro.message}`;

@@ -1,4 +1,77 @@
-# Retomada vigente — ordem da tela na cópia e na exportação — 22/12/2026
+# Retomada vigente — sincronização das coleções entre os módulos — 23/12/2026
+
+Última mudança de código: esta fatia (interface: `sincronizarColecoes` e os
+callbacks dos módulos da Biblioteca, árvore, linhas provisórias e "Adicionar
+link"; nova suíte E2E com 10 cenários). Branch `arena/149091ac-contextflow`,
+criada a partir de `c90f8ad` (merge da PR #4); sobre o commit `0cd007e` (a
+fatia da ordem da tela); sem PR, sem merge. A SPEC é
+[`docs/specs/2026-12-23-sincronizacao-colecoes-interface.md`](../../docs/specs/2026-12-23-sincronizacao-colecoes-interface.md);
+a seção canônica é a primeira de
+[`docs/estado-atual.md`](../../docs/estado-atual.md).
+
+Pedido do proprietário (23/12/2026): "As coleções não ficam sincronizadas
+entre os módulos da interface sem recarregar a página (F5)." As coleções são
+a mesma informação na árvore "Minhas coleções", no filtro "Coleção", no bloco
+"Coleções" da barra de seleção e na janela "Adicionar link". Criar, renomear,
+esvaziar, excluir e adicionar ou retirar vídeos deve atualizar esses lugares
+sem F5.
+
+O que existe: `sincronizarColecoes()` em `aplicacao.js` é a fonte única. Ela
+lê as opções da Biblioteca, a árvore e a janela "Adicionar link" em paralelo;
+com `vinculos: true` (esvaziar ou excluir), recarrega também a grade. Os
+seletores preservam a coleção enquanto ela existe e voltam à primeira opção
+quando ela some. Se a lista estava filtrada por uma coleção excluída, o filtro
+cai para "Todas" e a grade é recarregada. O chip do filtro ativo acompanha o
+nome novo depois de uma renomeação. Não há mudança no motor, nas rotas ou no
+modelo de dados.
+
+Validação no código desta fatia (dados descartáveis; provedores controlados;
+nenhum serviço, modelo ou chave real):
+
+- `npm run typecheck` 0; `npm test` 574/574, 0 ignorados; `npm run verificar`
+  "TUDO OK"; `npm run build` OK.
+- `npm run test:e2e:sincronizacao-colecoes` 10/10 em Chromium real, sem
+  recarregar a página. Com os cinco módulos JS anteriores à correção, a mesma
+  suíte aprova 2/10.
+- `npm run test:e2e:selecao-resultados` 15/15 em três execuções seguidas.
+- Rodada final completa: 27 suítes — 26 Playwright (266 cenários) e o runner
+  CDP (57) —, 0 falhas, com `TZ=America/Sao_Paulo`.
+
+Uma rodada intermediária, com uma versão mais ampla do redesenho dos chips,
+teve 13/15 em `selecao-resultados` (dois cenários). O redesenho foi
+restringido ao filtro de coleção; a rodada final acima é a do código
+entregue. Os logs dessa tentativa ficam em
+`evidencias/rodada-interrompida/`.
+
+Pendências: (1) aceite do proprietário no Windows, com o roteiro abaixo; (2)
+as pendências anteriores continuam — `reasoning_content`, modo verboso do
+registro de chamadas, `estado-leitura` dependente da hora local e a corrida
+conhecida de `resumos-f6`. Fora desta fatia, o anel de foco claro e espesso
+em "Resumo (padrão)" a 1440 px e sua ausência a 390 px continua sem causa
+estabelecida; a exclusão das branches `arena` já mescladas e o envio do
+`.txt` capturado anteriormente também continuam pendentes.
+
+Roteiro de homologação no Windows (Prompt de Comando, em `platform`):
+
+1. `git pull` e `npm run dev`.
+2. Na Biblioteca, criar uma coleção pelo bloco **Coleções** e conferir, sem
+   F5, que ela aparece na árvore, no filtro "Coleção" e em **Adicionar link**.
+3. Criá-la também pela árvore e renomeá-la com a coleção escolhida no filtro:
+   o nome novo aparece nos seletores, no bloco e no chip do filtro.
+4. Adicionar e retirar vídeos; esvaziar a coleção pela árvore. As contagens e
+   a grade filtrada acompanham a mudança.
+5. Excluir a coleção selecionada na árvore e, depois, outra coleção escolhida
+   só no seletor do filtro. Ela some de todos os lugares; o filtro volta a
+   **Todas**, a grade é recarregada e a seleção da coleção é limpa.
+6. Conferir que nenhuma ação exigiu F5 e que o console não mostrou exceção
+   JavaScript.
+
+Evidências (fora do Git):
+`Continuidade de Projeto/Continuidade de Projeto/sincronizacao-colecoes-2026-12-23/`.
+
+---
+
+# Retomada anterior — ordem da tela na cópia e na exportação — 22/12/2026
 
 Última mudança de código: este commit (motor: `GET /api/biblioteca/ids` na
 ordem da listagem; interface: `ordem-da-tela.js` e `idsNaOrdemDaTela`; 28

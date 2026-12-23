@@ -147,6 +147,9 @@ const bibliotecaUI = criarBiblioteca({
   // Trocar filtro/ordenação/busca: um aviso de "vídeo escondido pelo filtro"
   // deixa de valer — o usuário acabou de escolher o que quer ver.
   aoMudarFiltros: () => entradasUI.fecharAviso(),
+  // SPEC 2026-12-23: quem muda uma coleção avisa a aplicação, que atualiza
+  // árvore, opções da Biblioteca e janela "Adicionar link" de uma vez.
+  aoAlterarColecoes: opcoes => sincronizarColecoes(opcoes),
   // A Biblioteca informa o estilo: o padrão na ação principal, a escolha
   // pontual quando vem da seta.
   aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
@@ -165,6 +168,27 @@ function agendarArvore() {
 
 async function carregarBiblioteca() {
   await Promise.all([bibliotecaUI.carregar(), bibliotecaUI.carregarOpcoes(), bibliotecaUI.carregarSituacoes()]);
+}
+
+/**
+ * Fonte única de atualização das coleções na interface (SPEC 2026-12-23).
+ *
+ * Árvore "Minhas coleções", filtro e bloco "Coleções" da Biblioteca e janela
+ * "Adicionar link" mostram a mesma lista; nenhum desses módulos chama outro.
+ * Quem muda uma coleção chama esta função.
+ *
+ * `vinculos: true` = os vídeos mudaram de coleção (esvaziar, excluir): as
+ * linhas da Biblioteca mostram "N coleções" e a lista pode estar filtrada por
+ * aquela coleção, então a lista é relida. Criar e renomear não mudam linha
+ * nenhuma e não tocam na lista.
+ */
+async function sincronizarColecoes({ vinculos = false } = {}) {
+  await Promise.all([
+    bibliotecaUI.carregarOpcoes(),
+    arvoreUI.carregar(),
+    adicionarLinkUI.atualizarColecoes(),
+  ]);
+  if (vinculos) await bibliotecaUI.carregar();
 }
 
 /*
@@ -223,6 +247,8 @@ const arvoreUI = criarArvore({
     bibliotecaUI.aplicarFiltro(parametro, valor);
   },
   aoLimpar: () => bibliotecaUI.limparFiltros(),
+  // SPEC 2026-12-23: criar, renomear, esvaziar e excluir passam pela fonte única.
+  aoAlterarColecoes: opcoes => sincronizarColecoes(opcoes),
   /**
    * "Localizar vídeo" a partir da lateral.
    *
@@ -251,6 +277,9 @@ const provisoriasUI = criarLinhasProvisorias({
   $,
   bibliotecaUI,
   arvoreUI,
+  // SPEC 2026-12-23: o vínculo feito quando a importação termina também passa
+  // pela fonte única das coleções.
+  aoAlterarColecoes: () => sincronizarColecoes(),
   anunciarVideos: entradasUI.registrarVideos,
   // SPEC f8, fatia 3: vídeo que já estava na Biblioteca, com ação para abrir.
   avisarJaExistente: dados => entradasUI.avisarJaExistente(dados),
@@ -298,7 +327,7 @@ const adicionarLinkUI = criarAdicionarLink({
       $('#resultado-biblioteca').textContent = `“${video.titulo ?? titulo ?? 'Vídeo'}” importado e adicionado à Biblioteca.`;
       await carregarBiblioteca();
       await carregarTrabalhos();
-      void arvoreUI.carregar();
+      void sincronizarColecoes();
       return;
     }
 

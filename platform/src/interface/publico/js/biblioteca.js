@@ -24,7 +24,7 @@ import {
 } from './exportar-selecao.js';
 import { criarZip } from './zip.js';
 
-export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros }) {
+export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros, aoAlterarColecoes }) {
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
@@ -2217,11 +2217,26 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         api('/api/biblioteca/playlists'),
         api('/api/colecoes'),
       ]);
+      // O filtro ativo antes de preencher: `preencher` mantém o valor quando a
+      // coleção ainda existe e o devolve à primeira opção ("Todas") quando não.
+      const filtroAtivo = $('#filtro-colecao').value;
       preencher('filtro-canal', canais.itens, 'Todos');
       preencher('filtro-playlist', playlists.itens, 'Todas');
       preencher('filtro-colecao', colecoes.itens, 'Todas');
       preencher('colecao-destino', colecoes.itens, 'Escolha uma coleção');
       atualizarSelecao();
+      // O chip do filtro ativo é desenhado a partir do texto da opção: sem
+      // redesenhar aqui, uma coleção renomeada continuaria com o nome antigo
+      // no chip até a próxima recarga da lista. Só quando o filtro de coleção
+      // continua ativo — esta função não mexe nos filtros de canal e playlist.
+      if ($('#filtro-colecao').value) atualizarResumoFiltros();
+      /*
+       * SPEC 2026-12-23: a coleção do filtro deixou de existir (excluída em
+       * outro lugar). O seletor já caiu para "Todas"; a lista, carregada com
+       * aquele filtro, precisa acompanhar — senão continuaria filtrada por uma
+       * coleção que não existe até o próximo F5.
+       */
+      if (filtroAtivo && !$('#filtro-colecao').value) await carregar({ reset: true });
       return { canais: canais.itens, playlists: playlists.itens, colecoes: colecoes.itens };
     } catch (erro) {
       $('#resultado-biblioteca').textContent = erro.message;
@@ -2285,7 +2300,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         + (trabalhoId ? ' — importação adicionada à fila.' : '.')
         + (mensagens.length ? ' ' + mensagens.join(' ') : '');
       if (trabalhoId) aoEnfileirar?.(trabalhoId);
-      await Promise.all([carregar(), carregarOpcoes()]);
+      /*
+       * SPEC 2026-12-23: a lista é recarregada aqui; as coleções passam pela
+       * fonte única da aplicação (árvore e janela "Adicionar link" junto).
+       * Sem callback, só as opções da Biblioteca são relidas, como antes.
+       */
+      await Promise.all([carregar(), aoAlterarColecoes ? aoAlterarColecoes() : carregarOpcoes()]);
     } catch (erro) {
       $('#resultado-biblioteca').textContent = erro.message;
     } finally {
@@ -3122,7 +3142,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       botao.disabled = true;
       try {
         const colecao = await api('/api/colecoes', { method: 'POST', body: JSON.stringify({ titulo: $('#nome-colecao').value }) });
-        await carregarOpcoes();
+        // SPEC 2026-12-23: a aplicação atualiza árvore, opções e janela de uma
+        // vez; a coleção nova vira o destino, como antes.
+        await (aoAlterarColecoes ? aoAlterarColecoes() : carregarOpcoes());
         $('#colecao-destino').value = colecao.id;
         $('#nome-colecao').value = '';
         $('#criar-colecao').close();
