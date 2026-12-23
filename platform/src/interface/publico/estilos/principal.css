@@ -4999,3 +4999,141 @@ body:has(#painel-colunas:not([hidden])) .cartao-acompanhamento {
 /* No cartão de Acompanhamento a faixa é a única coisa ao vivo: etapa e tempo
    ficam na linha de situação. */
 .acompanhamento-faixa { font-size: 11px; }
+
+/* ------------------------------------------------ biblioteca: modo grade ----
+ * A tabela virtualizada permanece nos modos ampliado/compacto. O grid tem um
+ * contêiner próprio e cards de altura natural; nenhuma altura de linha é
+ * reutilizada como fonte de layout aqui. */
+.grade-biblioteca {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+}
+
+.cartao-video {
+  position: relative;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--grafite-850);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  transition: border-color 0.12s, background 0.12s;
+}
+.cartao-video:hover { border-color: var(--borda-forte); }
+.cartao-video.selecionada {
+  background: var(--azul-fraco);
+  border-color: var(--azul);
+}
+.cartao-video[data-destaque='true'] {
+  animation: destacar-entrada-biblioteca 2.6s ease-out 1;
+}
+.cartao-video > .col-selecao {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+  width: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--borda-forte);
+  border-radius: 5px;
+  background: rgba(11, 11, 11, 0.82);
+}
+.cartao-video > .col-selecao input { display: block; margin: 0; }
+.cartao-video > :not(.col-selecao):not([data-coluna='titulo']) { display: none; }
+.cartao-video > [data-coluna='titulo'] { display: block; min-width: 0; }
+.cartao-video .celula-video {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+}
+.cartao-video .celula-video .miniatura {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  flex: 0 0 auto;
+  border: 0;
+  border-bottom: 1px solid var(--borda);
+  border-radius: 0;
+}
+.cartao-video .celula-video-texto {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 12px;
+  gap: 8px;
+}
+.cartao-video .video-sub { display: none; }
+.cartao-video .titulo-linha { align-items: flex-start; gap: 6px; }
+.cartao-video .titulo-video {
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-line-clamp: 2;
+}
+.cartao-video[data-lido='true'] .titulo-video::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--azul);
+  vertical-align: middle;
+}
+.cartao-metadados {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--texto-fraco);
+  font-size: 11px;
+}
+.cartao-canal {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cartao-situacao {
+  max-width: 100%;
+  align-self: flex-start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cartao-video .alternar-lido:focus-visible,
+.cartao-video .botao-contexto:focus-visible,
+.cartao-video input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+.cartao-video.linha-provisoria > .col-selecao { display: none; }
+.cartao-video.linha-provisoria {
+  border-left: 2px dashed var(--azul);
+  background: color-mix(in srgb, var(--azul) 5%, var(--grafite-850));
+}
+.cartao-video.linha-provisoria.provisoria-falhou {
+  border-left-color: var(--erro);
+  background: color-mix(in srgb, var(--erro) 7%, var(--grafite-850));
+}
+.cartao-video .miniatura-provisoria { border-radius: 0; }
+
+@media (max-width: 560px) {
+  .grade-biblioteca { grid-template-columns: 1fr; gap: 12px; padding: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cartao-video[data-destaque='true'] { animation: none; }
+}

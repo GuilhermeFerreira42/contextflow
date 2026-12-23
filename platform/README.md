@@ -42,10 +42,11 @@ As suítes Playwright por tema ficam em `npm run test:e2e:<nome>`:
 `docs/specs/f8-atualizacao-biblioteca-por-linha.md`), `estado-leitura` (SPEC
 `docs/specs/f8-estado-de-leitura-e-resumo-em.md`) e `duplicados-e-notificacoes`
 (SPEC `docs/specs/f8-duplicado-e-notificacoes-separadas.md`). As suítes de 23/12/2026
-incluem `sincronizacao-colecoes`, `filtro-organizacao` e `menu-contexto` (SPECS
-`docs/specs/2026-12-23-colecoes-lateral-videos.md`,
-`docs/specs/2026-12-23-filtro-exclusivo-lateral.md` e
-`docs/specs/2026-12-23-menu-contexto.md`). `ordem-colunas` cobre
+incluem `sincronizacao-colecoes`, `filtro-organizacao`, `menu-contexto` e
+`modo-grade` (SPECS `docs/specs/2026-12-23-colecoes-lateral-videos.md`,
+`docs/specs/2026-12-23-filtro-exclusivo-lateral.md`,
+`docs/specs/2026-12-23-menu-contexto.md` e
+`docs/specs/2026-12-23-modo-grade.md`). `ordem-colunas` cobre
 também o arrasto da linha e do cabeçalho (SPEC
 `docs/specs/f8-arrastar-colunas.md`; 16 cenários). Todas precisam de um
 Chromium acessível em `CHROME_BIN`; `CONTEXTFLOW_EVIDENCIAS` aponta a pasta de

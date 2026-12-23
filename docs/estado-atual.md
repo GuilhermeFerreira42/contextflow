@@ -4,7 +4,7 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 3 implementada; fatia 4 pendente)
+## Pedido vigente — 23/12/2026: quatro fatias de interface (fatias 3 e 4 implementadas; aceite humano pendente)
 
 Pedido do proprietário, em quatro fatias e com commits separados:
 
@@ -18,7 +18,29 @@ SPECs: [fatia 1](specs/2026-12-23-colecoes-lateral-videos.md),
 [fatia 3](specs/2026-12-23-menu-contexto.md) e
 [fatia 4](specs/2026-12-23-modo-grade.md). Branch
 `arena/149091ac-contextflow`, sobre `c9320a7`; checkpoints locais das fatias
-1–3 criados. Sem PR, sem merge e sem push não autorizado.
+1–4 criados. Sem PR, sem merge e sem push não autorizado.
+
+### Fatia 4 — modo `grade` de cartões (implementada; aceite humano pendente)
+
+A Biblioteca ganhou o alternador `data-modo="grade"` e o contêiner
+`#grade-biblioteca`. Nos modos ampliado e compacto a tabela virtualizada é
+preservada; no grid, `renderizarGrade()` usa `itensVisiveis()` completo, sem
+`intervalo()` nem uma segunda lista. Os cards reutilizam miniatura, dados do
+vídeo, seleção, leitura confirmada e o menu de contexto da fatia 3.
+
+O grid tem colunas automáticas, thumbnail 16:9, título limitado a duas linhas e
+metadados de canal/situação, sem overflow horizontal em desktop ou viewport
+estreita. A preferência `contextflow.biblioteca.visual` aceita os três modos sem
+sobrescrever as demais preferências. O sentinel chama o mesmo `carregarMais()`
+com o cursor atual; trocar de modo não chama `carregar()` nem gera requisição de
+lista, inclusive quando o sentinel já está visível.
+
+Arquivos: `index.html`, `biblioteca.js`, `principal.css`, `modo-grade.mjs`,
+`package.json` e a SPEC da fatia 4. Validação final em Linux com Chromium,
+SQLite e dados descartáveis: typecheck e `node --check` aprovados; `npm test`
+**574/574**; build e `verificar` **TUDO OK**; `test:e2e:modo-grade` **11/11**;
+regressão completa **30/30 comandos E2E, 0 falhas**. Aceite humano no Windows
+continua pendente.
 
 ### Fatia 3 — menu de contexto reutilizável (implementada; aceite humano pendente)
 
@@ -84,10 +106,10 @@ exclusão e resposta atrasada.
   rodada. As duas falhas são as instabilidades já documentadas; não foi
   obtida uma rodada completa sem nenhuma falha intermitente.
 
-**Pendências.** Os checkpoints locais das fatias 1–3 foram criados. A fatia 4
-não foi iniciada. O aceite do proprietário no Windows continua pendente; não há
-homologação declarada. Próxima ação: aguardar aceite e nova autorização para a
-fatia 4; não fazer push, abrir PR ou fazer merge sem autorização.
+**Pendências.** Os checkpoints locais das fatias 1–4 foram criados. O aceite do
+proprietário no Windows continua pendente; não há homologação declarada. A
+próxima ação é o aceite humano e, somente com nova autorização, push, PR ou
+merge.
 
 ## Pedido anterior — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
 

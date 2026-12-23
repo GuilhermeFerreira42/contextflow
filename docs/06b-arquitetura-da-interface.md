@@ -66,7 +66,7 @@ platform/src/interface/publico/
 
 | Tela | `data-tela-nome` | O que faz |
 |---|---|---|
-| Biblioteca | `biblioteca` | tabela virtualizada, filtros, colunas, árvore lateral, painel de leitura |
+| Biblioteca | `biblioteca` | tabela virtualizada nos modos ampliado/compacto, cards no modo grade, filtros, colunas, árvore lateral, painel de leitura |
 | Importações | `importacoes` | formulário de vídeo/playlist/lote, diagnóstico do yt-dlp, fila de trabalhos |
 | Configurações | `configuracoes` | leitura das preferências do motor (sem expor segredos) |
 
@@ -87,8 +87,12 @@ SPEC: `specs/f6a-painel-visualizacao.md`.
 
 ## Virtualização: a decisão mais importante
 
-A Biblioteca desenha **apenas a janela visível** de linhas, com dois
-espaçadores (`tr[data-espacador]`) que simulam o resto do scroll.
+Nos modos **Ampliado** e **Compacto**, a Biblioteca desenha **apenas a janela
+visível** de linhas, com dois espaçadores (`tr[data-espacador]`) que simulam o
+resto do scroll. O modo **Grade** usa um contêiner próprio (`#grade-biblioteca`)
+e renderiza todos os itens já carregados em `itensVisiveis()`, sem aplicar
+`intervalo()` nem criar uma segunda lista. A tabela virtualizada não é a fonte
+de layout dos cards.
 
 Três regras que precisam ser mantidas juntas, porque cada uma já causou defeito:
 
@@ -132,6 +136,21 @@ inclusive acima de 1600 px; as demais telas preservam seu limite anterior.
 O controle da lateral fica no topo da marca. Recolhida, seu alvo de 36×36 px
 exibe a logo em repouso e ícone de expansão no hover/foco, com ativação nativa
 por clique, teclado ou toque. A gaveta até 900 px continua independente.
+
+### Modo Grade
+
+O alternador aceita `ampliado`, `compacto` e `grade`; a preferência é gravada em
+`contextflow.biblioteca.visual` sem apagar as demais preferências. Trocar de
+modo só muda a apresentação: não chama `carregar()` e mantém `itens`, cursor,
+filtros e seleção em memória. Os cards reutilizam os controles e callbacks das
+linhas para seleção, leitura confirmada e menu de contexto.
+
+O grid tem colunas automáticas, thumbnail 16:9 e não usa altura fixa de linha.
+Seu sentinel chama o mesmo `carregarMais()` com os parâmetros e cursor atuais;
+a página seguinte entra no mesmo array. A interseção isoladamente não pagina
+apenas porque o modo mudou: na grade, a rolagem habilita o sentinel, e na
+tabela a paginação automática fica suspensa durante a transição até rolagem ou
+nova consulta.
 
 ### Resumo na linha
 

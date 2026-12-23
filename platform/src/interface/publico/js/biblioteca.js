@@ -44,7 +44,11 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   });
 
   const viewport = $('#biblioteca-viewport');
-  const corpo = $('#corpo-biblioteca');
+  const corpoTabela = $('#corpo-biblioteca');
+  const corpoGrade = $('#grade-biblioteca');
+  // O ponteiro acompanha o layout ativo. A tabela e os cartões têm contêineres
+  // próprios; os handlers de linha/cartão continuam sendo os mesmos.
+  let corpo = corpoTabela;
   const tabela = viewport.querySelector('table');
 
   /**
@@ -152,6 +156,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   let falhaPagina = false;
   let posicaoSalva = 0;
   let modo = 'ampliado';
+  // No grid, a interseção sozinha não deve paginar ao trocar de apresentação.
+  // A primeira rolagem real habilita o sentinel; a tabela mantém o comportamento
+  // virtualizado existente.
+  let paginacaoGradePorRolagem = false;
+  let suspenderPaginacaoGrade = false;
+  let paginacaoAutomaticaSuspensa = false;
   let colunas = { ...colunasPadrao };
   let larguras = {};
   let fonteResumo = FONTE_PADRAO;
@@ -204,7 +214,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     try {
       const visual = JSON.parse(localStorage.getItem('contextflow.biblioteca.visual') ?? 'null');
-      if (visual?.modo === 'ampliado' || visual?.modo === 'compacto') modo = visual.modo;
+      if (['ampliado', 'compacto', 'grade'].includes(visual?.modo)) modo = visual.modo;
       if (visual?.colunas && typeof visual.colunas === 'object') {
         for (const nome of ORDEM_PADRAO) {
           if (typeof visual.colunas[nome] === 'boolean') colunas[nome] = visual.colunas[nome];
@@ -479,7 +489,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     caixaCabecalho.checked = estado === 'marcado';
     caixaCabecalho.indeterminate = estado === 'indeterminado';
     caixaCabecalho.disabled = ocupado || carregandoTodos || semResultados;
-    for (const linha of corpo.querySelectorAll('tr[data-id]')) {
+    for (const linha of corpo.querySelectorAll('[data-id]')) {
       const marcado = selecionados.has(linha.dataset.id);
       linha.classList.toggle('selecionada', marcado);
       const caixa = linha.querySelector('input');
@@ -809,15 +819,26 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return bloco;
   }
 
+  /** Célula da tabela ou bloco equivalente do cartão, sem duplicar conteúdo. */
+  function criarCelula() {
+    return document.createElement(modo === 'grade' ? 'div' : 'td');
+  }
+
   function linha(video, indice) {
-    const tr = document.createElement('tr');
+    const cartao = modo === 'grade';
+    const tr = document.createElement(cartao ? 'article' : 'tr');
+    if (cartao) {
+      tr.classList.add('cartao-video');
+      tr.setAttribute('role', 'listitem');
+    } else {
+      tr.setAttribute('aria-rowindex', String(indice + 2));
+    }
     tr.dataset.id = video.id;
     tr.dataset.indice = String(indice);
-    tr.setAttribute('aria-rowindex', String(indice + 2));
     if (destaques.has(video.id)) tr.dataset.destaque = 'true';
 
     // 1. seleção
-    const tdSelecao = document.createElement('td');
+    const tdSelecao = criarCelula();
     tdSelecao.className = 'col-selecao';
     const caixa = document.createElement('input');
     caixa.type = 'checkbox';
@@ -829,7 +850,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     tdSelecao.append(caixa);
 
     // 2. vídeo: miniatura + título + resumo (leitura principal)
-    const tdVideo = document.createElement('td');
+    const tdVideo = criarCelula();
     tdVideo.dataset.coluna = 'titulo';
     const celula = document.createElement('div');
     celula.className = 'celula-video';
@@ -931,6 +952,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
     if (sub.childNodes.length) blocoTexto.append(sub);
 
+    if (cartao) {
+      // O cartão mostra a linha secundária sem duplicar as demais colunas da
+      // tabela. Os valores continuam vindo do próprio objeto do vídeo.
+      const metadados = document.createElement('div');
+      metadados.className = 'cartao-metadados';
+      const canal = document.createElement('span');
+      canal.className = 'cartao-canal';
+      canal.textContent = video.canalNome ?? '—';
+      const situacao = selo(ESTADO_VISUAL_SITUACAO[video.situacaoResumoId] ?? 'sem', video.situacaoResumo ?? 'Sem resumo');
+      situacao.classList.add('cartao-situacao');
+      metadados.append(canal, situacao);
+      blocoTexto.append(metadados);
+    }
+
     celula.append(miniatura(video), blocoTexto);
     tdVideo.append(celula);
 
@@ -950,14 +985,14 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     tdAdicionado.classList.add('celula-data');
 
     // 6. estado do vídeo
-    const tdEstado = document.createElement('td');
+    const tdEstado = criarCelula();
     tdEstado.dataset.coluna = 'estado';
     const seloEstado = selo(video.estado);
     if (semTranscricao?.motivo) seloEstado.title = semTranscricao.motivo;
     tdEstado.append(seloEstado);
 
     // 7. resumo (recorte; a leitura real está na coluna vídeo e no painel)
-    const tdResumo = document.createElement('td');
+    const tdResumo = criarCelula();
     tdResumo.dataset.coluna = 'resumo';
     tdResumo.className = 'celula-resumo';
     tdResumo.append(resumoNaLinha(video));
@@ -969,7 +1004,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     tdResumoEm.classList.add('celula-data');
 
     // 8. estado do resumo — ÚLTIMA coluna (contrato do E2E: td:last-child === 'Pronto')
-    const tdResumoEstado = document.createElement('td');
+    const tdResumoEstado = criarCelula();
     tdResumoEstado.dataset.coluna = 'resumo-estado';
     // O texto é o que o motor decidiu (`situacaoResumo`): a grade não
     // classifica por conta própria. A cor é apresentação, pelo id da situação.
@@ -1005,20 +1040,25 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * reescreve só o que mudou.
    */
   function linhaProvisoria(p) {
-    const tr = document.createElement('tr');
+    const cartao = modo === 'grade';
+    const tr = document.createElement(cartao ? 'article' : 'tr');
     tr.className = 'linha-provisoria';
+    if (cartao) {
+      tr.classList.add('cartao-video');
+      tr.setAttribute('role', 'listitem');
+    }
     tr.dataset.provisorio = p.chave;
     if (p.videoId) tr.dataset.id = p.videoId;
     tr.dataset.estado = p.estado;
 
     // 1. seleção: vazia de propósito. O `aria-label` mantém a coluna alinhada
     //    para leitor de tela sem prometer um controle que não existe ainda.
-    const tdSelecao = document.createElement('td');
+    const tdSelecao = criarCelula();
     tdSelecao.className = 'col-selecao';
     tdSelecao.setAttribute('aria-hidden', 'true');
 
     // 2. vídeo: miniatura provisória + título + situação
-    const tdVideo = document.createElement('td');
+    const tdVideo = criarCelula();
     tdVideo.dataset.coluna = 'titulo';
     const celula = document.createElement('div');
     celula.className = 'celula-video';
@@ -1056,6 +1096,18 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     sub.append(indicadorProcessamento(p));
 
     blocoTexto.append(nome, sub);
+    if (cartao) {
+      const metadados = document.createElement('div');
+      metadados.className = 'cartao-metadados';
+      const canal = document.createElement('span');
+      canal.className = 'cartao-canal';
+      canal.textContent = p.canalNome ?? '—';
+      const situacao = selo(p.estado === 'falhou' ? 'erro' : 'processando',
+        p.estado === 'falhou' ? 'Falhou' : p.estado === 'na-fila' ? 'Na fila' : 'Importando');
+      situacao.classList.add('cartao-situacao');
+      metadados.append(canal, situacao);
+      blocoTexto.append(metadados);
+    }
     celula.append(caixaMini, blocoTexto);
     tdVideo.append(celula);
 
@@ -1070,7 +1122,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     const tdAdicionado = textoTd(p.criadoEm ? dataCurta(p.criadoEm) : 'agora');
     tdAdicionado.dataset.coluna = 'adicionado';
     tdAdicionado.classList.add('celula-data');
-    const tdEstado = document.createElement('td');
+    const tdEstado = criarCelula();
     tdEstado.dataset.coluna = 'estado';
     tdEstado.append(selo(p.estado === 'falhou' ? 'erro' : p.estado === 'na-fila' ? 'novo' : 'importando',
       p.estado === 'falhou' ? 'Falhou' : p.estado === 'na-fila' ? 'Na fila' : 'Importando'));
@@ -1078,7 +1130,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     // 7–8. resumo e transcrição: ainda não existem. A célula diz o motivo em
     //      texto, para a linha não parecer "carregando para sempre".
-    const tdResumo = document.createElement('td');
+    const tdResumo = criarCelula();
     tdResumo.dataset.coluna = 'resumo';
     tdResumo.className = 'celula-resumo';
     const semResumo = document.createElement('p');
@@ -1089,7 +1141,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     tdResumo.append(semResumo);
     const tdResumoEm = textoTd('—', 'celula-data');
     tdResumoEm.dataset.coluna = 'resumo-em';
-    const tdResumoEstado = document.createElement('td');
+    const tdResumoEstado = criarCelula();
     tdResumoEstado.dataset.coluna = 'resumo-estado';
     tdResumoEstado.append(selo('sem', p.estado === 'falhou' ? 'Sem resumo' : 'Aguardando'));
     const celulas = { titulo: tdVideo, canal: tdCanal, duracao: tdDuracao, adicionado: tdAdicionado,
@@ -1146,15 +1198,15 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     clearTimeout(destaques.get(id));
     destaques.set(id, setTimeout(() => {
       destaques.delete(id);
-      const atual = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+      const atual = corpo.querySelector(`[data-id="${CSS.escape(id)}"]`);
       if (atual) delete atual.dataset.destaque;
     }, 2600));
-    const tr = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+    const tr = corpo.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (tr) tr.dataset.destaque = 'true';
   }
 
   function textoTd(texto, classe) {
-    const td = document.createElement('td');
+    const td = criarCelula();
     td.textContent = texto;
     if (classe) td.className = classe;
     return td;
@@ -1196,8 +1248,57 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     return [...restantes, ...itens];
   }
 
+  /**
+   * Grade usa todos os itens já carregados, sem `intervalo()` e sem espaçadores
+   * de altura fixa. Os nós são reaproveitados quando o objeto não mudou; a
+   * seleção, a leitura e o menu continuam nos mesmos controles da tabela.
+   */
+  function renderizarGrade() {
+    posicaoPendente = null;
+    corpo = corpoGrade;
+    const visivel = itensVisiveis();
+    const proximas = new Map();
+    const nodes = [];
+
+    visivel.forEach((video, indice) => {
+      const chaveLinha = video.chaveLinha ?? video.id;
+      const anterior = linhasAtuais.get(chaveLinha);
+      const reutilizavel = anterior?.video === video
+        && anterior.modo === 'grade'
+        && anterior.versaoPrevias === versaoPrevias;
+      const elemento = reutilizavel ? anterior.elemento
+        : video.provisorio ? linhaProvisoria(video) : linha(video, indice);
+      elemento.classList.add('cartao-video');
+      elemento.dataset.indice = String(indice);
+      elemento.setAttribute('aria-posinset', String(indice + 1));
+      elemento.setAttribute('aria-setsize', String(visivel.length));
+      proximas.set(chaveLinha, {
+        video, indice, elemento, versaoPrevias, modo: 'grade',
+      });
+      nodes.push(elemento);
+    });
+
+    const manter = new Set(nodes);
+    for (const filho of [...corpo.children]) if (!manter.has(filho)) filho.remove();
+    nodes.forEach((node, i) => {
+      if (corpo.children[i] !== node) corpo.insertBefore(node, corpo.children[i] ?? null);
+    });
+
+    linhasAtuais = proximas;
+    viewport.dataset.total = String(total);
+    viewport.dataset.carregados = String(itens.length);
+    viewport.dataset.renderizadas = String(visivel.length);
+    viewport.dataset.modo = modo;
+    atualizarSelecao();
+  }
+
   function renderizar() {
     quadro = null;
+    corpo = modo === 'grade' ? corpoGrade : corpoTabela;
+    if (modo === 'grade') {
+      renderizarGrade();
+      return;
+    }
     const altura = alturaLinha();
     const posicao = ancoraAltura ?? posicaoPendente ?? viewport.scrollTop;
     posicaoPendente = null;
@@ -1274,7 +1375,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     viewport.dataset.modo = modo;
     atualizarSelecao();
 
-    if (fim >= visivel.length && itens.length < total && cursor && !carregando && !falhaPagina) {
+    if (!paginacaoAutomaticaSuspensa && fim >= visivel.length && itens.length < total && cursor && !carregando && !falhaPagina) {
       void carregarMais(fim + PAGINA);
     }
 
@@ -1344,9 +1445,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
   /** Troca, na linha desenhada, o conteúdo da célula de resumo pelo do cache. */
   function aplicarResumoNaLinha(id) {
-    const tr = corpo.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+    const tr = corpo.querySelector(`[data-id="${CSS.escape(id)}"]`);
     const video = itens.find(v => v.id === id);
-    const td = tr?.querySelector('td.celula-resumo');
+    const td = tr?.querySelector('[data-coluna="resumo"].celula-resumo');
     if (!td || !video) return;
     // O evento de rolagem da região que sai pode não ter sido entregue ainda:
     // a posição é guardada aqui, antes de o nó ser descartado.
@@ -1395,6 +1496,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   // ------------------------------------------------------------- carregamento
+
+  function sentinelProximo() {
+    if (viewport.offsetParent === null) return false;
+    const area = viewport.getBoundingClientRect();
+    const sentinel = $('#sentinela-biblioteca').getBoundingClientRect();
+    const margem = 600; // mesmo rootMargin do IntersectionObserver
+    return sentinel.top <= area.bottom + margem && sentinel.bottom >= area.top - margem;
+  }
+
+  function carregarMaisGradeSeNecessario() {
+    if (modo !== 'grade' || !paginacaoGradePorRolagem || suspenderPaginacaoGrade
+      || carregando || !cursor || falhaPagina || !sentinelProximo()) return;
+    void carregarMais(itens.length + PAGINA);
+  }
 
   async function carregarMais(alvo) {
     if (carregando || !cursor || falhaPagina) return;
@@ -1488,10 +1603,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
    * que NÃO é de filtro recoloca o mesmo item no mesmo lugar.
    */
   function capturarAncora() {
+    // A âncora aritmética pertence às linhas de altura fixa. No grid cada
+    // cartão tem altura própria; a rolagem natural do contêiner é preservada.
+    if (modo === 'grade') return null;
     const area = viewport.getBoundingClientRect();
     if (!area.height) return null;
     const topo = area.top + (tabela.tHead?.offsetHeight ?? 38);
-    for (const linha of corpo.querySelectorAll('tr[data-id], tr[data-provisorio]')) {
+    for (const linha of corpo.querySelectorAll('[data-id], [data-provisorio]')) {
       const r = linha.getBoundingClientRect();
       if (r.bottom > topo + 1) {
         return { chave: linha.dataset.id ?? linha.dataset.provisorio, deslocamento: r.top - topo };
@@ -1502,7 +1620,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
   /** Posição que mantém a âncora no mesmo lugar; `null` se ela saiu da lista. */
   function posicaoDaAncora(ancora) {
-    if (!ancora) return null;
+    if (!ancora || modo === 'grade') return null;
     const indice = itensVisiveis().findIndex((v) => (v.chaveLinha ?? v.id) === ancora.chave);
     if (indice < 0) return null;
     return Math.max(0, indice * alturaLinha() - ancora.deslocamento);
@@ -1629,14 +1747,13 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     total = resposta.total;
     $('#contador').textContent = `${total} ${total === 1 ? 'vídeo' : 'vídeos'}`;
     if (total > 0) {
-      tabela.hidden = false;
-      $('#vazio-biblioteca').hidden = true;
+      atualizarContagem();
     }
     $('#carregamento-biblioteca').textContent = cursor
       ? `${itens.length} de ${total} vídeos carregados`
       : `${total} vídeos carregados`;
     selecao.definirConsulta(parametrosAtuais, itens.map((v) => v.id), total);
-    if (acima && naTela) {
+    if (modo !== 'grade' && acima && naTela) {
       viewport.scrollTop = Math.max(0, viewport.scrollTop + acima * altura);
       posicaoSalva = viewport.scrollTop;
     }
@@ -1659,10 +1776,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   /** A linha do vídeo está desenhada e dentro da área visível agora? */
   function estaNaTela(videoId) {
     if (viewport.offsetParent === null) return false;
-    const tr = corpo.querySelector(`tr[data-id="${CSS.escape(videoId)}"]`);
+    const tr = corpo.querySelector(`[data-id="${CSS.escape(videoId)}"]`);
     if (!tr) return false;
     const area = viewport.getBoundingClientRect();
-    const topo = area.top + (tabela.tHead?.offsetHeight ?? 38);
+    const topo = area.top + (modo === 'grade' ? 0 : (tabela.tHead?.offsetHeight ?? 38));
     const r = tr.getBoundingClientRect();
     return r.bottom > topo + 1 && r.top < area.bottom;
   }
@@ -1909,6 +2026,22 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         selecao.limpar();
         selecao.marcar(video.id);
       }
+      if (modo === 'grade') {
+        if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }
+        posicaoPendente = null;
+        ancoraAltura = null;
+        renderizar();
+        const cartao = corpo.querySelector(`[data-id="${CSS.escape(video.id)}"]`);
+        if (cartao) {
+          const caixa = cartao.getBoundingClientRect();
+          const area = viewport.getBoundingClientRect();
+          if (caixa.top < area.top || caixa.bottom > area.bottom) viewport.scrollTop += caixa.top - area.top;
+        }
+        posicaoSalva = viewport.scrollTop;
+        atualizarSelecao();
+        destaqueTemporario(video.id);
+        return true;
+      }
       viewport.scrollTop = Math.max(0, indice * alturaLinha() - alturaLinha());
       posicaoSalva = viewport.scrollTop;
       // A janela é desenhada em torno da posição nova. Um quadro já agendado
@@ -1932,7 +2065,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function atualizarContagem() {
     const semItens = total === 0;
     $('#vazio-biblioteca').hidden = !semItens;
-    tabela.hidden = semItens;
+    tabela.hidden = semItens || modo === 'grade';
+    corpoGrade.hidden = semItens || modo !== 'grade';
     const filtrando = Boolean($('#busca').value.trim()) || temFiltroAtivo();
     $('#vazio-biblioteca .vazio-titulo').textContent = filtrando ? 'Nenhum vídeo encontrado' : 'Biblioteca vazia';
     $('#vazio-biblioteca .vazio-texto').textContent = filtrando
@@ -1954,6 +2088,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     falhaPagina = false;
     parametrosAtuais = consulta();
     if (reset) {
+      paginacaoGradePorRolagem = false;
+      if (modo !== 'grade') paginacaoAutomaticaSuspensa = false;
+      suspenderPaginacaoGrade = true;
       viewport.scrollTop = 0;
       posicaoSalva = 0;
       ultimaSelecao = null;
@@ -1988,7 +2125,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       viewport.scrollTop = destino;
       posicaoSalva = viewport.scrollTop;
       carregando = false;
-      if (cursor && alvo > itens.length) await carregarMais(alvo);
+      // No grid a página seguinte pertence ao sentinel; não se faz carga
+      // automática para preencher uma janela virtual inexistente.
+      if (modo !== 'grade' && !paginacaoAutomaticaSuspensa && cursor && alvo > itens.length) await carregarMais(alvo);
       agendar();
       $('#carregamento-biblioteca').textContent = `${itens.length} de ${total} vídeos carregados`;
       atualizarResumoFiltros();
@@ -1999,6 +2138,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     } finally {
       if (atual === geracao) {
         carregando = false;
+        suspenderPaginacaoGrade = false;
         viewport.setAttribute('aria-busy', 'false');
       }
     }
@@ -3042,6 +3182,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   function ajustarLayoutMiniaturas() {
     const celulas = [...corpo.querySelectorAll('.celula-video')];
     if (!celulas.length) return;
+    if (modo === 'grade') {
+      // A altura fixa da tabela não mede os cartões. O CSS do grid define a
+      // miniatura 16:9 e o fluxo vertical dos cards.
+      for (const celula of celulas) celula.dataset.layout = 'empilhado';
+      return;
+    }
     const altura = alturaLinha();
     const PROPORCAO = 16 / 9;
     if (modo === 'compacto') {
@@ -3114,18 +3260,30 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   }
 
   function aplicarModo(novoModo) {
-    modo = novoModo === 'compacto' ? 'compacto' : 'ampliado';
+    const modoAnterior = modo;
+    modo = ['ampliado', 'compacto', 'grade'].includes(novoModo) ? novoModo : 'ampliado';
+    const trocaEnvolvendoGrade = modoAnterior !== modo && (modoAnterior === 'grade' || modo === 'grade');
     const app = document.querySelector('.aplicativo');
     app.dataset.modo = modo;
     for (const botao of document.querySelectorAll('button[data-modo]')) {
       botao.classList.toggle('ativo', botao.dataset.modo === modo);
       botao.setAttribute('aria-pressed', String(botao.dataset.modo === modo));
     }
-    // Altura mudou: as linhas antigas não servem mais, mas o índice corrente
-    // continua válido (o scroll é a fonte de verdade da posição).
+    // A troca é somente de apresentação: não chama carregar(), não reinicia
+    // filtros e mantém itens, cursor e seleção no mesmo estado em memória.
+    tabela.hidden = modo === 'grade' || total === 0;
+    corpoGrade.hidden = modo !== 'grade' || total === 0;
+    if (trocaEnvolvendoGrade) {
+      paginacaoGradePorRolagem = false;
+      paginacaoAutomaticaSuspensa = true;
+      suspenderPaginacaoGrade = true;
+    }
     linhasAtuais = new Map();
+    posicaoPendente = null;
     salvarVisual();
     renderizar();
+    posicaoSalva = viewport.scrollTop;
+    if (trocaEnvolvendoGrade) setTimeout(() => { suspenderPaginacaoGrade = false; }, 0);
   }
 
   // ------------------------------------------------------------- eventos
@@ -3188,6 +3346,10 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     montarColunas();
     montarAltura();
     aplicarModo(modo);
+    // `aplicarModo` também é usado na ligação inicial. A carga inicial ainda
+    // pode preencher a janela da tabela; só futuras trocas de modo suspendem a
+    // paginação até rolagem ou nova consulta.
+    paginacaoAutomaticaSuspensa = false;
     redimensionamento.ligar();
     ligarArrasteCabecalho();
     $('#restaurar-larguras').addEventListener('click', () => {
@@ -3214,7 +3376,20 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     });
 
     viewport.addEventListener('scroll', () => {
-      if (viewport.offsetParent !== null) posicaoSalva = viewport.scrollTop;
+      const rolagem = viewport.scrollTop;
+      const mudou = rolagem !== posicaoSalva;
+      if (viewport.offsetParent !== null) posicaoSalva = rolagem;
+      if (modo === 'grade') {
+        if (suspenderPaginacaoGrade || carregando) return;
+        if (mudou) {
+          paginacaoGradePorRolagem = true;
+          carregarMaisGradeSeNecessario();
+        }
+        // Não há janela virtual no grid: rolar não precisa redesenhar cards.
+        return;
+      }
+      if (suspenderPaginacaoGrade) return;
+      if (mudou) paginacaoAutomaticaSuspensa = false;
       agendar(posicaoSalva);
     }, { passive: true });
 
@@ -3222,7 +3397,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(entradas => {
-        if (entradas.some(e => e.isIntersecting)) void carregarMais(itens.length + PAGINA);
+        if (!entradas.some(e => e.isIntersecting)) return;
+        if (modo === 'grade') carregarMaisGradeSeNecessario();
+        else if (!paginacaoAutomaticaSuspensa) void carregarMais(itens.length + PAGINA);
       }, { root: viewport, rootMargin: '600px' }).observe($('#sentinela-biblioteca'));
     }
 

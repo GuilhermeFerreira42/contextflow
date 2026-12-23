@@ -9,9 +9,22 @@ lateral preservando `#busca`, (3) menu de contexto reutilizável e (4) modo
 `2026-12-23-menu-contexto.md` e `2026-12-23-modo-grade.md`.
 
 Branch `arena/149091ac-contextflow`, base `c9320a7`; sem PR, sem merge e sem
-push não autorizado. **Fatia 3 está implementada, validada tecnicamente e com
-checkpoint local criado; a fatia 4 não foi iniciada.** O aceite humano no
-Windows permanece pendente.
+push não autorizado. **As fatias 3 e 4 estão implementadas, validadas
+tecnicamente e com checkpoints locais criados.** O aceite humano no Windows
+permanece pendente.
+
+### Fatia 4 — modo `grade`
+
+O contêiner `#grade-biblioteca` renderiza `itensVisiveis()` completo em cards
+responsivos, sem a janela virtual nem uma segunda lista. A alternância preserva
+array, cursor, filtros e seleção, sem nova requisição de lista. Cards reutilizam
+miniatura, leitura confirmada, barra de lote e menu de contexto; o sentinel usa
+o mesmo `carregarMais()` e a preferência é persistida em
+`contextflow.biblioteca.visual`.
+
+Validação da fatia 4: typecheck, `node --check`, `npm test` 574/574, build,
+fumaça, **11/11 cenários de `modo-grade`** e **30/30 comandos E2E** passaram.
+Logs em `modo-grade-2026-12-23/evidencias/`.
 
 ### Fatia 3 — menu de contexto reutilizável
 
@@ -54,9 +67,8 @@ Duas rodadas completas anteriores tiveram 26/27 suítes cada: `resultado-importa
 ficou 7/8 e passou 8/8 isoladamente; `resumos` ficou 8/9 e passou 9/9
 isoladamente. Logs em `colecoes-lateral-videos-2026-12-23/evidencias/`.
 
-Próxima ação: aguardar aceite e nova autorização para a fatia 4; ela permanece
-fora desta entrega. Aceite humano no Windows não foi executado. Push, PR e
-merge continuam sem autorização.
+Próxima ação: aceite humano no Windows e, somente com nova autorização, push,
+PR ou merge. Aceite humano no Windows não foi executado.
 
 ---
 
