@@ -49,6 +49,7 @@ platform/src/interface/publico/
     ├── resultados-importacao.js rótulos e contadores por resultado de importação
     ├── resumos.js              confirmação de estimativa, histórico, estilo padrão
     ├── menu-estilo.js          menu da seta do botão dividido
+    ├── menu-contexto.js        menu reutilizável de vídeo e nós da lateral
     ├── trabalhos.js            tabela de Importações e itens de trabalho
     ├── acompanhamento.js       cartão de acompanhamento da fila
     ├── markdown.js             renderizador seguro de Markdown
@@ -579,6 +580,26 @@ ordenação e seleção por IDs são preservados, sem eventos `change` artificia
 marcação do nó. O botão geral **Limpar filtros** continua usando
 `limparFiltros()`, que também limpa a busca e os filtros do painel. A exclusão
 de uma coleção selecionada conserva esse comportamento geral.
+
+## Menu de contexto reutilizável
+
+`menu-contexto.js` é a única instância compartilhada pela grade e pela lateral
+(SPEC `2026-12-23-menu-contexto`). O chamador fornece itens ou uma função
+assíncrona; submenus têm o mesmo contrato. Tokens de geração descartam respostas
+de aberturas anteriores, e uma falha de carga não habilita ações falsas.
+
+O menu usa posição fixa, `role="menu"`/`menuitem`, separadores e submenu de
+coleções. Setas, `Home`/`End`, `Escape` e `Tab` controlam o foco; `Escape`
+restaura a origem quando ela continua existente. Clique fora, rolagem da página,
+redimensionamento e seleção fecham o menu. Links externos exigem HTTPS válido e
+recebem `target="_blank"` com `noopener noreferrer`; URLs inválidas não geram
+navegação, e “Abrir no YouTube” é omitido quando a URL não é válida.
+
+A Biblioteca e os nós de vídeo usam os callbacks e as rotas existentes. Remoção
+individual passa pelo diálogo e `POST /api/biblioteca/lote` com
+`acao: 'remover'`; desvincular de coleção remove somente o vínculo. O menu
+nativo de coleções continua disponível junto às ações de renomear, esvaziar e
+excluir.
 
 Sem drag-and-drop — está fora por decisão, é trabalho futuro.
 

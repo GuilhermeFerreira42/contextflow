@@ -9,9 +9,25 @@ lateral preservando `#busca`, (3) menu de contexto reutilizável e (4) modo
 `2026-12-23-menu-contexto.md` e `2026-12-23-modo-grade.md`.
 
 Branch `arena/149091ac-contextflow`, base `c9320a7`; sem PR, sem merge e sem
-push não autorizado. **Fatia 2 está implementada, validada tecnicamente e com
-checkpoint local criado; as fatias 3–4 não foram iniciadas.** O aceite humano
-no Windows permanece pendente.
+push não autorizado. **Fatia 3 está implementada, validada tecnicamente e com
+checkpoint local criado; a fatia 4 não foi iniciada.** O aceite humano no
+Windows permanece pendente.
+
+### Fatia 3 — menu de contexto reutilizável
+
+O componente compartilhado `menu-contexto.js` atende grade e nós de vídeo da
+lateral com itens/submenus assíncronos, tokens contra respostas antigas,
+teclado, Escape com foco restaurado, retry e fechamento por clique fora,
+rolagem ou redimensionamento. As ações reutilizam seleção, lote, leitura,
+cópia, geração e sincronização de coleções; o menu nativo de coleções continua.
+
+Remoção individual usa o diálogo e `POST /api/biblioteca/lote` com
+`acao: 'remover'`; desvincular não apaga o vídeo. Links externos são validados
+e “Abrir no YouTube” é omitido sem URL válida. A suíte nova tem 13 cenários.
+
+Validação da fatia 3: typecheck, `node --check`, `npm test` 574/574, build,
+fumaça e **29/29 comandos E2E** passaram. Logs em
+`menu-contexto-2026-12-23/evidencias/`.
 
 ### Fatia 2 — filtros exclusivos da lateral
 
@@ -38,9 +54,9 @@ Duas rodadas completas anteriores tiveram 26/27 suítes cada: `resultado-importa
 ficou 7/8 e passou 8/8 isoladamente; `resumos` ficou 8/9 e passou 9/9
 isoladamente. Logs em `colecoes-lateral-videos-2026-12-23/evidencias/`.
 
-Próxima ação: registrar o checkpoint da fatia 2; as fatias 3–4 permanecem
-bloqueadas até novo avanço autorizado. Aceite humano no Windows não foi
-executado.
+Próxima ação: aguardar aceite e nova autorização para a fatia 4; ela permanece
+fora desta entrega. Aceite humano no Windows não foi executado. Push, PR e
+merge continuam sem autorização.
 
 ---
 

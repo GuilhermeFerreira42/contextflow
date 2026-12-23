@@ -20,11 +20,12 @@ import { copiarComRetorno, copiarTexto, textoPuroDe } from './copiar-texto.js';
 import { criarLeitura } from './leitura.js';
 import { criarMenuSelecao } from './menu-selecao.js';
 import {
-  contarMotivos, itensComConteudo, mensagemDeResultado, montarArquivos, montarTextoDeCopia, nomeDoZip,
+  contarMotivos, itensComConteudo, mensagemDeResultado, montarArquivos, montarTextoDeCopia, nomeDoZip, temConteudo,
 } from './exportar-selecao.js';
 import { criarZip } from './zip.js';
+import { urlExternaValida } from './menu-contexto.js';
 
-export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros, aoAlterarColecoes }) {
+export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, estilos, aoLimparFiltros, aoMudarFiltros, aoAlterarColecoes, menuContexto }) {
   const $ = seletor => document.querySelector(seletor);
   // Menu da seta do botão dividido; criado em `ligar`.
   let menuEstilos = null;
@@ -141,6 +142,9 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
   let ultimaSelecao = null;
   let ocupado = false;
   let confirmarIds = [];
+  // Quando “Nova coleção…” vem do menu de um vídeo, a coleção criada é o
+  // destino dessa ação; o botão comum continua apenas criando a coleção.
+  let acaoAposNovaColecao = null;
   let ordenacao = 'criado_em';
   let direcao = 'desc';
   let selecaoEmAcao = new Set();
@@ -490,6 +494,7 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       evento.preventDefault();
       return;
     }
+    menuContexto?.fechar();
     const marcar = evento.currentTarget.checked;
     const anterior = itens.findIndex(v => v.id === ultimaSelecao);
     const alvos = evento.shiftKey && anterior >= 0
@@ -865,7 +870,39 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     alternar.addEventListener('mousedown', evento => evento.preventDefault());
     const linhaTitulo = document.createElement('div');
     linhaTitulo.className = 'titulo-linha';
-    linhaTitulo.append(alternar, nome);
+    const botaoContexto = document.createElement('button');
+    botaoContexto.type = 'button';
+    botaoContexto.className = 'botao-contexto';
+    botaoContexto.textContent = '⋯';
+    botaoContexto.title = `Ações de ${video.titulo}`;
+    botaoContexto.setAttribute('aria-label', `Ações de ${video.titulo}`);
+    botaoContexto.setAttribute('aria-haspopup', 'menu');
+    botaoContexto.setAttribute('aria-expanded', 'false');
+    const abrirContexto = (evento) => {
+      evento.preventDefault();
+      evento.stopPropagation();
+      const caixa = botaoContexto.getBoundingClientRect();
+      void abrirMenuContexto(video, {
+        origem: botaoContexto,
+        colecaoId: $('#filtro-colecao').value,
+        x: Number.isFinite(evento.clientX) && evento.type === 'contextmenu' ? evento.clientX : caixa.left,
+        y: Number.isFinite(evento.clientY) && evento.type === 'contextmenu' ? evento.clientY : caixa.bottom + 4,
+      });
+    };
+    botaoContexto.addEventListener('click', abrirContexto);
+    botaoContexto.addEventListener('keydown', evento => {
+      if ((evento.shiftKey && evento.key === 'F10') || evento.key === 'ContextMenu') abrirContexto(evento);
+    });
+    tr.addEventListener('contextmenu', evento => {
+      evento.preventDefault();
+      void abrirMenuContexto(video, {
+        origem: botaoContexto,
+        colecaoId: $('#filtro-colecao').value,
+        x: evento.clientX,
+        y: evento.clientY,
+      });
+    });
+    linhaTitulo.append(alternar, nome, botaoContexto);
     blocoTexto.append(linhaTitulo);
 
     // A sub-linha não repete o que já tem coluna própria (canal, duração,
@@ -2460,6 +2497,160 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
     }
   }
 
+  // ------------------------------------------------ menu de contexto (fatia 3)
+
+  function mensagemDoMenu(texto, tipo = 'ok') {
+    const alvo = $('#resultado-biblioteca');
+    alvo.textContent = texto;
+    alvo.dataset.tipo = tipo;
+  }
+
+  function abrirNovaColecao({ aoCriar = null } = {}) {
+    acaoAposNovaColecao = aoCriar;
+    $('#erro-colecao').textContent = '';
+    if (!$('#criar-colecao').open) $('#criar-colecao').showModal();
+    $('#nome-colecao').focus();
+  }
+
+  function solicitarRemocao(ids) {
+    confirmarIds = [...ids];
+    const quantidade = confirmarIds.length;
+    $('#descricao-remocao').textContent = `Remover ${quantidade === 1 ? 'o vídeo selecionado' : `${quantidade} vídeos selecionados`}${quantidade > 1 ? ', inclusive os que estão fora do filtro' : ''}?\n\nAs coleções não serão apagadas. O vídeo, a transcrição, o resumo e os vínculos serão removidos da biblioteca local.`;
+    if (!$('#confirmar-remocao').open) $('#confirmar-remocao').showModal();
+  }
+
+  async function copiarConteudoDoMenu(item, tipo) {
+    if (!temConteudo(item, tipo)) {
+      mensagemDoMenu(mensagemDeResultado({ acao: 'copiar', tipo, total: 1, incluidos: 0 }), 'erro');
+      return false;
+    }
+    try {
+      await copiarTexto(montarTextoDeCopia([item], tipo));
+      mensagemDoMenu(mensagemDeResultado({ acao: 'copiar', tipo, total: 1, incluidos: 1 }));
+      return true;
+    } catch (erro) {
+      const motivo = erro?.message ? String(erro.message) : 'o navegador não autorizou a área de transferência';
+      mensagemDoMenu(`Não foi possível copiar: ${motivo}.`, 'erro');
+      return false;
+    }
+  }
+
+  async function copiarLinkDoMenu(video) {
+    try {
+      await copiarTexto(video.url);
+      mensagemDoMenu('Link copiado.');
+      return true;
+    } catch (erro) {
+      const motivo = erro?.message ? String(erro.message) : 'o navegador não autorizou a área de transferência';
+      mensagemDoMenu(`Não foi possível copiar o link: ${motivo}.`, 'erro');
+      return false;
+    }
+  }
+
+  function coordenadasDoMenu(origem, x, y) {
+    if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+    const caixa = origem?.getBoundingClientRect?.();
+    return caixa ? { x: caixa.left, y: caixa.bottom + 4 } : { x: 8, y: 8 };
+  }
+
+  /**
+   * Abre o mesmo menu para uma linha da Biblioteca ou para um vídeo da lateral.
+   * A leitura do vídeo e dos dois conteúdos acontece dentro do token do menu:
+   * uma resposta atrasada nunca pode reabrir ações de outro contexto.
+   */
+  async function abrirMenuContexto(videoOuId, { origem = null, colecaoId = '', x, y } = {}) {
+    const videoId = typeof videoOuId === 'string' ? videoOuId : videoOuId?.id;
+    if (!videoId || !menuContexto) return false;
+    const coordenadas = coordenadasDoMenu(origem, x, y);
+    const tituloInicial = typeof videoOuId === 'object' ? videoOuId.titulo : null;
+    return menuContexto.abrir({
+      ...coordenadas,
+      origem,
+      rotulo: `Ações de ${tituloInicial ?? 'vídeo'}`,
+      itens: async () => {
+        const [video, resumo, transcricao] = await Promise.all([
+          api(`/api/biblioteca/${encodeURIComponent(videoId)}`),
+          lerConteudoDaSelecao([videoId], 'resumo'),
+          lerConteudoDaSelecao([videoId], 'transcricao'),
+        ]);
+        if (!video?.id) throw new Error('vídeo não encontrado');
+        const resumoItem = resumo.find(item => item.id === videoId);
+        const transcricaoItem = transcricao.find(item => item.id === videoId);
+        if (!resumoItem || !transcricaoItem) throw new Error('conteúdo não confirmado pelo motor');
+        const resumoPronto = temConteudo(resumoItem, 'resumo');
+        const transcricaoPronta = temConteudo(transcricaoItem, 'transcricao');
+        const urlValida = urlExternaValida(video.url);
+        const youtubeUrl = urlExternaValida(video.url, { youtube: true });
+        const lido = Boolean(video.lidoEm);
+        const itens = [
+          { id: 'abrir-painel', rotulo: 'Abrir no painel', aoSelecionar: () => aoAbrirPainel?.(video.id) },
+          ...(youtubeUrl ? [{ id: 'abrir-youtube', rotulo: 'Abrir no YouTube', url: youtubeUrl, youtube: true }] : []),
+          {
+            id: 'alternar-lido',
+            rotulo: lido ? 'Marcar como não lido' : 'Marcar como lido',
+            aoSelecionar: () => definirLido(video.id, !lido),
+          },
+          { separator: true },
+          {
+            id: 'gerar-resumo', rotulo: 'Gerar resumo…',
+            disabled: !transcricaoPronta || typeof aoResumir !== 'function',
+            motivo: !transcricaoPronta ? 'Sem transcrição pronta' : typeof aoResumir !== 'function' ? 'Geração indisponível' : '',
+            aoSelecionar: () => aoResumir?.([video.id]),
+          },
+          {
+            id: 'copiar-resumo', rotulo: 'Copiar resumo', disabled: !resumoPronto,
+            motivo: resumoPronto ? '' : 'Sem resumo pronto',
+            aoSelecionar: () => copiarConteudoDoMenu(resumoItem, 'resumo'),
+          },
+          {
+            id: 'copiar-transcricao', rotulo: 'Copiar transcrição', disabled: !transcricaoPronta,
+            motivo: transcricaoPronta ? '' : 'Sem segmentos prontos',
+            aoSelecionar: () => copiarConteudoDoMenu(transcricaoItem, 'transcricao'),
+          },
+          ...(urlValida ? [{
+            id: 'copiar-link', rotulo: 'Copiar link',
+            aoSelecionar: () => copiarLinkDoMenu(video),
+          }] : []),
+          {
+            id: 'adicionar-colecao', rotulo: 'Adicionar à coleção',
+            submenu: async () => {
+              const resposta = await api('/api/colecoes');
+              if (!Array.isArray(resposta?.itens)) throw new Error('resposta inesperada do motor');
+              const colecoes = resposta.itens.map(colecao => ({
+                id: `colecao-${colecao.id}`, rotulo: colecao.titulo,
+                aoSelecionar: () => executar('colecao', [video.id], colecao.id),
+              }));
+              return [
+                ...colecoes,
+                ...(colecoes.length ? [{ separator: true }] : []),
+                {
+                  id: 'nova-colecao', rotulo: 'Nova coleção…',
+                  aoSelecionar: () => abrirNovaColecao({
+                    aoCriar: colecao => executar('colecao', [video.id], colecao.id),
+                  }),
+                },
+              ];
+            },
+          },
+        ];
+        if (colecaoId) {
+          itens.push({
+            id: 'remover-desta-colecao', rotulo: 'Remover desta coleção',
+            aoSelecionar: () => executar('desvincular', [video.id], colecaoId),
+          });
+        }
+        itens.push(
+          { separator: true },
+          {
+            id: 'remover-biblioteca', rotulo: 'Remover da biblioteca…', perigo: true,
+            aoSelecionar: () => solicitarRemocao([video.id]),
+          },
+        );
+        return itens;
+      },
+    });
+  }
+
   /**
    * "Selecionar todos os resultados" — botão e caixa do cabeçalho. A falha e
    * a troca de consulta durante a busca são ditas na linha de resultado; a
@@ -3127,17 +3318,16 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
 
     $('#selecionar-visiveis').addEventListener('click', () => void alternarResultados());
     $('#selecao-visivel').addEventListener('click', () => void alternarResultados());
-    $('#limpar-selecao').addEventListener('click', () => selecao.limpar());
+    $('#limpar-selecao').addEventListener('click', () => {
+      menuContexto?.fechar();
+      selecao.limpar();
+    });
     $('#colecao-destino').addEventListener('change', () => atualizarSelecao());
     $('#reimportar-selecao').addEventListener('click', () => void executar('reimportar'));
     $('#adicionar-colecao').addEventListener('click', () => void executar('colecao', [...selecionados], $('#colecao-destino').value));
     $('#desvincular-colecao').addEventListener('click', () => void executar('desvincular', [...selecionados], $('#filtro-colecao').value));
 
-    $('#remover-selecao').addEventListener('click', () => {
-      confirmarIds = [...selecionados];
-      $('#descricao-remocao').textContent = `Remover ${confirmarIds.length} vídeos selecionados, inclusive os que estão fora do filtro?`;
-      $('#confirmar-remocao').showModal();
-    });
+    $('#remover-selecao').addEventListener('click', () => solicitarRemocao([...selecionados]));
     $('#cancelar-remocao').addEventListener('click', () => $('#confirmar-remocao').close());
     $('#confirmar-remocao-botao').addEventListener('click', () => {
       const ids = confirmarIds.slice();
@@ -3145,12 +3335,12 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
       void executar('remover', ids);
     });
 
-    $('#nova-colecao').addEventListener('click', () => {
-      $('#erro-colecao').textContent = '';
-      $('#criar-colecao').showModal();
-      $('#nome-colecao').focus();
+    $('#nova-colecao').addEventListener('click', () => abrirNovaColecao());
+    $('#cancelar-colecao').addEventListener('click', () => {
+      acaoAposNovaColecao = null;
+      $('#criar-colecao').close();
     });
-    $('#cancelar-colecao').addEventListener('click', () => $('#criar-colecao').close());
+    $('#criar-colecao').addEventListener('close', () => { acaoAposNovaColecao = null; });
     $('#formulario-colecao').addEventListener('submit', async evento => {
       evento.preventDefault();
       const botao = evento.target.querySelector('[type=submit]');
@@ -3159,11 +3349,14 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
         const colecao = await api('/api/colecoes', { method: 'POST', body: JSON.stringify({ titulo: $('#nome-colecao').value }) });
         // SPEC 2026-12-23: a aplicação atualiza árvore, opções e janela de uma
         // vez; a coleção nova vira o destino, como antes.
+        const acaoPendente = acaoAposNovaColecao;
+        acaoAposNovaColecao = null;
         await (aoAlterarColecoes ? aoAlterarColecoes() : carregarOpcoes());
         $('#colecao-destino').value = colecao.id;
         $('#nome-colecao').value = '';
         $('#criar-colecao').close();
         atualizarSelecao();
+        if (acaoPendente) await acaoPendente(colecao);
       } catch (erro) {
         $('#erro-colecao').textContent = erro.message;
       } finally {
@@ -3382,6 +3575,8 @@ export function criarBiblioteca({ api, aoEnfileirar, aoAbrirPainel, aoResumir, e
      * mudar.
      */
     invalidarResumos,
+    /** Menu de contexto de um vídeo; a lateral reutiliza o mesmo caminho. */
+    abrirMenuContexto,
     ligar,
     carregar,
     carregarOpcoes,

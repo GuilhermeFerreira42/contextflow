@@ -70,3 +70,20 @@ E2E em Chromium real para Biblioteca e lateral: teclado, submenu, cópia com
 Incluir os três modos quando a fatia 4 estiver pronta. Executar typecheck,
 `node --check`, testes, build e regressão. Aceite humano no Windows é
 separado.
+
+## 7. Resultado registrado
+
+O componente `menu-contexto.js` foi integrado à grade e aos nós de vídeo da
+lateral, mantendo os callbacks e o menu nativo de coleções. Itens e submenus
+assíncronos usam tokens para descartar respostas antigas; teclado, Escape,
+foco, fechamento por rolagem/redimensionamento e retry são cobertos pelo E2E.
+As ações de vídeo reutilizam leitura, cópia, geração e lote existentes.
+“Remover da biblioteca…” usa o diálogo e `POST /api/biblioteca/lote` com
+`acao: 'remover'`; desvincular remove somente o vínculo. Links externos são
+somente HTTPS válidos, com `noopener noreferrer`; “Abrir no YouTube” é omitido
+quando a URL fornecida é inválida ou não pertence ao YouTube.
+
+A suíte `menu-contexto.mjs` passou **13/13** cenários em Chromium real.
+Typecheck, `node --check`, **574/574** testes, build, fumaça e **29/29
+comandos E2E** passaram na rodada final. Aceite humano no Windows, serviços
+reais de YouTube/yt-dlp/modelos e a fatia 4 (modo `grade`) continuam pendentes.

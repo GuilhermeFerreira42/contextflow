@@ -4,7 +4,7 @@
 > `00-comece-aqui.md`. O que está abaixo da linha "Histórico" é registro, não
 > estado vigente.
 
-## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 2 implementada; fatias 3–4 pendentes)
+## Pedido vigente — 23/12/2026: quatro fatias de interface (fatia 3 implementada; fatia 4 pendente)
 
 Pedido do proprietário, em quatro fatias e com commits separados:
 
@@ -17,9 +17,27 @@ SPECs: [fatia 1](specs/2026-12-23-colecoes-lateral-videos.md),
 [fatia 2](specs/2026-12-23-filtro-exclusivo-lateral.md),
 [fatia 3](specs/2026-12-23-menu-contexto.md) e
 [fatia 4](specs/2026-12-23-modo-grade.md). Branch
-`arena/149091ac-contextflow`, sobre `c9320a7`; checkpoint da fatia 1 em
-`fc590a1` e checkpoint local da fatia 2 criado. Sem PR, sem merge e sem push
-não autorizado.
+`arena/149091ac-contextflow`, sobre `c9320a7`; checkpoints locais das fatias
+1–3 criados. Sem PR, sem merge e sem push não autorizado.
+
+### Fatia 3 — menu de contexto reutilizável (implementada; aceite humano pendente)
+
+`menu-contexto.js` fornece um menu fixo com itens e submenus assíncronos,
+invalidação de respostas antigas, navegação por teclado, Escape com restauração
+de foco, retry e fechamento por clique fora, rolagem ou redimensionamento. A
+Biblioteca e os nós de vídeo da lateral reutilizam a mesma instância; o menu
+nativo de coleções e as ações em lote permanecem disponíveis.
+
+As ações de vídeo cobrem painel, YouTube válido, leitura, geração de resumo,
+cópia e coleção. Remoção individual usa o diálogo e `POST /api/biblioteca/lote`
+com `acao: 'remover'`; desvincular preserva o vídeo. URLs externas são
+validadas e “Abrir no YouTube” é omitido quando a URL é inválida.
+
+Arquivos: `menu-contexto.js`, `biblioteca.js`, `arvore-organizacao.js`,
+`aplicacao.js`, `principal.css`, `menu-contexto.mjs` e a SPEC da fatia 3. A
+suíte tem 13 cenários e passou **13/13**. Validação final: typecheck,
+`node --check`, `npm test` **574/574**, build, fumaça e **29/29 comandos E2E**.
+Aceite humano no Windows continua pendente.
 
 ### Fatia 2 — filtros exclusivos da barra lateral (implementada; aceite humano pendente)
 
@@ -66,11 +84,10 @@ exclusão e resposta atrasada.
   rodada. As duas falhas são as instabilidades já documentadas; não foi
   obtida uma rodada completa sem nenhuma falha intermitente.
 
-**Pendências.** Os checkpoints locais das fatias 1 e 2 foram criados. As
-fatias 3 e 4 não foram iniciadas. O aceite do proprietário no Windows continua
-pendente; não há homologação declarada. Próxima ação: registrar o checkpoint da
-fatia 2; as fatias 3–4 permanecem bloqueadas até novo avanço autorizado. Não
-fazer push sem autorização.
+**Pendências.** Os checkpoints locais das fatias 1–3 foram criados. A fatia 4
+não foi iniciada. O aceite do proprietário no Windows continua pendente; não há
+homologação declarada. Próxima ação: aguardar aceite e nova autorização para a
+fatia 4; não fazer push, abrir PR ou fazer merge sem autorização.
 
 ## Pedido anterior — 23/12/2026: coleções sincronizadas entre os módulos da interface, sem F5 (implementado; aguardando aceite do proprietário)
 

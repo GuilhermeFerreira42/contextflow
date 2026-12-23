@@ -14,6 +14,7 @@ import { criarLinhasProvisorias } from './linhas-provisorias.js';
 import { criarArmazenamentoNotificacoes } from './notificacoes-armazenamento.js';
 import { criarPainelNotificacoes } from './notificacoes-painel.js';
 import { criarEventosNotificacoes } from './notificacoes-eventos.js';
+import { criarMenuContexto } from './menu-contexto.js';
 
 /**
  * Interface do ContextFlow — camada de apresentação.
@@ -138,6 +139,9 @@ let painelUI; // declarado depois de bibliotecaUI ficar disponível para os call
  * acesso é sempre em chamada, depois da inicialização.
  */
 const estilosUI = { garantir: opcoes => resumosUI.garantirEstilos(opcoes) };
+// Uma única instância compartilhada pela grade e pela lateral; os dois módulos
+// continuam donos de suas ações e callbacks.
+const menuContextoUI = criarMenuContexto();
 const bibliotecaUI = criarBiblioteca({
   api,
   aoEnfileirar: (id) => acompanharPendente(id),
@@ -154,6 +158,7 @@ const bibliotecaUI = criarBiblioteca({
   // pontual quando vem da seta.
   aoResumir: (ids, opcoes) => resumosUI.abrir(ids, opcoes),
   estilos: estilosUI,
+  menuContexto: menuContextoUI,
 });
 
 let timerArvore = null;
@@ -265,6 +270,8 @@ const arvoreUI = criarArvore({
     if (video) bibliotecaUI.abrirVideo(video);
     else if (opcoes?.selecionarListados) bibliotecaUI.selecionarIds(opcoes.selecionarListados);
   },
+  aoAbrirMenuVideo: (video, opcoes) => bibliotecaUI.abrirMenuContexto(video, opcoes),
+  menuContexto: menuContextoUI,
 });
 
 const entradasUI = criarEntradasBiblioteca({

@@ -20,7 +20,9 @@
  *    lugares que mostram coleções. Excluir coleção NUNCA apaga vídeo, e a
  *    confirmação diz isso.
  */
-export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoAbrirVideo, aoAlterarColecoes }) {
+import { urlExternaValida } from './menu-contexto.js';
+
+export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoAbrirVideo, aoAlterarColecoes, aoAbrirMenuVideo, menuContexto }) {
   const $ = (seletor) => document.querySelector(seletor);
   const alvo = $('#arvore-grupos');
 
@@ -63,6 +65,23 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
     n.append(...filhos.filter(Boolean));
     return n;
   };
+
+  /** Botão direito e Shift+F10 compartilham o mesmo menu e a mesma origem. */
+  function ligarContexto(no, abrir) {
+    no.setAttribute('aria-haspopup', 'menu');
+    no.setAttribute('aria-expanded', 'false');
+    no.setAttribute('aria-keyshortcuts', 'Shift+F10 ContextMenu');
+    no.addEventListener('contextmenu', evento => {
+      evento.preventDefault();
+      abrir({ origem: no, x: evento.clientX, y: evento.clientY });
+    });
+    no.addEventListener('keydown', evento => {
+      if ((evento.shiftKey && evento.key === 'F10') || evento.key === 'ContextMenu') {
+        evento.preventDefault();
+        abrir({ origem: no });
+      }
+    });
+  }
 
   /* ----------------------------------------------------- vídeos por grupo */
 
@@ -186,6 +205,10 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
           aoAbrirVideo?.(video);
         },
       });
+      ligarContexto(no, posicao => aoAbrirMenuVideo?.(video, {
+        ...posicao,
+        colecaoId: grupo === 'colecoes' ? item.id : '',
+      }));
       const rotulo = el('span', { classe: 'rotulo-no', texto: video.titulo ?? '(sem título)' });
       const marca = el('span', { classe: 'marca-video', 'aria-hidden': 'true' });
       if (video.temResumo) marca.textContent = '▤';
@@ -208,6 +231,13 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
   }
 
   /* ---------------------------------------------------------------- grupos */
+
+  function selecionarNo(grupo, item, aoSelecionar) {
+    selecionado = { grupo, valor: item.id };
+    aoSelecionar(item);
+    if (!videos.get(chaveDe(grupo, item))?.aberto) void carregarVideos(grupo, item);
+    pintar();
+  }
 
   function criarGrupo(chave, rotulo, itens, aoSelecionar, opcoes = {}) {
     const grupo = el('div', { classe: 'grupo-arvore', dataset: { grupo: chave } });
@@ -249,17 +279,15 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
         el('span', { classe: 'rotulo-no', texto: item.nome ?? item.titulo ?? 'sem nome', title: item.nome ?? item.titulo }),
         el('span', { classe: 'contagem-grupo', texto: String(item.contagem ?? '') }),
       );
+      ligarContexto(no, posicao => abrirMenuContextoDoNo(chave, item, posicao));
       if (selecionado && selecionado.grupo === chave && selecionado.valor === item.id) {
         no.classList.add('ativo');
         no.setAttribute('aria-selected', 'true');
       }
       no.addEventListener('click', () => {
-        selecionado = { grupo: chave, valor: item.id };
-        aoSelecionar(item);
         // Selecionar também expande a lista de vídeos do nó: o clique serve
         // para filtrar E para localizar, e o usuário não precisa de dois gestos.
-        if (!videos.get(chaveDe(chave, item))?.aberto) void carregarVideos(chave, item);
-        pintar();
+        selecionarNo(chave, item, aoSelecionar);
       });
 
       // Expandir/recolher os vídeos do nó sem filtrar.
@@ -420,6 +448,7 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
             title: video.titulo, 'aria-label': `Vídeo: ${video.titulo}. Localizar na Biblioteca`,
             onclick: () => aoAbrirVideo?.(video),
           });
+          ligarContexto(no, posicao => aoAbrirMenuVideo?.(video, { ...posicao, colecaoId: '' }));
           no.append(
             el('span', { classe: 'rotulo-no', texto: video.titulo ?? '(sem título)' }),
             el('span', { classe: 'marca-video', 'aria-hidden': 'true', texto: video.temResumo ? '▤' : '' }),
@@ -470,55 +499,56 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
    * acessíveis por teclado, não adicionam dependência nem CSS, e deixam o
    * texto de confirmação explícito sobre o que NÃO acontece com os vídeos.
    */
+  async function executarAcaoColecao(item, acao) {
+    if (acao === 'renomear') {
+      const novo = window.prompt('Novo nome da coleção:', item.titulo ?? '');
+      if (novo === null) return;
+      try {
+        await api(`/api/colecoes/${encodeURIComponent(item.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ titulo: novo }),
+        });
+        await atualizarAposAlteracao(false);
+        avisar(`Coleção renomeada para “${novo.trim()}”.`);
+      } catch (erro) {
+        avisar(`Não foi possível renomear: ${erro.message}`, 'erro');
+      }
+      return;
+    }
+    if (acao === 'esvaziar') {
+      if (!window.confirm(`Esvaziar “${item.titulo}”?\n\nOs ${item.contagem ?? 0} vídeos saem da coleção e continuam na biblioteca.`)) return;
+      try {
+        const r = await api(`/api/colecoes/${encodeURIComponent(item.id)}/videos`, { method: 'DELETE' });
+        await atualizarAposAlteracao(true);
+        avisar(`${r.removidos} vídeo(s) removido(s) da coleção. Eles continuam na biblioteca.`);
+      } catch (erro) {
+        avisar(`Não foi possível esvaziar: ${erro.message}`, 'erro');
+      }
+      return;
+    }
+    if (acao === 'excluir') {
+      if (!window.confirm(
+        `Excluir a coleção “${item.titulo}”?\n\n`
+        + 'Só a coleção é apagada: os vídeos, suas transcrições e resumos continuam na biblioteca.\n'
+        + 'Para apagar um vídeo, use “Remover da biblioteca”.',
+      )) return;
+      try {
+        const r = await api(`/api/colecoes/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+        if (selecionado?.grupo === 'colecoes' && selecionado.valor === item.id) {
+          selecionado = null;
+          aoLimpar?.();
+        }
+        await atualizarAposAlteracao(true);
+        avisar(`Coleção excluída. ${r.desvinculados} vínculo(s) removido(s); vídeos preservados.`);
+      } catch (erro) {
+        avisar(`Não foi possível excluir: ${erro.message}`, 'erro');
+      }
+    }
+  }
+
   function acoesDeColecao(item) {
     const acoes = el('span', { classe: 'acoes-no' });
-    const abrirMenu = async (acao) => {
-      if (acao === 'renomear') {
-        const novo = window.prompt('Novo nome da coleção:', item.titulo ?? '');
-        if (novo === null) return;
-        try {
-          await api(`/api/colecoes/${encodeURIComponent(item.id)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ titulo: novo }),
-          });
-          await atualizarAposAlteracao(false);
-          avisar(`Coleção renomeada para “${novo.trim()}”.`);
-        } catch (erro) {
-          avisar(`Não foi possível renomear: ${erro.message}`, 'erro');
-        }
-        return;
-      }
-      if (acao === 'esvaziar') {
-        if (!window.confirm(`Esvaziar “${item.titulo}”?\n\nOs ${item.contagem ?? 0} vídeos saem da coleção e continuam na biblioteca.`)) return;
-        try {
-          const r = await api(`/api/colecoes/${encodeURIComponent(item.id)}/videos`, { method: 'DELETE' });
-          await atualizarAposAlteracao(true);
-          avisar(`${r.removidos} vídeo(s) removido(s) da coleção. Eles continuam na biblioteca.`);
-        } catch (erro) {
-          avisar(`Não foi possível esvaziar: ${erro.message}`, 'erro');
-        }
-        return;
-      }
-      if (acao === 'excluir') {
-        if (!window.confirm(
-          `Excluir a coleção “${item.titulo}”?\n\n`
-          + 'Só a coleção é apagada: os vídeos, suas transcrições e resumos continuam na biblioteca.\n'
-          + 'Para apagar um vídeo, use “Remover da biblioteca”.',
-        )) return;
-        try {
-          const r = await api(`/api/colecoes/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-          if (selecionado?.grupo === 'colecoes' && selecionado.valor === item.id) {
-            selecionado = null;
-            aoLimpar?.();
-          }
-          await atualizarAposAlteracao(true);
-          avisar(`Coleção excluída. ${r.desvinculados} vínculo(s) removido(s); vídeos preservados.`);
-        } catch (erro) {
-          avisar(`Não foi possível excluir: ${erro.message}`, 'erro');
-        }
-      }
-    };
-
+    const abrirMenu = acao => executarAcaoColecao(item, acao);
     const menu = el('details', { classe: 'menu-no' },
       el('summary', { classe: 'botao-mini', 'aria-label': `Ações da coleção ${item.titulo}`, title: 'Ações da coleção', texto: '⋯' }));
     const lista = el('div', { classe: 'menu-no-lista', role: 'menu' });
@@ -537,6 +567,45 @@ export function criarArvore({ api, aoFiltrar, aoLimpar, aoLimparOrganizacao, aoA
     menu.addEventListener('click', (ev) => ev.stopPropagation());
     acoes.append(menu);
     return acoes;
+  }
+
+  /** Menu de um nó da lateral, sem criar URLs que o motor não forneceu. */
+  function abrirMenuContextoDoNo(grupo, item, posicao) {
+    if (!menuContexto) return;
+    const caixa = posicao.origem?.getBoundingClientRect?.();
+    const x = Number.isFinite(posicao.x) ? posicao.x : (caixa?.left ?? 8);
+    const y = Number.isFinite(posicao.y) ? posicao.y : ((caixa?.bottom ?? 0) + 4);
+    const rotulo = item.nome ?? item.titulo ?? 'nó';
+    const itens = [];
+    const filtrar = () => {
+      if (grupo === 'datas') {
+        const filtro = filtroDoGrupo('datas', item);
+        selecionarNo(grupo, item, () => aoFiltrar('dataImportacao', { inicio: filtro.inicio, fim: filtro.fim }));
+      } else if (grupo === 'canais' || grupo === 'playlists' || grupo === 'colecoes') {
+        const parametro = grupo === 'canais' ? 'canalId' : grupo === 'playlists' ? 'playlistId' : 'colecaoId';
+        selecionarNo(grupo, item, valor => aoFiltrar(parametro, valor.id));
+      }
+    };
+    if (grupo === 'colecoes') {
+      itens.push(
+        { id: 'filtrar-colecao', rotulo: 'Filtrar na Biblioteca', aoSelecionar: filtrar },
+        { separator: true },
+        ...[['renomear', 'Renomear…'], ['esvaziar', 'Esvaziar coleção…'], ['excluir', 'Excluir coleção…']].map(([acao, texto]) => ({
+          id: acao, rotulo: texto, perigo: acao === 'excluir',
+          aoSelecionar: () => executarAcaoColecao(item, acao),
+        })),
+      );
+    } else {
+      if (grupo === 'canais' || grupo === 'playlists' || grupo === 'datas') {
+        itens.push({ id: 'filtrar-no', rotulo: 'Filtrar na Biblioteca', aoSelecionar: filtrar });
+      }
+      if (grupo === 'canais' || grupo === 'playlists') {
+        const url = urlExternaValida(item.url, { youtube: true });
+        if (url) itens.push({ id: 'abrir-youtube', rotulo: 'Abrir no YouTube', url, youtube: true });
+      }
+    }
+    if (!itens.length) return;
+    return menuContexto.abrir({ x, y, origem: posicao.origem, rotulo: `Ações de ${rotulo}`, itens });
   }
 
   function avisar(mensagem, tipo) {
